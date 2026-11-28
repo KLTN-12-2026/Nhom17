@@ -290,7 +290,7 @@ export default function ProfileForm({
 
           <div className="mt-7 flex flex-col gap-4 border-t border-slate-100 pt-5 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-              Ngày bắt đầu được ghi nhận tự động và không thể chỉnh sửa.
+              
             </p>
             <button
               disabled={isSaving}
@@ -352,9 +352,7 @@ export default function ProfileForm({
                   <dd className="mt-1 text-sm font-semibold text-slate-800 dark:text-slate-200">
                     {startDate}
                   </dd>
-                  <dd className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Tự động theo ngày tạo tài khoản
-                  </dd>
+                  
                 </div>
               </div>
             </dl>
