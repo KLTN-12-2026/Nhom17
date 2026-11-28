@@ -46,6 +46,7 @@ interface SubjectItem {
   description: string;
 }
 
+<<<<<<< HEAD
 export default function PracticeCatalogView({
   initialTopicId = "",
   initialSubjectId = "",
@@ -53,6 +54,15 @@ export default function PracticeCatalogView({
   initialTopicId?: string;
   initialSubjectId?: string;
 }) {
+=======
+interface PracticeCatalogViewProps {
+  initialTopicId?: string;
+}
+
+export default function PracticeCatalogView({
+  initialTopicId,
+}: PracticeCatalogViewProps) {
+>>>>>>> c6436b270bf32dbedfda65a83936acefb0a64302
   const router = useRouter();
 
   const [subjects, setSubjects] = useState<SubjectItem[]>([]);
@@ -79,6 +89,7 @@ export default function PracticeCatalogView({
 
     async function fetchInitialTopics() {
       try {
+<<<<<<< HEAD
         const query = new URLSearchParams();
         if (initialSubjectId) query.set("subject_id", initialSubjectId);
         const queryString = query.toString();
@@ -90,11 +101,22 @@ export default function PracticeCatalogView({
 
         if (!isCancelled && data.success) {
           const loadedChapters = (data.chapters || []) as ChapterItem[];
+=======
+        const url = initialTopicId
+          ? `/api/student/practice/topics?topic_id=${encodeURIComponent(initialTopicId)}`
+          : "/api/student/practice/topics";
+        const res = await fetch(url);
+        const data = await res.json();
+
+        if (!isCancelled && data.success) {
+          const loadedChapters: ChapterItem[] = data.chapters || [];
+>>>>>>> c6436b270bf32dbedfda65a83936acefb0a64302
           setSubjects(data.subjects || []);
           setSelectedSubjectId(data.selected_subject_id || "");
           setChapters(loadedChapters);
           setStats(data.stats || { totalQuestions: 0, totalPracticedAttempts: 0 });
 
+<<<<<<< HEAD
           const roadmapTopic = initialTopicId
             ? loadedChapters.flatMap((chapter) =>
                 chapter.subtopics.map((subtopic) => ({
@@ -113,12 +135,47 @@ export default function PracticeCatalogView({
                   ? roadmapTopic.subtopic.question_count
                   : 10,
               );
+=======
+          // Nếu có initialTopicId từ AI gợi ý -> tự động bung chương và mở modal ôn đúng chuyên đề đó
+          if (initialTopicId) {
+            let matchedChapterId: string | null = null;
+            let matchedSub: SubtopicItem | null = null;
+
+            for (const ch of loadedChapters) {
+              if (ch._id === initialTopicId) {
+                matchedChapterId = ch._id;
+                break;
+              }
+              const sub = ch.subtopics.find((s) => s._id === initialTopicId);
+              if (sub) {
+                matchedChapterId = ch._id;
+                matchedSub = sub;
+                break;
+              }
+            }
+
+            setExpandedChapterIds(
+              matchedChapterId ? new Set([matchedChapterId]) : new Set()
+            );
+
+            if (matchedSub && matchedSub.question_count > 0) {
+              setModalTopic(matchedSub);
+              const defaultCount =
+                matchedSub.question_count < 10
+                  ? Math.max(1, matchedSub.question_count)
+                  : 10;
+              setModalQuestionCount(defaultCount);
+>>>>>>> c6436b270bf32dbedfda65a83936acefb0a64302
               setModalDifficulty("all");
               setStartError("");
             }
           } else {
+<<<<<<< HEAD
             // Mặc định gập chuyên đề khi mở khu tự luyện thông thường.
             setModalTopic(null);
+=======
+            // Mặc định đóng (gập) tất cả các chuyên đề để giao diện gọn gàng
+>>>>>>> c6436b270bf32dbedfda65a83936acefb0a64302
             setExpandedChapterIds(new Set());
           }
         }
@@ -136,7 +193,11 @@ export default function PracticeCatalogView({
     return () => {
       isCancelled = true;
     };
+<<<<<<< HEAD
   }, [initialSubjectId, initialTopicId]);
+=======
+  }, [initialTopicId]);
+>>>>>>> c6436b270bf32dbedfda65a83936acefb0a64302
 
   // Đổi môn học
   const handleSelectSubject = async (subId: string) => {
