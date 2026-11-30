@@ -48,10 +48,12 @@ interface SubjectItem {
 
 interface PracticeCatalogViewProps {
   initialTopicId?: string;
+  initialSubjectId?: string;
 }
 
 export default function PracticeCatalogView({
-  initialTopicId,
+  initialTopicId = "",
+  initialSubjectId = "",
 }: PracticeCatalogViewProps) {
   const router = useRouter();
 
@@ -79,20 +81,24 @@ export default function PracticeCatalogView({
 
     async function fetchInitialTopics() {
       try {
-        const url = initialTopicId
-          ? `/api/student/practice/topics?topic_id=${encodeURIComponent(initialTopicId)}`
+        const query = new URLSearchParams();
+        if (initialSubjectId) query.set("subject_id", initialSubjectId);
+        if (initialTopicId) query.set("topic_id", initialTopicId);
+        const queryString = query.toString();
+        const endpoint = queryString
+          ? `/api/student/practice/topics?${queryString}`
           : "/api/student/practice/topics";
-        const res = await fetch(url);
+        const res = await fetch(endpoint);
         const data = await res.json();
 
         if (!isCancelled && data.success) {
-          const loadedChapters: ChapterItem[] = data.chapters || [];
+          const loadedChapters = (data.chapters || []) as ChapterItem[];
           setSubjects(data.subjects || []);
           setSelectedSubjectId(data.selected_subject_id || "");
           setChapters(loadedChapters);
           setStats(data.stats || { totalQuestions: 0, totalPracticedAttempts: 0 });
 
-          // Nếu có initialTopicId từ AI gợi ý -> tự động bung chương và mở modal ôn đúng chuyên đề đó
+          // Nếu có initialTopicId từ lộ trình hoặc AI gợi ý -> tự động bung chương và mở modal ôn đúng chuyên đề đó
           if (initialTopicId) {
             let matchedChapterId: string | null = null;
             let matchedSub: SubtopicItem | null = null;
@@ -123,9 +129,12 @@ export default function PracticeCatalogView({
               setModalQuestionCount(defaultCount);
               setModalDifficulty("all");
               setStartError("");
+            } else {
+              setModalTopic(null);
             }
           } else {
             // Mặc định đóng (gập) tất cả các chuyên đề để giao diện gọn gàng
+            setModalTopic(null);
             setExpandedChapterIds(new Set());
           }
         }
@@ -143,7 +152,7 @@ export default function PracticeCatalogView({
     return () => {
       isCancelled = true;
     };
-  }, [initialTopicId]);
+  }, [initialSubjectId, initialTopicId]);
 
   // Đổi môn học
   const handleSelectSubject = async (subId: string) => {
