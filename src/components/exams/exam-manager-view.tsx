@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useCallback } from "react";
+import Link from "next/link";
 import ExamCreatorModal, {
   SubjectItem,
   TopicItem,
@@ -8,6 +9,7 @@ import ExamCreatorModal, {
 } from "./exam-creator-modal";
 import ExamDetailsModal from "./exam-details-modal";
 import ExamPracticeModal from "./exam-practice-modal";
+import ExamAiAnalyticsModal from "./exam-ai-analytics-modal";
 
 export interface CurrentUser {
   id: string;
@@ -72,6 +74,7 @@ export default function ExamManagerView({ currentUser }: ExamManagerViewProps) {
 
   const [detailsModalExam, setDetailsModalExam] = useState<ExamDataToEdit | null>(null);
   const [practiceModalExam, setPracticeModalExam] = useState<ExamDataToEdit | null>(null);
+  const [aiAnalyticsExam, setAiAnalyticsExam] = useState<ExamListItem | null>(null);
 
   const [isDeletingId, setIsDeletingId] = useState<string | null>(null);
 
@@ -458,6 +461,28 @@ export default function ExamManagerView({ currentUser }: ExamManagerViewProps) {
                       </svg>
                       <span>Thi thử</span>
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setAiAnalyticsExam(exam)}
+                      title="Xem báo cáo chẩn đoán lớp học và phân tích AI về phần kiến thức học sinh hay sai"
+                      className="px-2.5 py-1 rounded-md text-xs font-medium text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/40 hover:bg-purple-100 dark:hover:bg-purple-900/40 border border-purple-200/80 dark:border-purple-800/80 transition cursor-pointer flex items-center gap-1"
+                    >
+                      <svg className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+                      </svg>
+                      <span>Báo cáo AI</span>
+                    </button>
+
+                    {exam.is_published && (
+                      <Link
+                        href={`/instructor/rooms?examId=${exam._id}`}
+                        title="Mở phòng thi trực tuyến từ đề thi này"
+                        className="px-2.5 py-1 rounded-md text-xs font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/40 border border-blue-200/80 dark:border-blue-800/80 transition flex items-center gap-1"
+                      >
+                        <span>Mở phòng</span>
+                      </Link>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1">
@@ -528,6 +553,9 @@ export default function ExamManagerView({ currentUser }: ExamManagerViewProps) {
           onStartPractice={(e) => {
             setPracticeModalExam(e);
           }}
+          onViewAiAnalytics={(e) => {
+            setAiAnalyticsExam(e as unknown as ExamListItem);
+          }}
         />
       )}
 
@@ -537,6 +565,16 @@ export default function ExamManagerView({ currentUser }: ExamManagerViewProps) {
           isOpen={!!practiceModalExam}
           onClose={() => setPracticeModalExam(null)}
           exam={practiceModalExam}
+        />
+      )}
+
+      {/* 4. Modal Báo Cáo Chẩn Đoán Lớp Học AI */}
+      {aiAnalyticsExam && (
+        <ExamAiAnalyticsModal
+          isOpen={!!aiAnalyticsExam}
+          onClose={() => setAiAnalyticsExam(null)}
+          examId={aiAnalyticsExam._id}
+          examTitle={aiAnalyticsExam.title}
         />
       )}
     </div>

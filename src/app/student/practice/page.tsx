@@ -19,9 +19,17 @@ export default async function StudentPracticePage({
 
   const query = await searchParams;
   const initialTopicId =
-    typeof query.topic_id === "string" ? query.topic_id : "";
+    typeof query.topic_id === "string"
+      ? query.topic_id
+      : typeof query.topicId === "string"
+        ? query.topicId
+        : "";
   const initialSubjectId =
-    typeof query.subject_id === "string" ? query.subject_id : "";
+    typeof query.subject_id === "string"
+      ? query.subject_id
+      : typeof query.subjectId === "string"
+        ? query.subjectId
+        : "";
 
   return (
     <RoleDashboardShell

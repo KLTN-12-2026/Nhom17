@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import LogoutButton from "@/components/auth/logout-button";
+import FloatingAiWidget from "@/components/ai-agent/floating-ai-widget";
 
 interface UserProfile {
   id: string;
@@ -552,6 +553,11 @@ export default function RoleDashboardShell({
           </div>
         </div>
       </footer>
+
+      {/* Bong bóng chat Trợ lý AI góc dưới bên phải cho Học sinh và Giáo viên (ẩn khi đang làm bài tự luyện và trang Admin) */}
+      {user.role !== "admin" && !pathname?.startsWith("/student/practice/session/") && (
+        <FloatingAiWidget role={user.role === "student" ? "student" : "teacher"} />
+      )}
     </div>
   );
 }

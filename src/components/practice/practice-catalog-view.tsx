@@ -46,13 +46,15 @@ interface SubjectItem {
   description: string;
 }
 
+interface PracticeCatalogViewProps {
+  initialTopicId?: string;
+  initialSubjectId?: string;
+}
+
 export default function PracticeCatalogView({
   initialTopicId = "",
   initialSubjectId = "",
-}: {
-  initialTopicId?: string;
-  initialSubjectId?: string;
-}) {
+}: PracticeCatalogViewProps) {
   const router = useRouter();
 
   const [subjects, setSubjects] = useState<SubjectItem[]>([]);
@@ -81,6 +83,7 @@ export default function PracticeCatalogView({
       try {
         const query = new URLSearchParams();
         if (initialSubjectId) query.set("subject_id", initialSubjectId);
+        if (initialTopicId) query.set("topic_id", initialTopicId);
         const queryString = query.toString();
         const endpoint = queryString
           ? `/api/student/practice/topics?${queryString}`
@@ -95,29 +98,42 @@ export default function PracticeCatalogView({
           setChapters(loadedChapters);
           setStats(data.stats || { totalQuestions: 0, totalPracticedAttempts: 0 });
 
-          const roadmapTopic = initialTopicId
-            ? loadedChapters.flatMap((chapter) =>
-                chapter.subtopics.map((subtopic) => ({
-                  chapterId: chapter._id,
-                  subtopic,
-                })),
-              ).find(({ subtopic }) => subtopic._id === initialTopicId)
-            : null;
+          // Nếu có initialTopicId từ lộ trình hoặc AI gợi ý -> tự động bung chương và mở modal ôn đúng chuyên đề đó
+          if (initialTopicId) {
+            let matchedChapterId: string | null = null;
+            let matchedSub: SubtopicItem | null = null;
 
-          if (roadmapTopic) {
-            setExpandedChapterIds(new Set([roadmapTopic.chapterId]));
-            if (roadmapTopic.subtopic.question_count > 0) {
-              setModalTopic(roadmapTopic.subtopic);
-              setModalQuestionCount(
-                roadmapTopic.subtopic.question_count < 10
-                  ? roadmapTopic.subtopic.question_count
-                  : 10,
-              );
+            for (const ch of loadedChapters) {
+              if (ch._id === initialTopicId) {
+                matchedChapterId = ch._id;
+                break;
+              }
+              const sub = ch.subtopics.find((s) => s._id === initialTopicId);
+              if (sub) {
+                matchedChapterId = ch._id;
+                matchedSub = sub;
+                break;
+              }
+            }
+
+            setExpandedChapterIds(
+              matchedChapterId ? new Set([matchedChapterId]) : new Set()
+            );
+
+            if (matchedSub && matchedSub.question_count > 0) {
+              setModalTopic(matchedSub);
+              const defaultCount =
+                matchedSub.question_count < 10
+                  ? Math.max(1, matchedSub.question_count)
+                  : 10;
+              setModalQuestionCount(defaultCount);
               setModalDifficulty("all");
               setStartError("");
+            } else {
+              setModalTopic(null);
             }
           } else {
-            // Mặc định gập chuyên đề khi mở khu tự luyện thông thường.
+            // Mặc định đóng (gập) tất cả các chuyên đề để giao diện gọn gàng
             setModalTopic(null);
             setExpandedChapterIds(new Set());
           }
