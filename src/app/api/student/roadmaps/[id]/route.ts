@@ -7,6 +7,7 @@ import { getRoadmapMaterialFilename } from "@/lib/roadmap-files";
 import {
   getCompletableRoadmapContents,
   getRoadmapContents,
+  getRoadmapStages,
 } from "@/lib/roadmaps";
 import { Exam, LearningProgress, Order, Roadmap, Subject, Topic } from "@/models";
 
@@ -77,6 +78,14 @@ export async function GET(_request: Request, { params }: RouteContext) {
       );
     }
     if (roadmap.price > 0 && !completedOrder) {
+      const pendingOrder = await Order.findOne({
+        roadmap_id: roadmap._id,
+        user_id: userId,
+        status: "pending",
+      })
+        .select("_id")
+        .lean();
+
       return NextResponse.json(
         {
           success: false,
@@ -87,12 +96,32 @@ export async function GET(_request: Request, { params }: RouteContext) {
             title: roadmap.title,
             price: roadmap.price,
             cover_image: roadmap.cover_image || "",
+            pending_order_id: pendingOrder ? String(pendingOrder._id) : null,
           },
         },
         { status: 403 },
       );
     }
 
+    // Tự động ghi nhận LearningProgress nếu học viên đã thanh toán lộ trình trả phí nhưng vào thẳng trang chi tiết
+    if (roadmap.price > 0 && completedOrder && !progress) {
+      await LearningProgress.findOneAndUpdate(
+        {
+          user_id: new mongoose.Types.ObjectId(user.id),
+          roadmap_id: roadmap._id,
+        },
+        {
+          $setOnInsert: {
+            completed_content_ids: [],
+            completion_percentage: 0,
+            last_activity_at: new Date(),
+          },
+        },
+        { upsert: true },
+      );
+    }
+
+    const roadmapStages = getRoadmapStages(roadmap);
     const roadmapContents = getRoadmapContents(roadmap);
     const examIds = roadmapContents
       .filter((content) => content.content_type === "exam" && content.exam_id)
@@ -133,33 +162,47 @@ export async function GET(_request: Request, { params }: RouteContext) {
     const completionPercentage =
       progressContentCount > 0
         ? Math.round((completedContentCount / progressContentCount) * 100)
-        : 100;
+        : 0;
 
-    const contents = roadmapContents.map((content) => ({
-        _id: String(content._id),
-        content_type: content.content_type,
-        title: content.title,
-        order: content.order,
-        exam_id: content.exam_id ? String(content.exam_id) : null,
-        topic_id: content.topic_id ? String(content.topic_id) : null,
-        topic_name: content.topic_id
-          ? topicNames.get(String(content.topic_id)) || ""
-          : "",
-        exam_name: content.exam_id
-          ? examNames.get(String(content.exam_id)) || content.title
-          : "",
-        resource_url:
-          content.content_type !== "lesson"
-            ? ""
-            : getRoadmapMaterialFilename(content.resource_url || "")
-              ? `/api/student/roadmaps/${roadmap._id}/materials/${content._id}`
-              : content.resource_url || "",
-        file_name:
-          content.content_type === "lesson" ? content.file_name || "" : "",
-        completed:
-          content.content_type !== "lesson" &&
-          completedContentIds.has(String(content._id)),
-      }));
+    const serializeContent = (
+      content: (typeof roadmapContents)[number],
+      orderOverride?: number,
+    ) => ({
+      _id: String(content._id),
+      content_type: content.content_type,
+      title: content.title,
+      order: orderOverride ?? content.order,
+      exam_id: content.exam_id ? String(content.exam_id) : null,
+      topic_id: content.topic_id ? String(content.topic_id) : null,
+      topic_name: content.topic_id
+        ? topicNames.get(String(content.topic_id)) || ""
+        : "",
+      exam_name: content.exam_id
+        ? examNames.get(String(content.exam_id)) || content.title
+        : "",
+      resource_url:
+        content.content_type !== "lesson"
+          ? ""
+          : getRoadmapMaterialFilename(content.resource_url || "")
+            ? `/api/student/roadmaps/${roadmap._id}/materials/${content._id}`
+            : content.resource_url || "",
+      file_name:
+        content.content_type === "lesson" ? content.file_name || "" : "",
+      completed:
+        content.content_type !== "lesson" &&
+        completedContentIds.has(String(content._id)),
+    });
+
+    const contents = roadmapContents.map((content) => serializeContent(content));
+    const stages = roadmapStages.map((stage, stageIndex) => ({
+      _id: stage._id ? String(stage._id) : `stage-${stageIndex + 1}`,
+      stage_title: stage.stage_title,
+      order: stage.order,
+      description: stage.description || "",
+      contents: (stage.contents || []).map((content, idx) =>
+        serializeContent(content, idx + 1),
+      ),
+    }));
 
     return NextResponse.json({
       success: true,
@@ -171,7 +214,9 @@ export async function GET(_request: Request, { params }: RouteContext) {
         description: roadmap.description || "",
         price: roadmap.price,
         cover_image: roadmap.cover_image || "",
+        stages,
         contents,
+        stage_count: stages.length,
         content_count: contents.length,
         progress_content_count: progressContentCount,
         completion_percentage: completionPercentage,

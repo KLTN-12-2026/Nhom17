@@ -39,11 +39,18 @@ export async function GET(request: Request, { params }: RouteContext) {
     }
 
     const progressRows = await LearningProgress.find({ roadmap_id: roadmap._id })
-      .select("user_id completed_content_ids last_activity_at")
+      .select("user_id completed_content_ids last_activity_at createdAt")
       .lean();
     if (progressRows.length === 0) {
       return NextResponse.json({ success: true, leaderboard: [] });
     }
+
+    const enrolledAtByUser = new Map<string, number>(
+      progressRows.map((row) => [
+        String(row.user_id),
+        row.createdAt ? new Date(row.createdAt).getTime() : 0,
+      ]),
+    );
 
     const contents = getRoadmapContents(roadmap);
     const examIds = contents
@@ -70,13 +77,23 @@ export async function GET(request: Request, { params }: RouteContext) {
     if (attemptFilters.length) {
       const attempts = await ExamAttempt.find({
         user_id: { $in: progressRows.map((row) => row.user_id) },
-        status: "submitted",
+        status: { $in: ["submitted", "timed_out"] },
         $or: attemptFilters,
       })
-        .select("user_id score")
+        .select("user_id score attempt_type start_time createdAt")
         .lean();
       for (const attempt of attempts) {
         const key = String(attempt.user_id);
+        // Với bài tự luyện, chỉ tính các lượt làm sau thời điểm học viên tham gia lộ trình
+        if (attempt.attempt_type === "practice") {
+          const enrolledAt = enrolledAtByUser.get(key) || 0;
+          const attemptAt = new Date(
+            attempt.start_time || attempt.createdAt || 0,
+          ).getTime();
+          if (enrolledAt > 0 && attemptAt < enrolledAt) {
+            continue;
+          }
+        }
         scoresByUser.set(
           key,
           Math.max(scoresByUser.get(key) || 0, Number(attempt.score) || 0),
@@ -106,7 +123,7 @@ export async function GET(request: Request, { params }: RouteContext) {
         const derivedProgress =
           totalContents > 0
             ? Math.round((completedCount / totalContents) * 100)
-            : 100;
+            : 0;
         return {
           user_id: String(row.user_id),
           name: learner?.name || "Học viên",

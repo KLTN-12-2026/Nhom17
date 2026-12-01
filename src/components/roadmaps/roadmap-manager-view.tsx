@@ -21,6 +21,21 @@ interface RoadmapContent {
   file_name?: string;
 }
 
+interface RoadmapStage {
+  _id?: string;
+  _clientKey?: string;
+  stage_title: string;
+  order: number;
+  description?: string;
+  contents: RoadmapContent[];
+}
+
+let stageKeyCounter = 0;
+function createStageClientKey() {
+  stageKeyCounter += 1;
+  return `stage-client-${Date.now()}-${stageKeyCounter}`;
+}
+
 interface RoadmapItem {
   _id: string;
   title: string;
@@ -30,8 +45,10 @@ interface RoadmapItem {
   price: number;
   cover_image: string;
   is_published: boolean;
+  stages?: RoadmapStage[];
   contents: RoadmapContent[];
   learner_count: number;
+  stage_count?: number;
   content_count: number;
   updatedAt?: string;
 }
@@ -62,7 +79,7 @@ interface RoadmapDraft {
   description: string;
   price: number;
   cover_image: string;
-  contents: RoadmapContent[];
+  stages: RoadmapStage[];
 }
 
 interface RoadmapContentsEditorProps {
@@ -358,6 +375,9 @@ function RoadmapContentsEditor({
   return (
     <div className="space-y-4">
       <div className="space-y-2">
+        <div className="flex items-center justify-between text-xs font-semibold text-slate-600 dark:text-slate-300">
+          <span>Nội dung đã gắn ({contents.length})</span>
+        </div>
         {contents.map((content, contentIndex) => (
           <div
             key={content._id || `${content.content_type}-${content.order}-${content.title}`}
@@ -412,8 +432,8 @@ function RoadmapContentsEditor({
           </div>
         ))}
         {contents.length === 0 && (
-          <p className="rounded-xl border border-dashed border-slate-300 px-4 py-5 text-center text-xs text-slate-500 dark:border-slate-700">
-            Chưa có nội dung trong lộ trình.
+          <p className="rounded-xl border border-dashed border-slate-300 px-4 py-4 text-center text-xs text-slate-500 dark:border-slate-700">
+            Chưa có nội dung trong giai đoạn này — hãy chọn Bài tự luyện, Đề thi thử hoặc Tài liệu ở khung bên dưới rồi bấm Thêm.
           </p>
         )}
       </div>
@@ -520,7 +540,7 @@ function RoadmapContentsEditor({
                   ))}
                 </select>
                 {contentType === "exam" && (
-                  <div className="grid gap-2 sm:grid-cols-[1fr_150px]">
+                  <div className="grid gap-2 sm:grid-cols-[1fr_170px]">
                     <input
                       value={assessmentTitle}
                       onChange={(event) => setAssessmentTitle(event.target.value)}
@@ -528,8 +548,8 @@ function RoadmapContentsEditor({
                       maxLength={255}
                       className="min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
                     />
-                    <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300">
-                      Thời gian
+                    <label className="flex shrink-0 items-center justify-between gap-2 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300">
+                      <span>Thời gian</span>
                       <input
                         type="number"
                         min={1}
@@ -538,9 +558,9 @@ function RoadmapContentsEditor({
                         onChange={(event) =>
                           setAssessmentDuration(Number(event.target.value))
                         }
-                        className="w-16 bg-transparent text-right outline-none"
+                        className="w-12 bg-transparent text-right outline-none"
                       />
-                      phút
+                      <span>phút</span>
                     </label>
                   </div>
                 )}
@@ -594,9 +614,7 @@ function RoadmapContentsEditor({
                 className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
               >
                 <option value="">Chọn bài học trong cây chủ đề (nếu có)</option>
-                {topics
-                  .filter((topic) => Number(topic.level) >= 2)
-                  .map((topic) => (
+                {topics.map((topic) => (
                     <option key={topic._id} value={topic._id}>
                       {topic.topic_name}
                       {getSubjectName(topic.subject_id)
@@ -818,6 +836,9 @@ function LeaderboardModal({
                     </p>
                     <p className="text-xs text-slate-500">
                       Hoàn thành {row.completion_percentage}%
+                      {row.last_activity_at
+                        ? ` · Hoạt động: ${new Date(row.last_activity_at).toLocaleDateString("vi-VN")}`
+                        : ""}
                     </p>
                   </div>
                   <div className="text-right">
@@ -844,20 +865,49 @@ const emptyDraft = (): RoadmapDraft => ({
   description: "",
   price: 0,
   cover_image: "",
-  contents: [],
+  stages: [
+    {
+      _clientKey: createStageClientKey(),
+      stage_title: "Giai đoạn 1: Nền tảng",
+      order: 1,
+      description: "",
+      contents: [],
+    },
+  ],
 });
 
 function toDraft(roadmap: RoadmapItem): RoadmapDraft {
+  const stages =
+    roadmap.stages && roadmap.stages.length > 0
+      ? roadmap.stages.map((stage, stageIndex) => ({
+          ...stage,
+          _clientKey: stage._id || createStageClientKey(),
+          order: stageIndex + 1,
+          contents: (stage.contents || []).map((content, idx) => ({
+            ...content,
+            order: idx + 1,
+          })),
+        }))
+      : [
+          {
+            _clientKey: createStageClientKey(),
+            stage_title: "Giai đoạn 1: Nội dung chính",
+            order: 1,
+            description: "",
+            contents: (roadmap.contents || []).map((content, index) => ({
+              ...content,
+              order: index + 1,
+            })),
+          },
+        ];
+
   return {
     title: roadmap.title,
     subject_id: roadmap.subject_id || "",
     description: roadmap.description || "",
     price: roadmap.price || 0,
     cover_image: roadmap.cover_image || "",
-    contents: roadmap.contents.map((content, index) => ({
-      ...content,
-      order: index + 1,
-    })),
+    stages,
   };
 }
 
@@ -1022,14 +1072,82 @@ export default function RoadmapManagerView() {
     }
   }
 
-  function updateContents(contents: RoadmapContent[]) {
-    setDraft((current) => ({ ...current, contents }));
+  function updateStage(
+    stageIndex: number,
+    patch: Partial<RoadmapStage>,
+  ) {
+    setEditorError("");
+    setDraft((current) => ({
+      ...current,
+      stages: current.stages.map((stage, idx) =>
+        idx === stageIndex ? { ...stage, ...patch } : stage,
+      ),
+    }));
+  }
+
+  function renumberStages(stages: RoadmapStage[]) {
+    return stages.map((stage, idx) => ({
+      ...stage,
+      order: idx + 1,
+      stage_title: /^Giai đoạn \d+$/.test(stage.stage_title.trim())
+        ? `Giai đoạn ${idx + 1}`
+        : stage.stage_title,
+    }));
+  }
+
+  function addStage() {
+    setDraft((current) => ({
+      ...current,
+      stages: [
+        ...current.stages,
+        {
+          _clientKey: createStageClientKey(),
+          stage_title: `Giai đoạn ${current.stages.length + 1}`,
+          order: current.stages.length + 1,
+          description: "",
+          contents: [],
+        },
+      ],
+    }));
+  }
+
+  function removeStage(stageIndex: number) {
+    setDraft((current) => {
+      if (current.stages.length <= 1) return current;
+      const next = current.stages.filter((_, idx) => idx !== stageIndex);
+      return { ...current, stages: renumberStages(next) };
+    });
+  }
+
+  function moveStage(stageIndex: number, direction: -1 | 1) {
+    setDraft((current) => {
+      const targetIndex = stageIndex + direction;
+      if (targetIndex < 0 || targetIndex >= current.stages.length) {
+        return current;
+      }
+      const next = [...current.stages];
+      const [moved] = next.splice(stageIndex, 1);
+      next.splice(targetIndex, 0, moved);
+      return {
+        ...current,
+        stages: renumberStages(next),
+      };
+    });
   }
 
   async function saveRoadmap(publish: boolean) {
     setEditorError("");
-    if (publish && draft.contents.length === 0) {
-      setEditorError("Trước khi xuất bản, hãy thêm ít nhất một nội dung.");
+    const willPublish = publish || draftPublished;
+    const totalStageContents = draft.stages.reduce(
+      (sum, stage) => sum + stage.contents.length,
+      0,
+    );
+    if (willPublish && (draft.stages.length === 0 || totalStageContents === 0)) {
+      setEditorError("Trước khi xuất bản, lộ trình cần ít nhất 1 giai đoạn và 1 nội dung.");
+      return;
+    }
+    if (draft.stages.some((stage) => !stage.stage_title.trim())) {
+      setEditorError("Tên giai đoạn không được để trống.");
       return;
     }
     if (
@@ -1048,6 +1166,13 @@ export default function RoadmapManagerView() {
 
     setSaving(true);
     try {
+      const sanitizedStages = draft.stages.map((stage) => ({
+        ...(stage._id ? { _id: stage._id } : {}),
+        stage_title: stage.stage_title,
+        order: stage.order,
+        description: stage.description || "",
+        contents: stage.contents,
+      }));
       const response = await fetch(
         editingRoadmapId
           ? `/api/instructor/roadmaps/${editingRoadmapId}`
@@ -1057,7 +1182,8 @@ export default function RoadmapManagerView() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             ...draft,
-            is_published: publish || draftPublished,
+            stages: sanitizedStages,
+            is_published: willPublish,
           }),
         },
       );
@@ -1068,7 +1194,7 @@ export default function RoadmapManagerView() {
 
       setEditorOpen(false);
       setNotice(
-        publish || draftPublished
+        willPublish
           ? "Lộ trình đã được lưu và xuất bản."
           : "Lộ trình đã được lưu dưới dạng bản nháp.",
       );
@@ -1084,11 +1210,9 @@ export default function RoadmapManagerView() {
 
   async function togglePublish(roadmap: RoadmapItem) {
     const nextStatus = !roadmap.is_published;
-    if (
-      nextStatus &&
-      roadmap.contents.length === 0
-    ) {
-      setNotice("Hãy thêm ít nhất một nội dung trước khi xuất bản.");
+    const stageCount = roadmap.stages?.length ?? roadmap.stage_count ?? 1;
+    if (nextStatus && (stageCount === 0 || roadmap.contents.length === 0)) {
+      setPageError("Lộ trình cần có ít nhất một giai đoạn và một nội dung trước khi xuất bản.");
       return;
     }
     try {
@@ -1392,14 +1516,14 @@ export default function RoadmapManagerView() {
       </section>
 
       {editorOpen && (
-        <div className="fixed inset-0 z-[60] overflow-y-auto bg-slate-950/60 p-3 backdrop-blur-sm sm:p-6">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-sm sm:p-6">
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="roadmap-editor-title"
-            className="mx-auto my-2 max-w-4xl overflow-hidden rounded-3xl bg-slate-50 shadow-2xl dark:bg-slate-950 sm:my-6"
+            className="flex max-h-[calc(100vh-1.5rem)] w-full max-w-4xl flex-col overflow-hidden rounded-3xl bg-slate-50 shadow-2xl sm:max-h-[calc(100vh-3rem)] dark:bg-slate-950"
           >
-            <div className="sticky top-0 z-10 flex items-start justify-between border-b border-slate-200 bg-white/95 px-5 py-4 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95 sm:px-7">
+            <div className="flex shrink-0 items-start justify-between border-b border-slate-200 bg-white px-5 py-4 dark:border-slate-800 dark:bg-slate-900 sm:px-7">
               <div>
                 <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-indigo-600">
                   Thiết kế chương trình học
@@ -1426,8 +1550,9 @@ export default function RoadmapManagerView() {
                 event.preventDefault();
                 void saveRoadmap(false);
               }}
-              className="max-h-[calc(100vh-7rem)] space-y-5 overflow-y-auto p-4 sm:p-7"
+              className="flex min-h-0 flex-1 flex-col overflow-hidden"
             >
+              <div className="flex-1 space-y-5 overflow-y-auto p-4 sm:p-7">
               <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
                 <div className="mb-4">
                   <h3 className="font-bold text-slate-900 dark:text-white">
@@ -1445,12 +1570,28 @@ export default function RoadmapManagerView() {
                     <select
                       required
                       value={draft.subject_id}
-                      onChange={(event) =>
+                      onChange={(event) => {
+                        const nextSubjectId = event.target.value;
+                        const hadContents = draft.stages.some(
+                          (s) => s.contents.length > 0,
+                        );
                         setDraft((current) => ({
                           ...current,
-                          subject_id: event.target.value,
-                        }))
-                      }
+                          subject_id: nextSubjectId,
+                          stages:
+                            hadContents && nextSubjectId !== current.subject_id
+                              ? current.stages.map((s) => ({
+                                  ...s,
+                                  contents: [],
+                                }))
+                              : current.stages,
+                        }));
+                        if (hadContents && nextSubjectId !== draft.subject_id) {
+                          setEditorError(
+                            "Đã đổi môn học — các nội dung thuộc môn cũ đã được làm trống để tránh sai lệch.",
+                          );
+                        }
+                      }}
                       className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-indigo-400 dark:border-slate-700 dark:bg-slate-950"
                     >
                       <option value="">Chọn môn học cho lộ trình</option>
@@ -1543,7 +1684,7 @@ export default function RoadmapManagerView() {
                         ? "Đang tải ảnh..."
                         : draft.cover_image
                           ? "Đã có ảnh bìa. Tải ảnh mới để thay thế."
-                          : "Tải ảnh JPG, PNG, WebP hoặc GIF."}
+                          : "Tải ảnh JPG, PNG hoặc WebP (tối đa 5 MB)."}
                     </p>
                     {draft.cover_image && (
                       <div className="mt-2 flex items-center gap-3">
@@ -1571,24 +1712,106 @@ export default function RoadmapManagerView() {
                 </div>
               </section>
 
-              <section>
-                <div className="mb-3">
+              <section className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="font-bold text-slate-900 dark:text-white">
-                      Nội dung lộ trình
+                      Cấu trúc lộ trình theo từng giai đoạn
                     </h3>
                     <p className="mt-1 text-xs text-slate-500">
-                      Sắp xếp bài tự luyện, đề thi thử và tài liệu theo thứ tự học.
+                      Chia lộ trình thành các giai đoạn và gắn bài tự luyện, đề thi thử, tài liệu vào từng giai đoạn.
                     </p>
                   </div>
+                  <button
+                    type="button"
+                    onClick={addStage}
+                    className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/50 dark:text-indigo-200"
+                  >
+                    + Thêm giai đoạn
+                  </button>
                 </div>
-                <RoadmapContentsEditor
-                  contents={draft.contents}
-                  exams={roadmapExams}
-                  topics={roadmapTopics}
-                  subjectId={draft.subject_id}
-                  onChange={updateContents}
-                />
+
+                {draft.stages.map((stage, stageIdx) => (
+                  <div
+                    key={stage._clientKey || stage._id || `stage-${stageIdx}`}
+                    className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900/70"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 dark:border-slate-800">
+                      <span className="rounded-md bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                        Giai đoạn {stageIdx + 1}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={stageIdx === 0}
+                          onClick={() => moveStage(stageIdx, -1)}
+                          className="rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-600 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300"
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          disabled={stageIdx === draft.stages.length - 1}
+                          onClick={() => moveStage(stageIdx, 1)}
+                          className="rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-600 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300"
+                        >
+                          ↓
+                        </button>
+                        {draft.stages.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => removeStage(stageIdx)}
+                            className="rounded-md border border-rose-200 px-2 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-300"
+                          >
+                            Xóa giai đoạn
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="block">
+                        <span className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                          Tên giai đoạn <span className="text-rose-500">*</span>
+                        </span>
+                        <input
+                          required
+                          maxLength={150}
+                          value={stage.stage_title}
+                          onChange={(e) =>
+                            updateStage(stageIdx, { stage_title: e.target.value })
+                          }
+                          placeholder="VD: Giai đoạn 1 - Nắm vững nền tảng"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-400 dark:border-slate-700 dark:bg-slate-950"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                          Mô tả giai đoạn (không bắt buộc)
+                        </span>
+                        <input
+                          maxLength={500}
+                          value={stage.description || ""}
+                          onChange={(e) =>
+                            updateStage(stageIdx, { description: e.target.value })
+                          }
+                          placeholder="Mục tiêu cần đạt ở giai đoạn này..."
+                          className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-400 dark:border-slate-700 dark:bg-slate-950"
+                        />
+                      </label>
+                    </div>
+
+                    <RoadmapContentsEditor
+                      contents={stage.contents}
+                      exams={roadmapExams}
+                      topics={roadmapTopics}
+                      subjectId={draft.subject_id}
+                      onChange={(nextContents) =>
+                        updateStage(stageIdx, { contents: nextContents })
+                      }
+                    />
+                  </div>
+                ))}
               </section>
 
               {editorError && (
@@ -1607,7 +1830,8 @@ export default function RoadmapManagerView() {
                   thuộc môn đã chọn trước khi gắn vào lộ trình.
                 </p>
               )}
-              <div className="sticky bottom-0 flex flex-col-reverse gap-2 border-t border-slate-200 bg-slate-50/95 pt-4 backdrop-blur sm:flex-row sm:justify-end dark:border-slate-800 dark:bg-slate-950/95">
+              </div>
+              <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3.5 sm:flex-row sm:justify-end sm:px-7 dark:border-slate-800 dark:bg-slate-950">
                 <button
                   type="button"
                   onClick={() => setEditorOpen(false)}

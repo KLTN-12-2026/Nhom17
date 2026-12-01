@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import RoadmapExamRunner from "@/components/roadmaps/roadmap-exam-runner";
 
@@ -18,6 +19,14 @@ interface RoadmapContent {
   completed: boolean;
 }
 
+interface RoadmapStage {
+  _id: string;
+  stage_title: string;
+  order: number;
+  description: string;
+  contents: RoadmapContent[];
+}
+
 interface RoadmapDetailData {
   _id: string;
   title: string;
@@ -26,6 +35,7 @@ interface RoadmapDetailData {
   description: string;
   price: number;
   cover_image: string;
+  stages?: RoadmapStage[];
   contents: RoadmapContent[];
   content_count: number;
   progress_content_count: number;
@@ -35,7 +45,12 @@ interface RoadmapDetailData {
 interface AccessError {
   code: "ENROLLMENT_REQUIRED" | "PAYMENT_REQUIRED" | string;
   message: string;
-  roadmap?: { title: string; price: number; cover_image: string };
+  roadmap?: {
+    title: string;
+    price: number;
+    cover_image: string;
+    pending_order_id?: string | null;
+  };
 }
 
 function contentTypeLabel(type: RoadmapContent["content_type"]) {
@@ -49,6 +64,7 @@ export default function StudentRoadmapDetail({
 }: {
   roadmapId: string;
 }) {
+  const router = useRouter();
   const [roadmap, setRoadmap] = useState<RoadmapDetailData | null>(null);
   const [accessError, setAccessError] = useState<AccessError | null>(null);
   const [loading, setLoading] = useState(true);
@@ -123,6 +139,32 @@ export default function StudentRoadmapDetail({
         cause instanceof Error ? cause.message : "Không thể tham gia lộ trình.",
       );
     } finally {
+      setJoining(false);
+    }
+  }
+
+  async function purchaseRoadmap() {
+    setJoining(true);
+    setError("");
+    try {
+      const response = await fetch(
+        `/api/student/roadmaps/${roadmapId}/purchase`,
+        { method: "POST" },
+      );
+      const data = await response.json();
+      if (!response.ok && response.status !== 202 && response.status !== 409) {
+        throw new Error(data.message || "Không thể tạo đơn hàng thanh toán.");
+      }
+      if (!data.redirect_url) {
+        throw new Error("Không nhận được đường dẫn thanh toán.");
+      }
+      router.push(data.redirect_url);
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Không thể tạo đơn hàng thanh toán.",
+      );
       setJoining(false);
     }
   }
@@ -205,20 +247,54 @@ export default function StudentRoadmapDetail({
           </button>
         )}
         {!isFreeJoin && (
-          <p className="mt-5 rounded-xl bg-amber-50 px-4 py-3 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-            Giá lộ trình:{" "}
-            {new Intl.NumberFormat("vi-VN").format(
-              accessError.roadmap?.price || 0,
-            )}{" "}
-            ₫. Thanh toán trực tuyến chưa được kết nối.
-          </p>
+          <div className="mt-5 space-y-4">
+            <p className="rounded-xl bg-amber-50 px-4 py-3 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+              Giá lộ trình:{" "}
+              <strong>
+                {new Intl.NumberFormat("vi-VN").format(
+                  accessError.roadmap?.price || 0,
+                )}{" "}
+                ₫
+              </strong>
+              . Hỗ trợ thanh toán chuyển khoản VietQR (tự động mở khóa khi nhận tiền).
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              {accessError.roadmap?.pending_order_id ? (
+                <Link
+                  href={`/student/orders/${accessError.roadmap.pending_order_id}`}
+                  className="rounded-xl bg-amber-600 px-5 py-3 text-sm font-semibold text-white hover:bg-amber-700"
+                >
+                  Tiếp tục thanh toán đơn đang chờ →
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  disabled={joining}
+                  onClick={() => void purchaseRoadmap()}
+                  className="rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+                >
+                  {joining ? "Đang tạo đơn thanh toán..." : "Thanh toán ngay (VietQR)"}
+                </button>
+              )}
+              <Link
+                href="/student/roadmaps"
+                className="inline-flex rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                Quay lại danh sách
+              </Link>
+            </div>
+          </div>
         )}
-        <Link
-          href="/student/roadmaps"
-          className="mt-6 inline-flex rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-        >
-          Quay lại danh sách
-        </Link>
+        {isFreeJoin && (
+          <div className="mt-4">
+            <Link
+              href="/student/roadmaps"
+              className="inline-flex rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              Quay lại danh sách
+            </Link>
+          </div>
+        )}
       </div>
     );
   }
@@ -332,13 +408,60 @@ export default function StudentRoadmapDetail({
             Hoàn thành nội dung theo thứ tự hoặc quay lại ôn tập bất cứ lúc nào.
           </p>
         </div>
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white divide-y divide-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:divide-slate-800">
-          {roadmap.contents.length === 0 ? (
-            <p className="px-5 py-10 text-center text-sm text-slate-500">
-              Lộ trình chưa có nội dung.
-            </p>
+        <div className="space-y-4">
+          {(roadmap.stages && roadmap.stages.length > 0
+            ? roadmap.stages
+            : roadmap.contents.length > 0
+              ? [
+                  {
+                    _id: "default-stage",
+                    stage_title: "Nội dung lộ trình",
+                    order: 1,
+                    description: "",
+                    contents: roadmap.contents,
+                  },
+                ]
+              : []
+          ).length === 0 ? (
+            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+              <p className="px-5 py-10 text-center text-sm text-slate-500">
+                Lộ trình chưa có nội dung.
+              </p>
+            </div>
           ) : (
-            roadmap.contents.map((content) => (
+            (roadmap.stages && roadmap.stages.length > 0
+              ? roadmap.stages
+              : [
+                  {
+                    _id: "default-stage",
+                    stage_title: "Nội dung lộ trình",
+                    order: 1,
+                    description: "",
+                    contents: roadmap.contents,
+                  },
+                ]
+            ).map((stage, stageIdx) => (
+              <div
+                key={stage._id || `stage-${stageIdx}`}
+                className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+              >
+                <div className="border-b border-slate-100 bg-slate-50/80 px-5 py-3.5 dark:border-slate-800 dark:bg-slate-800/40">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Giai đoạn {stageIdx + 1}: {stage.stage_title}
+                    </h4>
+                    <span className="text-xs font-medium text-slate-500">
+                      {stage.contents.length} nội dung
+                    </span>
+                  </div>
+                  {stage.description && (
+                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                      {stage.description}
+                    </p>
+                  )}
+                </div>
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {stage.contents.map((content) => (
                     <article
                       key={content._id}
                       className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:px-5"
@@ -436,6 +559,9 @@ export default function StudentRoadmapDetail({
                         )}
                       </div>
                     </article>
+                  ))}
+                </div>
+              </div>
             ))
           )}
         </div>
@@ -445,7 +571,10 @@ export default function StudentRoadmapDetail({
           key={activeExamId}
           roadmapId={roadmapId}
           examId={activeExamId}
-          onClose={() => setActiveExamId(null)}
+          onClose={() => {
+            setActiveExamId(null);
+            setReloadKey((k) => k + 1);
+          }}
         />
       )}
     </div>

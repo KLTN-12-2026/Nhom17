@@ -3,10 +3,13 @@ import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
 import { checkApiAuthorization } from "@/lib/auth-guards";
 import {
+  getRoadmapContents,
   roadmapInputSchema,
   toRoadmapContents,
+  toRoadmapStages,
   validateRoadmapReferences,
 } from "@/lib/roadmaps";
+import { safeDeleteRoadmapFile } from "@/lib/roadmap-files";
 import { LearningProgress, Order, Roadmap } from "@/models";
 
 type RouteContext = { params: Promise<{ id: string }> };
@@ -56,6 +59,7 @@ export async function PUT(request: Request, { params }: RouteContext) {
       user,
       parsed.data.is_published,
       parsed.data.subject_id,
+      parsed.data.stages.length,
     );
     if (referenceError) {
       return NextResponse.json(
@@ -64,6 +68,16 @@ export async function PUT(request: Request, { params }: RouteContext) {
       );
     }
 
+    const previousCover = roadmap.cover_image || "";
+    const previousFileUrls = new Set(
+      getRoadmapContents(roadmap)
+        .map((c) => c.resource_url || "")
+        .filter(Boolean),
+    );
+    const nextFileUrls = new Set(
+      parsed.data.contents.map((c) => c.resource_url || "").filter(Boolean),
+    );
+
     roadmap.title = parsed.data.title;
     roadmap.subject_id = new mongoose.Types.ObjectId(parsed.data.subject_id);
     roadmap.description = parsed.data.description;
@@ -71,10 +85,19 @@ export async function PUT(request: Request, { params }: RouteContext) {
     roadmap.cover_image = parsed.data.cover_image;
     roadmap.is_published = parsed.data.is_published;
     roadmap.contents = toRoadmapContents(parsed.data.contents);
-    roadmap.stages = [];
+    roadmap.stages = toRoadmapStages(parsed.data.stages);
     await roadmap.save();
     const roadmapData = roadmap.toObject();
-    delete roadmapData.stages;
+
+    // Dọn dẹp file ảnh bìa hoặc tài liệu cũ không còn được sử dụng
+    if (previousCover && previousCover !== parsed.data.cover_image) {
+      await safeDeleteRoadmapFile(previousCover);
+    }
+    for (const oldUrl of previousFileUrls) {
+      if (!nextFileUrls.has(oldUrl)) {
+        await safeDeleteRoadmapFile(oldUrl);
+      }
+    }
 
     return NextResponse.json({
       success: true,
@@ -132,7 +155,13 @@ export async function DELETE(_request: Request, { params }: RouteContext) {
       );
     }
 
+    const fileUrlsToDelete = [
+      roadmap.cover_image || "",
+      ...getRoadmapContents(roadmap).map((c) => c.resource_url || ""),
+    ].filter(Boolean);
+
     await roadmap.deleteOne();
+    await Promise.all(fileUrlsToDelete.map((url) => safeDeleteRoadmapFile(url)));
     return NextResponse.json({ success: true, message: "Đã xóa lộ trình." });
   } catch (error) {
     console.error("Lỗi khi xóa lộ trình:", error);

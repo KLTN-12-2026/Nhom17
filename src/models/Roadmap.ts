@@ -12,13 +12,15 @@ export interface IRoadmapContent {
   order: number; // thu_tu
 }
 
-export interface ILegacyRoadmapStage {
+export interface IRoadmapStage {
   _id?: mongoose.Types.ObjectId;
   stage_title: string; // ten_giai_doan
   order: number; // thu_tu
   description?: string; // mo_ta
   contents: IRoadmapContent[];
 }
+
+export type ILegacyRoadmapStage = IRoadmapStage;
 
 export interface IRoadmap extends Document {
   teacher_id: mongoose.Types.ObjectId; // giaovien_id
@@ -29,7 +31,7 @@ export interface IRoadmap extends Document {
   cover_image?: string; // anh_bia
   is_published: boolean; // da_xuat_ban
   contents: IRoadmapContent[];
-  stages?: ILegacyRoadmapStage[];
+  stages?: IRoadmapStage[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -75,7 +77,7 @@ const RoadmapContentSchema = new Schema<IRoadmapContent>({
   },
 });
 
-const LegacyRoadmapStageSchema = new Schema<ILegacyRoadmapStage>({
+const RoadmapStageSchema = new Schema<IRoadmapStage>({
   stage_title: {
     type: String,
     required: [true, "Tên giai đoạn là bắt buộc"],
@@ -147,9 +149,8 @@ const RoadmapSchema = new Schema<IRoadmap>(
       type: [RoadmapContentSchema],
       default: [],
     },
-    // Kept only to read existing records; updates migrate contents to the flat field.
     stages: {
-      type: [LegacyRoadmapStageSchema],
+      type: [RoadmapStageSchema],
       default: [],
     },
   },

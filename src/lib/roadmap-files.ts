@@ -91,10 +91,11 @@ export async function saveRoadmapFile(file: File, kind: RoadmapUploadKind) {
     throw new RoadmapUploadError("Định dạng nội dung tệp không khớp với phần mở rộng.");
   }
 
+  // Chỉ ảnh bìa nằm trong public/uploads/roadmaps; tài liệu và file câu hỏi lưu ở thư mục riêng tư
   const uploadDirectory =
-    kind === "material"
-      ? path.join(process.cwd(), "uploads", "roadmaps")
-      : path.join(process.cwd(), "public", "uploads", "roadmaps");
+    kind === "cover"
+      ? path.join(process.cwd(), "public", "uploads", "roadmaps")
+      : path.join(process.cwd(), "uploads", "roadmaps");
   await mkdir(uploadDirectory, { recursive: true });
 
   const storedName = `${randomUUID()}${extension}`;
@@ -114,7 +115,34 @@ export async function deleteRoadmapFile(url: string) {
     throw new RoadmapUploadError("Đường dẫn tệp tải lên không hợp lệ.");
   }
 
-  await unlink(
+  const candidatePaths = [
+    path.join(process.cwd(), "uploads", "roadmaps", filename),
     path.join(process.cwd(), "public", "uploads", "roadmaps", filename),
-  );
+  ];
+
+  let deleted = false;
+  for (const filePath of candidatePaths) {
+    try {
+      await unlink(filePath);
+      deleted = true;
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code;
+      if (code !== "ENOENT") {
+        throw err;
+      }
+    }
+  }
+
+  if (!deleted) {
+    throw new RoadmapUploadError("Không tìm thấy tệp để xóa.");
+  }
+}
+
+export async function safeDeleteRoadmapFile(url: string) {
+  if (!url || !getRoadmapUploadFilename(url)) return;
+  try {
+    await deleteRoadmapFile(url);
+  } catch {
+    // Bỏ qua nếu tệp đã bị xóa trước đó
+  }
 }

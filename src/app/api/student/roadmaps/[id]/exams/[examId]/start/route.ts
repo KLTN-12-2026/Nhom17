@@ -44,28 +44,51 @@ export async function POST(_request: Request, { params }: RouteContext) {
       );
     }
 
-    const attempt = await ExamAttempt.create({
+    const durationMs = Math.max(1, access.exam.duration_minutes) * 60 * 1000;
+    const existingAttempt = await ExamAttempt.findOne({
       user_id: new mongoose.Types.ObjectId(user.id),
       exam_id: new mongoose.Types.ObjectId(examId),
-      topic_id: null,
-      practice_title: access.exam.title,
       attempt_type: "official",
       room_id: null,
       status: "in_progress",
-      start_time: new Date(),
-      score: 0,
-      total_correct: 0,
-      total_wrong: 0,
-      duration_seconds: 0,
-      answers: examQuestions.map((question) => ({
-        question_id: question.question_id,
-        selected_option_id: null,
-      })),
-    });
+      start_time: { $gte: new Date(Date.now() - durationMs) },
+    })
+      .sort({ start_time: -1 })
+      .lean();
+
+    const attempt = existingAttempt
+      ? existingAttempt
+      : await ExamAttempt.create({
+          user_id: new mongoose.Types.ObjectId(user.id),
+          exam_id: new mongoose.Types.ObjectId(examId),
+          topic_id: null,
+          practice_title: access.exam.title,
+          attempt_type: "official",
+          room_id: null,
+          status: "in_progress",
+          start_time: new Date(),
+          score: 0,
+          total_correct: 0,
+          total_wrong: 0,
+          duration_seconds: 0,
+          answers: examQuestions.map((question) => ({
+            question_id: question.question_id,
+            selected_option_id: null,
+          })),
+        });
+
+    const elapsedSec = Math.floor(
+      (Date.now() - new Date(attempt.start_time).getTime()) / 1000,
+    );
+    const remainingSeconds = Math.max(
+      1,
+      access.exam.duration_minutes * 60 - elapsedSec,
+    );
 
     return NextResponse.json({
       success: true,
       attempt_id: String(attempt._id),
+      remaining_seconds: remainingSeconds,
       exam: {
         title: access.exam.title,
         duration_minutes: access.exam.duration_minutes,

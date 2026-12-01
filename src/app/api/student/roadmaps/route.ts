@@ -24,39 +24,50 @@ export async function GET() {
 
     const roadmapIds = roadmaps.map((roadmap) => roadmap._id);
     const userId = new mongoose.Types.ObjectId(user.id);
-    const [progressRows, completedOrders, teachers, subjects] = await Promise.all([
-      LearningProgress.find({
-        user_id: userId,
-        roadmap_id: { $in: roadmapIds },
-      })
-        .select("roadmap_id completed_content_ids")
-        .lean(),
-      Order.find({
-        user_id: userId,
-        roadmap_id: { $in: roadmapIds },
-        status: "completed",
-      })
-        .select("roadmap_id")
-        .lean(),
-      User.find({
-        _id: {
-          $in: roadmaps.map((roadmap) => roadmap.teacher_id),
-        },
-      })
-        .select("name")
-        .lean(),
-      Subject.find({
-        _id: { $in: roadmaps.map((roadmap) => roadmap.subject_id) },
-      })
-        .select("subject_name")
-        .lean(),
-    ]);
+    const [progressRows, completedOrders, pendingOrders, teachers, subjects] =
+      await Promise.all([
+        LearningProgress.find({
+          user_id: userId,
+          roadmap_id: { $in: roadmapIds },
+        })
+          .select("roadmap_id completed_content_ids")
+          .lean(),
+        Order.find({
+          user_id: userId,
+          roadmap_id: { $in: roadmapIds },
+          status: "completed",
+        })
+          .select("roadmap_id")
+          .lean(),
+        Order.find({
+          user_id: userId,
+          roadmap_id: { $in: roadmapIds },
+          status: "pending",
+        })
+          .select("_id roadmap_id")
+          .lean(),
+        User.find({
+          _id: {
+            $in: roadmaps.map((roadmap) => roadmap.teacher_id),
+          },
+        })
+          .select("name")
+          .lean(),
+        Subject.find({
+          _id: { $in: roadmaps.map((roadmap) => roadmap.subject_id) },
+        })
+          .select("subject_name")
+          .lean(),
+      ]);
 
     const progressByRoadmap = new Map(
       progressRows.map((row) => [String(row.roadmap_id), row]),
     );
     const paidRoadmapIds = new Set(
       completedOrders.map((order) => String(order.roadmap_id)),
+    );
+    const pendingOrderByRoadmap = new Map(
+      pendingOrders.map((order) => [String(order.roadmap_id), String(order._id)]),
     );
     const teacherNames = new Map(
       teachers.map((teacher) => [String(teacher._id), teacher.name]),
@@ -100,12 +111,15 @@ export async function GET() {
           is_enrolled: isEnrolled,
           has_access: hasAccess,
           can_start: hasAccess && !isEnrolled,
+          pending_order_id: hasAccess
+            ? null
+            : pendingOrderByRoadmap.get(String(roadmap._id)) || null,
           completion_percentage: progress
             ? completableContents.length > 0
               ? Math.round(
                   (completedContentCount / completableContents.length) * 100,
                 )
-              : 100
+              : 0
             : 0,
           createdAt: roadmap.createdAt,
         };
