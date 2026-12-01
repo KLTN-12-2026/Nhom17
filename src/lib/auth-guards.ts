@@ -1,6 +1,6 @@
 //src\lib\auth-guards.ts
 import { getServerSession } from "next-auth/next";
-import { authOptions } from "@/app/api/auth/[...nextauth]/route";
+import { authOptions } from "@/lib/auth-options";
 import { NextResponse } from "next/server";
 
 export type UserRole = "admin" | "instructor" | "student";
@@ -50,7 +50,8 @@ export async function checkApiAuthorization(allowedRoles?: UserRole[]) {
   const user = await getCurrentUser();
 
   if (!user) {
-    const message = "Unauthorized: Vui lòng đăng nhập để thực hiện thao tác này.";
+    const message =
+      "Unauthorized: Vui lòng đăng nhập để thực hiện thao tác này.";
     return {
       user: null,
       errorResponse: NextResponse.json(

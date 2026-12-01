@@ -1,4 +1,4 @@
-import crypto from "crypto";
+import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
 import { completePendingOrder } from "@/lib/sepay";
@@ -57,7 +57,11 @@ export async function POST(request: Request) {
   }
 
   if (payload.transferType && payload.transferType !== "in") {
-    return NextResponse.json({ success: true, ignored: true, reason: "Not incoming transfer" });
+    return NextResponse.json({
+      success: true,
+      ignored: true,
+      reason: "Not incoming transfer",
+    });
   }
 
   const orderCode =
@@ -66,17 +70,26 @@ export async function POST(request: Request) {
     extractOrderCodeFromText(payload.description || "");
 
   if (!orderCode) {
-    return NextResponse.json({ success: true, ignored: true, reason: "Order code not found" });
+    return NextResponse.json({
+      success: true,
+      ignored: true,
+      reason: "Order code not found",
+    });
   }
 
   try {
     await connectDB();
     const order = await Order.findOne({ order_code: orderCode });
     if (!order) {
-      return NextResponse.json({ success: true, ignored: true, reason: "Order not found" });
+      return NextResponse.json({
+        success: true,
+        ignored: true,
+        reason: "Order not found",
+      });
     }
 
     if (order.status === "completed") {
+      await completePendingOrder(order);
       return NextResponse.json({ success: true, already_completed: true });
     }
 

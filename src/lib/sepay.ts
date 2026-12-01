@@ -16,10 +16,11 @@ interface SePayTransactionsResponse {
 }
 
 export async function completePendingOrder(order: IOrder) {
-  if (order.status === "completed") return;
-  order.status = "completed";
-  order.paid_at = new Date();
-  await order.save();
+  if (order.status !== "completed") {
+    order.status = "completed";
+    order.paid_at = new Date();
+    await order.save();
+  }
 
   await LearningProgress.updateOne(
     { user_id: order.user_id, roadmap_id: order.roadmap_id },
@@ -54,6 +55,7 @@ export async function syncPendingOrderFromSePay(orderId: string): Promise<{
     return { synced: false, configured: true };
   }
   if (order.status === "completed") {
+    await completePendingOrder(order);
     return { synced: true, configured: true };
   }
   if (order.status !== "pending") {
@@ -67,21 +69,26 @@ export async function syncPendingOrderFromSePay(orderId: string): Promise<{
   }
 
   try {
-    const response = await fetch(`https://my.sepay.vn/userapi/transactions/list?${query.toString()}`, {
-      headers: {
-        Authorization: `Bearer ${apiToken}`,
-        "Content-Type": "application/json",
+    const response = await fetch(
+      `https://my.sepay.vn/userapi/transactions/list?${query.toString()}`,
+      {
+        headers: {
+          Authorization: `Bearer ${apiToken}`,
+          "Content-Type": "application/json",
+        },
+        cache: "no-store",
+        signal: AbortSignal.timeout(8000),
       },
-      cache: "no-store",
-      signal: AbortSignal.timeout(8000),
-    });
+    );
 
     if (!response.ok) {
       return { synced: false, configured: true };
     }
 
     const payload = (await response.json()) as SePayTransactionsResponse;
-    const transactions = Array.isArray(payload.transactions) ? payload.transactions : [];
+    const transactions = Array.isArray(payload.transactions)
+      ? payload.transactions
+      : [];
 
     for (const tx of transactions) {
       const amountIn = Number(tx.amount_in || 0);

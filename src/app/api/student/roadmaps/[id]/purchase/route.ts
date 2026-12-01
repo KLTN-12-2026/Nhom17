@@ -4,26 +4,50 @@ import { checkApiAuthorization } from "@/lib/auth-guards";
 import { connectDB } from "@/lib/db";
 import { LearningProgress, Order, Roadmap } from "@/models";
 
-export async function POST(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function POST(
+  _request: Request,
+  { params }: { params: Promise<{ id: string }> },
+) {
   const { user, errorResponse } = await checkApiAuthorization(["student"]);
   if (errorResponse) return errorResponse;
+
   try {
     const { id } = await params;
     if (!mongoose.Types.ObjectId.isValid(id)) {
-      return NextResponse.json({ success: false, message: "ID lộ trình không hợp lệ." }, { status: 400 });
+      return NextResponse.json(
+        { success: false, message: "ID lộ trình không hợp lệ." },
+        { status: 400 },
+      );
     }
+
     await connectDB();
     const roadmapId = new mongoose.Types.ObjectId(id);
-    const roadmap = await Roadmap.findOne({ _id: roadmapId, is_published: true }).select("title price").lean();
+    const roadmap = await Roadmap.findOne({
+      _id: roadmapId,
+      is_published: true,
+    })
+      .select("title price")
+      .lean();
     if (!roadmap) {
-      return NextResponse.json({ success: false, message: "Không tìm thấy lộ trình đã xuất bản." }, { status: 404 });
+      return NextResponse.json(
+        { success: false, message: "Không tìm thấy lộ trình đã xuất bản." },
+        { status: 404 },
+      );
     }
 
     const userId = new mongoose.Types.ObjectId(user.id);
-    const owned = await Order.exists({ user_id: userId, roadmap_id: roadmapId, status: "completed" });
+    const owned = await Order.exists({
+      user_id: userId,
+      roadmap_id: roadmapId,
+      status: "completed",
+    });
     if (owned) {
       return NextResponse.json(
-        { success: false, message: "Bạn đã sở hữu lộ trình này.", redirect_url: `/student/roadmaps/${id}` },
+        {
+          success: false,
+          message: "Bạn đã sở hữu lộ trình này.",
+          redirect_url: `/student/roadmaps/${id}`,
+        },
         { status: 409 },
       );
     }
@@ -31,9 +55,14 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     const free = roadmap.price <= 0;
     const paymentMethod = free ? "free" : "banking";
 
-    let order = await Order.findOne({ user_id: userId, roadmap_id: roadmapId, status: "pending" });
+    let order = await Order.findOne({
+      user_id: userId,
+      roadmap_id: roadmapId,
+      status: "pending",
+    });
     if (!order) {
-      const orderCode = `RD${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`.toUpperCase();
+      const orderCode =
+        `RD${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`.toUpperCase();
       order = await Order.create({
         user_id: userId,
         roadmap_id: roadmapId,
@@ -49,7 +78,10 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
       order.status = "completed";
       order.paid_at = new Date();
       await order.save();
-    } else if (order.payment_method !== paymentMethod || order.amount !== roadmap.price) {
+    } else if (
+      order.payment_method !== paymentMethod ||
+      order.amount !== roadmap.price
+    ) {
       order.payment_method = paymentMethod;
       order.amount = roadmap.price;
       await order.save();
@@ -75,12 +107,18 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
       {
         success: true,
         order_id: String(order._id),
-        redirect_url: order.status === "completed" ? `/student/roadmaps/${id}` : `/student/orders/${order._id}`,
+        redirect_url:
+          order.status === "completed"
+            ? `/student/roadmaps/${id}`
+            : `/student/orders/${order._id}`,
       },
       { status: order.status === "completed" ? 201 : 202 },
     );
   } catch (error) {
-    console.error("Unable to create MB Bank order", error);
-    return NextResponse.json({ success: false, message: "Không thể tạo đơn hàng lúc này." }, { status: 500 });
+    console.error("Không thể tạo đơn hàng lộ trình:", error);
+    return NextResponse.json(
+      { success: false, message: "Không thể tạo đơn hàng lúc này." },
+      { status: 500 },
+    );
   }
 }

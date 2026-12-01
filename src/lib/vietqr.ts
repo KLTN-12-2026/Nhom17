@@ -50,7 +50,7 @@ export function buildVietQrInfo(params: {
 }
 
 /**
- * Trích xuất mã đơn hàng dạng RD... từ nội dung chuyển khoản ngân hàng.
+ * Trích xuất mã đơn hàng dạng RD... hoặc RM... từ nội dung chuyển khoản ngân hàng.
  */
 export function extractOrderCodeFromText(text: string): string | null {
   if (!text) return null;

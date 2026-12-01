@@ -1,58 +1,136 @@
 import { NextResponse } from "next/server";
 import mongoose from "mongoose";
-import { z } from "zod";
-import { checkApiAuthorization } from "@/lib/auth-guards";
 import { connectDB } from "@/lib/db";
-import { Roadmap } from "@/models";
-
-const contentSchema = z.object({
-  content_type: z.enum(["exam", "practice", "lesson"]).default("lesson"),
-  title: z.string().trim().min(1).max(200),
-  order: z.coerce.number().int().min(1),
-  exam_id: z.string().optional().nullable(),
-});
-const stageSchema = z.object({
-  stage_title: z.string().trim().min(1).max(150),
-  description: z.string().trim().max(1000).default(""),
-  order: z.coerce.number().int().min(1),
-  contents: z.array(contentSchema).default([]),
-});
-const roadmapSchema = z.object({
-  title: z.string().trim().min(3).max(200),
-  description: z.string().trim().max(3000).default(""),
-  price: z.coerce.number().min(0).max(100000000),
-  cover_image: z.string().trim().max(2000).default(""),
-  is_published: z.boolean().default(false),
-  stages: z.array(stageSchema).max(50).default([]),
-});
+import { checkApiAuthorization } from "@/lib/auth-guards";
+import {
+  getRoadmapContents,
+  getRoadmapStages,
+  roadmapInputSchema,
+  toRoadmapContents,
+  toRoadmapStages,
+  validateRoadmapReferences,
+} from "@/lib/roadmaps";
+import { LearningProgress, Roadmap, Subject } from "@/models";
 
 export async function GET() {
-  const { user, errorResponse } = await checkApiAuthorization(["instructor", "admin"]);
+  const { user, errorResponse } = await checkApiAuthorization([
+    "instructor",
+    "admin",
+  ]);
   if (errorResponse) return errorResponse;
+
   try {
     await connectDB();
-    const filter = user.role === "admin" ? {} : { teacher_id: new mongoose.Types.ObjectId(user.id) };
+    const filter =
+      user.role === "admin"
+        ? {}
+        : { teacher_id: new mongoose.Types.ObjectId(user.id) };
     const roadmaps = await Roadmap.find(filter).sort({ updatedAt: -1 }).lean();
-    return NextResponse.json({ success: true, roadmaps: roadmaps.map((roadmap) => ({ ...roadmap, _id: String(roadmap._id), teacher_id: String(roadmap.teacher_id) })) });
+    const roadmapIds = roadmaps.map((roadmap) => roadmap._id);
+    const [progressCounts, subjects] = await Promise.all([
+      roadmapIds.length
+        ? LearningProgress.aggregate([
+            { $match: { roadmap_id: { $in: roadmapIds } } },
+            { $group: { _id: "$roadmap_id", total: { $sum: 1 } } },
+          ])
+        : Promise.resolve([]),
+      Subject.find({ _id: { $in: roadmaps.map((roadmap) => roadmap.subject_id) } })
+        .select("subject_name")
+        .lean(),
+    ]);
+    const countByRoadmap = new Map(
+      progressCounts.map((item) => [String(item._id), item.total]),
+    );
+    const subjectNames = new Map(
+      subjects.map((subject) => [String(subject._id), subject.subject_name]),
+    );
+
+    return NextResponse.json({
+      success: true,
+      roadmaps: roadmaps.map((roadmap) => {
+        const stages = getRoadmapStages(roadmap);
+        const contents = getRoadmapContents(roadmap);
+        return {
+          _id: String(roadmap._id),
+          title: roadmap.title,
+          description: roadmap.description || "",
+          price: roadmap.price,
+          cover_image: roadmap.cover_image || "",
+          is_published: roadmap.is_published,
+          subject_id: roadmap.subject_id ? String(roadmap.subject_id) : "",
+          subject_name: subjectNames.get(String(roadmap.subject_id)) || "",
+          stages,
+          contents,
+          learner_count: countByRoadmap.get(String(roadmap._id)) || 0,
+          stage_count: stages.length,
+          content_count: contents.length,
+        };
+      }),
+    });
   } catch (error) {
-    console.error("Unable to load instructor roadmaps", error);
-    return NextResponse.json({ success: false, message: "Không thể tải danh sách lộ trình." }, { status: 500 });
+    console.error("Lỗi khi tải danh sách lộ trình:", error);
+    return NextResponse.json(
+      { success: false, message: "Không thể tải danh sách lộ trình" },
+      { status: 500 },
+    );
   }
 }
 
 export async function POST(request: Request) {
-  const { user, errorResponse } = await checkApiAuthorization(["instructor", "admin"]);
+  const { user, errorResponse } = await checkApiAuthorization([
+    "instructor",
+    "admin",
+  ]);
   if (errorResponse) return errorResponse;
+
   try {
-    const input = roadmapSchema.parse(await request.json());
+    const body: unknown = await request.json();
+    const parsed = roadmapInputSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { success: false, message: parsed.error.issues[0]?.message || "Dữ liệu lộ trình không hợp lệ" },
+        { status: 400 },
+      );
+    }
+
     await connectDB();
-    const roadmap = await Roadmap.create({ ...input, teacher_id: new mongoose.Types.ObjectId(user.id) });
-    return NextResponse.json({ success: true, message: "Đã tạo lộ trình.", roadmap: { id: String(roadmap._id) } }, { status: 201 });
+    const referenceError = await validateRoadmapReferences(
+      parsed.data.contents,
+      user,
+      parsed.data.is_published,
+      parsed.data.subject_id,
+      parsed.data.stages.length,
+    );
+    if (referenceError) {
+      return NextResponse.json(
+        { success: false, message: referenceError },
+        { status: 400 },
+      );
+    }
+
+    const roadmap = await Roadmap.create({
+      ...parsed.data,
+      teacher_id: new mongoose.Types.ObjectId(user.id),
+      contents: toRoadmapContents(parsed.data.contents),
+      stages: toRoadmapStages(parsed.data.stages),
+    });
+    const roadmapData = roadmap.toObject();
+
+    return NextResponse.json(
+      { success: true, roadmap: roadmapData, message: "Đã tạo lộ trình." },
+      { status: 201 },
+    );
   } catch (error) {
-    if (error instanceof z.ZodError) return NextResponse.json({ success: false, message: error.issues[0]?.message || "Dữ liệu lộ trình không hợp lệ." }, { status: 400 });
-    console.error("Unable to create roadmap", error);
-    return NextResponse.json({ success: false, message: "Không thể tạo lộ trình." }, { status: 500 });
+    if (error instanceof SyntaxError) {
+      return NextResponse.json(
+        { success: false, message: "Nội dung gửi lên không phải JSON hợp lệ." },
+        { status: 400 },
+      );
+    }
+    console.error("Lỗi khi tạo lộ trình:", error);
+    return NextResponse.json(
+      { success: false, message: "Không thể tạo lộ trình. Vui lòng thử lại." },
+      { status: 500 },
+    );
   }
 }
-
-export { roadmapSchema };
