@@ -4,8 +4,10 @@ import { connectDB } from "@/lib/db";
 import { checkApiAuthorization } from "@/lib/auth-guards";
 import {
   getRoadmapContents,
+  getRoadmapStages,
   roadmapInputSchema,
   toRoadmapContents,
+  toRoadmapStages,
   validateRoadmapReferences,
 } from "@/lib/roadmaps";
 import { LearningProgress, Roadmap, Subject } from "@/models";
@@ -46,6 +48,7 @@ export async function GET() {
     return NextResponse.json({
       success: true,
       roadmaps: roadmaps.map((roadmap) => {
+        const stages = getRoadmapStages(roadmap);
         const contents = getRoadmapContents(roadmap);
         return {
           _id: String(roadmap._id),
@@ -56,8 +59,10 @@ export async function GET() {
           is_published: roadmap.is_published,
           subject_id: roadmap.subject_id ? String(roadmap.subject_id) : "",
           subject_name: subjectNames.get(String(roadmap.subject_id)) || "",
+          stages,
           contents,
           learner_count: countByRoadmap.get(String(roadmap._id)) || 0,
+          stage_count: stages.length,
           content_count: contents.length,
         };
       }),
@@ -94,6 +99,7 @@ export async function POST(request: Request) {
       user,
       parsed.data.is_published,
       parsed.data.subject_id,
+      parsed.data.stages.length,
     );
     if (referenceError) {
       return NextResponse.json(
@@ -106,10 +112,9 @@ export async function POST(request: Request) {
       ...parsed.data,
       teacher_id: new mongoose.Types.ObjectId(user.id),
       contents: toRoadmapContents(parsed.data.contents),
-      stages: [],
+      stages: toRoadmapStages(parsed.data.stages),
     });
     const roadmapData = roadmap.toObject();
-    delete roadmapData.stages;
 
     return NextResponse.json(
       { success: true, roadmap: roadmapData, message: "Đã tạo lộ trình." },

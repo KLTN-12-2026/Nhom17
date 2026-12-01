@@ -14,14 +14,14 @@ export default async function StudentRoadmapDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const user = await getCurrentUser();
+  const { id } = await params;
 
   if (!user) {
-    redirect("/auth/login?callbackUrl=/student/roadmaps");
+    redirect(`/auth/login?callbackUrl=${encodeURIComponent(`/student/roadmaps/${id}`)}`);
   }
   if (user.role === "instructor") redirect("/instructor");
   if (user.role === "admin") redirect("/admin");
 
-  const { id } = await params;
   return (
     <RoleDashboardShell
       user={user}

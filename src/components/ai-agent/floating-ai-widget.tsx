@@ -70,15 +70,13 @@ export default function FloatingAiWidget({ role = "student" }: FloatingAiWidgetP
       {/* Khung Chat Popup Nổi (giữ nguyên state khi thu gọn bằng CSS hidden sau lần mở đầu tiên) */}
       {(hasInitialized || isOpen) && (
         <div
-          className={`${
-            isOpen
+          className={`${isOpen
               ? "flex animate-in fade-in slide-in-from-bottom-4 duration-200 mb-3"
               : "hidden"
-          } transition-all duration-200 ${
-            isExpanded
+            } transition-all duration-200 ${isExpanded
               ? "w-[calc(100vw-2.5rem)] sm:w-[680px] h-[720px] max-h-[85vh]"
               : "w-[calc(100vw-2.5rem)] sm:w-[430px] h-[580px] max-h-[80vh]"
-          }`}
+            }`}
         >
           <AgentChatbox
             role={role}
@@ -124,10 +122,6 @@ export default function FloatingAiWidget({ role = "student" }: FloatingAiWidgetP
               />
             </svg>
           </div>
-
-          <span className="text-xs sm:text-sm font-bold tracking-wide pr-0.5">
-            Trợ lý AI
-          </span>
         </button>
       )}
     </div>
