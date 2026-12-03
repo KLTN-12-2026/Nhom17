@@ -423,23 +423,20 @@ export default function AgentChatbox({
 
   return (
     <div
-      className={`flex flex-col bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 overflow-hidden relative ${
-        isFloating
+      className={`flex flex-col bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 overflow-hidden relative ${isFloating
           ? "h-full w-full rounded-2xl shadow-2xl"
           : "h-[750px] max-h-[82vh] rounded-2xl shadow-xl"
-      }`}
+        }`}
     >
       {/* Header */}
       <div
-        className={`flex items-center justify-between bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white border-b border-slate-800 shrink-0 ${
-          isFloating ? "px-4 py-3" : "px-5 py-3.5"
-        }`}
+        className={`flex items-center justify-between bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white border-b border-slate-800 shrink-0 ${isFloating ? "px-4 py-3" : "px-5 py-3.5"
+          }`}
       >
         <div className="flex items-center gap-2.5 min-w-0">
           <div
-            className={`rounded-xl bg-gradient-to-br from-indigo-500 via-purple-500 to-pink-500 flex items-center justify-center shadow-lg shadow-indigo-500/30 shrink-0 ${
-              isFloating ? "w-9 h-9" : "w-10 h-10"
-            }`}
+            className={`rounded-xl bg-gradient-to-br from-indigo-500 via-purple-500 to-pink-500 flex items-center justify-center shadow-lg shadow-indigo-500/30 shrink-0 ${isFloating ? "w-9 h-9" : "w-10 h-10"
+              }`}
           >
             <svg className="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
@@ -464,11 +461,10 @@ export default function AgentChatbox({
             type="button"
             onClick={() => setShowHistory(!showHistory)}
             title="Lịch sử cuộc trò chuyện"
-            className={`p-1.5 sm:p-2 rounded-lg text-xs font-medium transition flex items-center gap-1 border cursor-pointer ${
-              showHistory
+            className={`p-1.5 sm:p-2 rounded-lg text-xs font-medium transition flex items-center gap-1 border cursor-pointer ${showHistory
                 ? "bg-indigo-600 text-white border-indigo-500"
                 : "bg-slate-800/80 hover:bg-slate-700 text-slate-300 border-slate-700"
-            }`}
+              }`}
           >
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path
@@ -488,9 +484,8 @@ export default function AgentChatbox({
             type="button"
             onClick={handleStartNewChat}
             title="Tạo đoạn chat mới"
-            className={`rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition flex items-center gap-1 shadow-md shadow-emerald-700/20 cursor-pointer ${
-              isFloating ? "p-1.5 sm:px-2.5 sm:py-1.5" : "px-3 py-1.5 gap-1.5"
-            }`}
+            className={`rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition flex items-center gap-1 shadow-md shadow-emerald-700/20 cursor-pointer ${isFloating ? "p-1.5 sm:px-2.5 sm:py-1.5" : "px-3 py-1.5 gap-1.5"
+              }`}
           >
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
@@ -538,11 +533,10 @@ export default function AgentChatbox({
         {/* Lịch sử Sidebar Drawer */}
         {showHistory && (
           <div
-            className={`bg-slate-50 dark:bg-slate-950 border-r border-slate-200 dark:border-slate-800 flex flex-col animate-in slide-in-from-left duration-200 ${
-              isFloating
+            className={`bg-slate-50 dark:bg-slate-950 border-r border-slate-200 dark:border-slate-800 flex flex-col animate-in slide-in-from-left duration-200 ${isFloating
                 ? "absolute inset-y-0 left-0 w-72 max-w-[85%] z-20 shadow-2xl"
                 : "w-72 z-10"
-            }`}
+              }`}
           >
             <div className="p-3 border-b border-slate-200 dark:border-slate-800 flex justify-between items-center">
               <span className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
@@ -563,11 +557,10 @@ export default function AgentChatbox({
                   <div
                     key={c._id}
                     onClick={() => selectConversation(c._id)}
-                    className={`group flex items-center justify-between p-2.5 rounded-xl text-left cursor-pointer transition text-xs ${
-                      activeConversationId === c._id
+                    className={`group flex items-center justify-between p-2.5 rounded-xl text-left cursor-pointer transition text-xs ${activeConversationId === c._id
                         ? "bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-semibold"
                         : "hover:bg-slate-100 dark:hover:bg-slate-900 text-slate-700 dark:text-slate-300"
-                    }`}
+                      }`}
                   >
                     <div className="truncate flex-1 pr-2">
                       <div className="truncate font-medium">{c.title || "Cuộc trò chuyện"}</div>
@@ -660,11 +653,10 @@ export default function AgentChatbox({
                 )}
 
                 <div
-                  className={`max-w-[85%] min-w-0 overflow-hidden break-words rounded-2xl px-4 py-3 shadow-sm ${
-                    msg.role === "user"
+                  className={`max-w-[85%] min-w-0 overflow-hidden break-words rounded-2xl px-4 py-3 shadow-sm ${msg.role === "user"
                       ? "bg-indigo-600 text-white rounded-tr-none"
                       : "bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 rounded-tl-none border border-slate-200/80 dark:border-slate-700/80"
-                  }`}
+                    }`}
                 >
                   {/* Tool Call Badges nếu có */}
                   {msg.tool_calls && msg.tool_calls.length > 0 && (
@@ -703,9 +695,8 @@ export default function AgentChatbox({
                   {/* Timestamp */}
                   {msg.timestamp && (
                     <div
-                      className={`text-[9px] mt-1.5 text-right ${
-                        msg.role === "user" ? "text-indigo-200" : "text-slate-400"
-                      }`}
+                      className={`text-[9px] mt-1.5 text-right ${msg.role === "user" ? "text-indigo-200" : "text-slate-400"
+                        }`}
                     >
                       {new Date(msg.timestamp).toLocaleTimeString("vi-VN", {
                         hour: "2-digit",
@@ -819,11 +810,10 @@ export default function AgentChatbox({
               <button
                 type="submit"
                 disabled={isLoading || !inputMessage.trim()}
-                className={`h-11 px-4 rounded-xl flex items-center justify-center font-semibold text-white transition shadow-md shrink-0 ${
-                  isLoading || !inputMessage.trim()
+                className={`h-11 px-4 rounded-xl flex items-center justify-center font-semibold text-white transition shadow-md shrink-0 ${isLoading || !inputMessage.trim()
                     ? "bg-slate-300 dark:bg-slate-700 cursor-not-allowed text-slate-400"
                     : "bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/25 active:scale-95"
-                }`}
+                  }`}
               >
                 {isLoading ? (
                   <svg className="w-5 h-5 animate-spin text-white" fill="none" viewBox="0 0 24 24">
