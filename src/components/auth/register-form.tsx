@@ -4,13 +4,17 @@
 import { signIn } from "next-auth/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
+import { saveRegistrationPrefill } from "@/lib/auth-prefill";
 
 export default function RegisterForm() {
+  const [step, setStep] = useState<"details" | "otp">("details");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [otp, setOtp] = useState("");
+  const [cooldown, setCooldown] = useState(0);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [role, setRole] = useState<"student" | "instructor">("student");
@@ -18,11 +22,30 @@ export default function RegisterForm() {
   const [message, setMessage] = useState("");
   const [isSuccess, setIsSuccess] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [isResending, setIsResending] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const router = useRouter();
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = setTimeout(() => {
+      setCooldown((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
+
+  function buildBasePayload() {
+    return {
+      name: name.trim(),
+      email: email.trim().toLowerCase(),
+      password,
+      role,
+      teacherSecretCode:
+        role === "instructor" ? teacherSecretCode.trim() : undefined,
+    };
+  }
+
+  async function requestOtp(isResend = false) {
     setMessage("");
     setIsSuccess(false);
 
@@ -41,39 +64,95 @@ export default function RegisterForm() {
       return;
     }
 
-    setIsLoading(true);
+    if (isResend) {
+      setIsResending(true);
+    } else {
+      setIsLoading(true);
+    }
 
-    const payload = {
-      name: name.trim(),
-      email: email.trim().toLowerCase(),
-      password,
-      role,
-      teacherSecretCode:
-        role === "instructor" ? teacherSecretCode.trim() : undefined,
-    };
+    try {
+      const response = await fetch("/api/auth/send-register-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(buildBasePayload()),
+      });
+      const data = await response.json();
+
+      if (response.ok) {
+        setStep("otp");
+        setCooldown(typeof data.cooldownSeconds === "number" ? data.cooldownSeconds : 60);
+        setIsSuccess(true);
+        setMessage(
+          data.message ||
+            "Đã gửi mã OTP 6 chữ số đến email của bạn. Vui lòng kiểm tra hộp thư.",
+        );
+      } else {
+        if (response.status === 429 && typeof data.retryAfterSeconds === "number") {
+          setCooldown(data.retryAfterSeconds);
+        }
+        setMessage(data.message || "Không thể gửi mã OTP. Vui lòng thử lại.");
+        setIsSuccess(false);
+      }
+    } catch {
+      setMessage("Không thể kết nối đến máy chủ. Vui lòng kiểm tra lại đường truyền.");
+      setIsSuccess(false);
+    } finally {
+      setIsLoading(false);
+      setIsResending(false);
+    }
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (step === "details") {
+      await requestOtp(false);
+      return;
+    }
+
+    setMessage("");
+    setIsSuccess(false);
+
+    const trimmedOtp = otp.trim();
+    if (!/^\d{6}$/.test(trimmedOtp)) {
+      setMessage("Vui lòng nhập đúng mã OTP gồm 6 chữ số đã gửi về email.");
+      return;
+    }
+
+    setIsLoading(true);
+    const basePayload = buildBasePayload();
 
     try {
       const response = await fetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          ...basePayload,
+          otp: trimmedOtp,
+        }),
       });
       const data = await response.json();
 
       if (response.ok) {
+        saveRegistrationPrefill(basePayload.email, basePayload.password);
         setIsSuccess(true);
-        setMessage("Đăng ký tài khoản thành công! Đang chuyển hướng đến đăng nhập...");
+        setMessage(
+          "Đăng ký & xác thực email thành công! Đang chuyển hướng đến trang đăng nhập...",
+        );
         setName("");
         setEmail("");
         setPassword("");
         setConfirmPassword("");
         setTeacherSecretCode("");
+        setOtp("");
 
         setTimeout(() => {
-          router.push("/auth/login?registered=true");
+          router.push(
+            `/auth/login?registered=true&email=${encodeURIComponent(basePayload.email)}`,
+          );
         }, 1200);
       } else {
-        setMessage(data.message || "Đăng ký không thành công. Vui lòng thử lại.");
+        setMessage(data.message || "Xác thực OTP hoặc đăng ký không thành công.");
         setIsSuccess(false);
       }
     } catch {
@@ -174,6 +253,8 @@ export default function RegisterForm() {
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-4">
+        {step === "details" ? (
+          <>
         {/* Role selection - Chuẩn Trung tâm luyện thi */}
         <div>
           <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-2">
@@ -364,6 +445,74 @@ export default function RegisterForm() {
             </button>
           </div>
         </div>
+          </>
+        ) : (
+          <div className="space-y-4 rounded-2xl border border-blue-200 dark:border-blue-800/80 bg-blue-50/60 dark:bg-blue-950/30 p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400">
+                  Bước 2: Xác thực Email chính chủ
+                </p>
+                <p className="mt-1 text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Mã OTP 6 chữ số đã được gửi tới{" "}
+                  <strong className="text-slate-900 dark:text-white">
+                    {email.trim().toLowerCase()}
+                  </strong>
+                  .
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setStep("details");
+                  setOtp("");
+                  setMessage("");
+                  setIsSuccess(false);
+                }}
+                disabled={isLoading || isResending}
+                className="shrink-0 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer disabled:opacity-50"
+              >
+                Sửa thông tin
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5">
+                Mã xác thực OTP (6 chữ số)
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                value={otp}
+                onChange={(e) => {
+                  setOtp(e.target.value.replace(/\D/g, "").slice(0, 6));
+                  if (message) setMessage("");
+                }}
+                placeholder="Nhập 6 chữ số OTP"
+                required
+                className="h-12 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 text-center text-lg font-mono font-bold tracking-[0.4em] text-slate-900 dark:text-white outline-none transition placeholder:tracking-normal placeholder:text-xs sm:placeholder:text-sm placeholder:font-sans placeholder:font-normal placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 dark:focus:ring-blue-900/40"
+              />
+            </div>
+
+            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+              <span>Mã có hiệu lực trong 10 phút.</span>
+              <button
+                type="button"
+                onClick={() => requestOtp(true)}
+                disabled={cooldown > 0 || isLoading || isResending}
+                className="font-semibold text-blue-600 dark:text-blue-400 hover:underline disabled:text-slate-400 disabled:no-underline disabled:cursor-not-allowed cursor-pointer"
+              >
+                {isResending
+                  ? "Đang gửi lại..."
+                  : cooldown > 0
+                    ? `Gửi lại mã (${cooldown}s)`
+                    : "Gửi lại mã OTP"}
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Status message */}
         {message && (
@@ -406,12 +555,16 @@ export default function RegisterForm() {
 
         <button
           type="submit"
-          disabled={isLoading || isGoogleLoading}
+          disabled={isLoading || isGoogleLoading || isResending}
           className="h-11 sm:h-12 w-full rounded-xl bg-slate-900 dark:bg-blue-600 font-bold text-white shadow-sm transition hover:bg-slate-800 dark:hover:bg-blue-500 active:translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer text-xs sm:text-sm"
         >
-          {isLoading
-            ? "Đang tạo tài khoản..."
-            : `Đăng Ký Tài Khoản ${role === "student" ? "Học Viên" : "Giảng Viên"}`}
+          {step === "details"
+            ? isLoading
+              ? "Đang gửi mã OTP..."
+              : "Nhận Mã Xác Thực OTP Qua Email"
+            : isLoading
+              ? "Đang xác thực & tạo tài khoản..."
+              : `Xác Nhận OTP & Đăng Ký ${role === "student" ? "Học Viên" : "Giảng Viên"}`}
         </button>
 
         <p className="pt-2 text-center text-xs sm:text-sm text-slate-500 dark:text-slate-400">
