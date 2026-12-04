@@ -64,6 +64,7 @@ export async function GET() {
     return {
       ...t,
       parent_id: t.parent_id ? String(t.parent_id) : null,
+      is_locked: Boolean(t.is_locked),
       questionCount: c.total,
       stats: c,
     };
@@ -76,6 +77,7 @@ export async function GET() {
     const totalAiQ = subTopics.reduce((sum, t) => sum + (t.stats?.aiCount || 0), 0);
     return {
       ...s,
+      is_locked: Boolean(s.is_locked),
       topicCount: subTopics.length,
       questionCount: totalQ,
       aiQuestionCount: totalAiQ,
@@ -96,6 +98,16 @@ export async function GET() {
 export async function POST(request: Request) {
   const { user, errorResponse } = await checkApiAuthorization(["instructor", "admin"]);
   if (errorResponse) return errorResponse;
+
+  if (user?.role === "admin") {
+    return NextResponse.json(
+      {
+        success: false,
+        message: "Admin chỉ có quyền xem và khóa/mở khóa danh mục, không được tạo mới.",
+      },
+      { status: 403 }
+    );
+  }
 
   try {
     const body = await request.json();
