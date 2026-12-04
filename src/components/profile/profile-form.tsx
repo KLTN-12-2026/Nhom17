@@ -2,6 +2,11 @@
 
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
+import {
+  isValidOptionalPhoneNumber,
+  normalizePhoneNumber,
+  PHONE_NUMBER_ERROR_MESSAGE,
+} from "@/lib/validations/auth";
 
 interface ProfileFormProps {
   name: string;
@@ -72,6 +77,12 @@ export default function ProfileForm({
     event.preventDefault();
     setError("");
     setSuccess("");
+
+    if (!isValidOptionalPhoneNumber(phoneNumber)) {
+      setError(PHONE_NUMBER_ERROR_MESSAGE);
+      return;
+    }
+
     setIsSaving(true);
 
     try {
@@ -80,7 +91,7 @@ export default function ProfileForm({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name,
-          phone_number: phoneNumber,
+          phone_number: normalizePhoneNumber(phoneNumber),
           school_name: schoolName,
           date_of_birth: dateOfBirth,
         }),
@@ -260,11 +271,12 @@ export default function ProfileForm({
               </span>
               <input
                 autoComplete="tel"
+                inputMode="tel"
                 maxLength={20}
                 name="phone_number"
                 onChange={(event) => setPhoneNumber(event.target.value)}
                 value={phoneNumber}
-                placeholder="Nhập số điện thoại"
+                placeholder="Ví dụ: 0905123456"
                 type="tel"
                 className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 hover:border-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:hover:border-slate-600"
               />
@@ -274,7 +286,7 @@ export default function ProfileForm({
           {error && (
             <p
               role="alert"
-              className="mt-5 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-700 dark:border-blue-900/50 dark:bg-blue-950/30 dark:text-blue-300"
+              className="mt-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-300"
             >
               {error}
             </p>
