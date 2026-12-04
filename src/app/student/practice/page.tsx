@@ -4,7 +4,6 @@ import RoleDashboardShell from "@/components/dashboard/role-dashboard-shell";
 import PracticeCatalogView from "@/components/practice/practice-catalog-view";
 import Link from "next/link";
 
-<<<<<<< HEAD
 type StudentPracticePageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
@@ -12,30 +11,18 @@ type StudentPracticePageProps = {
 export default async function StudentPracticePage({
   searchParams,
 }: StudentPracticePageProps) {
-=======
-interface PageProps {
-  searchParams: Promise<{
-    topicId?: string;
-  }>;
-}
-
-export default async function StudentPracticePage({ searchParams }: PageProps) {
->>>>>>> c6436b270bf32dbedfda65a83936acefb0a64302
   const user = await getCurrentUser();
 
   if (!user) {
     redirect("/auth/login?callbackUrl=/student/practice");
   }
 
-<<<<<<< HEAD
   const query = await searchParams;
+  const topicParam = query.topicId ?? query.topic_id;
   const initialTopicId =
-    typeof query.topic_id === "string" ? query.topic_id : "";
+    typeof topicParam === "string" ? topicParam : "";
   const initialSubjectId =
     typeof query.subject_id === "string" ? query.subject_id : "";
-=======
-  const { topicId } = await searchParams;
->>>>>>> c6436b270bf32dbedfda65a83936acefb0a64302
 
   return (
     <RoleDashboardShell
@@ -54,14 +41,10 @@ export default async function StudentPracticePage({ searchParams }: PageProps) {
         </Link>
       }
     >
-<<<<<<< HEAD
       <PracticeCatalogView
         initialTopicId={initialTopicId}
         initialSubjectId={initialSubjectId}
       />
-=======
-      <PracticeCatalogView initialTopicId={topicId} />
->>>>>>> c6436b270bf32dbedfda65a83936acefb0a64302
     </RoleDashboardShell>
   );
 }

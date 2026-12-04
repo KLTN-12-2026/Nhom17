@@ -46,23 +46,15 @@ interface SubjectItem {
   description: string;
 }
 
-<<<<<<< HEAD
-export default function PracticeCatalogView({
-  initialTopicId = "",
-  initialSubjectId = "",
-}: {
-  initialTopicId?: string;
-  initialSubjectId?: string;
-}) {
-=======
 interface PracticeCatalogViewProps {
   initialTopicId?: string;
+  initialSubjectId?: string;
 }
 
 export default function PracticeCatalogView({
-  initialTopicId,
+  initialTopicId = "",
+  initialSubjectId = "",
 }: PracticeCatalogViewProps) {
->>>>>>> c6436b270bf32dbedfda65a83936acefb0a64302
   const router = useRouter();
 
   const [subjects, setSubjects] = useState<SubjectItem[]>([]);
@@ -89,9 +81,9 @@ export default function PracticeCatalogView({
 
     async function fetchInitialTopics() {
       try {
-<<<<<<< HEAD
         const query = new URLSearchParams();
         if (initialSubjectId) query.set("subject_id", initialSubjectId);
+        if (initialTopicId) query.set("topic_id", initialTopicId);
         const queryString = query.toString();
         const endpoint = queryString
           ? `/api/student/practice/topics?${queryString}`
@@ -101,81 +93,40 @@ export default function PracticeCatalogView({
 
         if (!isCancelled && data.success) {
           const loadedChapters = (data.chapters || []) as ChapterItem[];
-=======
-        const url = initialTopicId
-          ? `/api/student/practice/topics?topic_id=${encodeURIComponent(initialTopicId)}`
-          : "/api/student/practice/topics";
-        const res = await fetch(url);
-        const data = await res.json();
-
-        if (!isCancelled && data.success) {
-          const loadedChapters: ChapterItem[] = data.chapters || [];
->>>>>>> c6436b270bf32dbedfda65a83936acefb0a64302
           setSubjects(data.subjects || []);
           setSelectedSubjectId(data.selected_subject_id || "");
           setChapters(loadedChapters);
           setStats(data.stats || { totalQuestions: 0, totalPracticedAttempts: 0 });
 
-<<<<<<< HEAD
-          const roadmapTopic = initialTopicId
-            ? loadedChapters.flatMap((chapter) =>
-                chapter.subtopics.map((subtopic) => ({
-                  chapterId: chapter._id,
-                  subtopic,
-                })),
-              ).find(({ subtopic }) => subtopic._id === initialTopicId)
-            : null;
-
-          if (roadmapTopic) {
-            setExpandedChapterIds(new Set([roadmapTopic.chapterId]));
-            if (roadmapTopic.subtopic.question_count > 0) {
-              setModalTopic(roadmapTopic.subtopic);
-              setModalQuestionCount(
-                roadmapTopic.subtopic.question_count < 10
-                  ? roadmapTopic.subtopic.question_count
-                  : 10,
-              );
-=======
-          // Nếu có initialTopicId từ AI gợi ý -> tự động bung chương và mở modal ôn đúng chuyên đề đó
           if (initialTopicId) {
-            let matchedChapterId: string | null = null;
-            let matchedSub: SubtopicItem | null = null;
-
-            for (const ch of loadedChapters) {
-              if (ch._id === initialTopicId) {
-                matchedChapterId = ch._id;
-                break;
-              }
-              const sub = ch.subtopics.find((s) => s._id === initialTopicId);
-              if (sub) {
-                matchedChapterId = ch._id;
-                matchedSub = sub;
-                break;
-              }
-            }
-
-            setExpandedChapterIds(
-              matchedChapterId ? new Set([matchedChapterId]) : new Set()
+            const matchedChapter = loadedChapters.find(
+              (chapter) =>
+                chapter._id === initialTopicId ||
+                chapter.subtopics.some(
+                  (subtopic) => subtopic._id === initialTopicId,
+                ),
+            );
+            const matchedSubtopic = matchedChapter?.subtopics.find(
+              (subtopic) => subtopic._id === initialTopicId,
             );
 
-            if (matchedSub && matchedSub.question_count > 0) {
-              setModalTopic(matchedSub);
-              const defaultCount =
-                matchedSub.question_count < 10
-                  ? Math.max(1, matchedSub.question_count)
-                  : 10;
-              setModalQuestionCount(defaultCount);
->>>>>>> c6436b270bf32dbedfda65a83936acefb0a64302
+            setExpandedChapterIds(
+              matchedChapter ? new Set([matchedChapter._id]) : new Set(),
+            );
+            setModalTopic(null);
+
+            if (matchedSubtopic && matchedSubtopic.question_count > 0) {
+              setModalTopic(matchedSubtopic);
+              setModalQuestionCount(
+                matchedSubtopic.question_count < 10
+                  ? matchedSubtopic.question_count
+                  : 10,
+              );
               setModalDifficulty("all");
               setStartError("");
             }
           } else {
-<<<<<<< HEAD
-            // Mặc định gập chuyên đề khi mở khu tự luyện thông thường.
             setModalTopic(null);
-=======
-            // Mặc định đóng (gập) tất cả các chuyên đề để giao diện gọn gàng
->>>>>>> c6436b270bf32dbedfda65a83936acefb0a64302
             setExpandedChapterIds(new Set());
           }
         }
@@ -193,11 +144,7 @@ export default function PracticeCatalogView({
     return () => {
       isCancelled = true;
     };
-<<<<<<< HEAD
   }, [initialSubjectId, initialTopicId]);
-=======
-  }, [initialTopicId]);
->>>>>>> c6436b270bf32dbedfda65a83936acefb0a64302
 
   // Đổi môn học
   const handleSelectSubject = async (subId: string) => {
