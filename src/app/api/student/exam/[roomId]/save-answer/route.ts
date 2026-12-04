@@ -120,13 +120,13 @@ export async function PATCH(
       if (!mongoose.Types.ObjectId.isValid(item.question_id)) continue;
       const optObjId =
         item.selected_option_id &&
-        mongoose.Types.ObjectId.isValid(item.selected_option_id)
+          mongoose.Types.ObjectId.isValid(item.selected_option_id)
           ? new mongoose.Types.ObjectId(item.selected_option_id)
           : null;
 
       const incomingTime =
         typeof item.client_timestamp === "number" &&
-        Number.isFinite(item.client_timestamp)
+          Number.isFinite(item.client_timestamp)
           ? new Date(item.client_timestamp)
           : now;
 
