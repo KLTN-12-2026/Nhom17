@@ -9,6 +9,7 @@ interface IncomingQuestion {
   explanation?: string;
   topic_id?: string;
   is_ai_generated?: boolean;
+  access_scope?: "public" | "roadmap_only";
   options: {
     option_label: string;
     content: string;
@@ -26,7 +27,12 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json();
-    const { questions, topic_id, is_ai_generated: batchIsAi } = body;
+    const {
+      questions,
+      topic_id,
+      is_ai_generated: batchIsAi,
+      access_scope: batchAccessScope,
+    } = body;
 
     if (!questions || !Array.isArray(questions) || questions.length === 0) {
       return NextResponse.json(
@@ -81,12 +87,20 @@ export async function POST(request: Request) {
         ? q.is_ai_generated 
         : (typeof batchIsAi === "boolean" ? batchIsAi : false);
 
+      const resolvedScope =
+        q.access_scope === "roadmap_only" || q.access_scope === "public"
+          ? q.access_scope
+          : batchAccessScope === "roadmap_only"
+            ? "roadmap_only"
+            : "public";
+
       validatedDocs.push({
         topic_id: q.topic_id || topic_id,
         created_by: user?.id,
         content: q.content.trim(),
         difficulty_level: ["easy", "medium", "hard"].includes(q.difficulty_level) ? q.difficulty_level : "medium",
         is_ai_generated: isAi,
+        access_scope: resolvedScope,
         explanation: q.explanation?.trim() || "",
         options: q.options.map((opt, idx) => ({
           option_label: opt.option_label || ["A", "B", "C", "D"][idx],

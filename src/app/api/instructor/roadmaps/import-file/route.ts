@@ -41,6 +41,7 @@ const importSchema = z.object({
   topic_id: z.string().refine(mongoose.Types.ObjectId.isValid),
   exam_title: z.string().trim().max(255).optional().default(""),
   duration_minutes: z.coerce.number().int().min(1).max(480).default(45),
+  access_scope: z.enum(["public", "roadmap_only"]).default("roadmap_only"),
   questions: z.array(questionSchema).min(1).max(100),
 });
 
@@ -65,6 +66,8 @@ export async function POST(request: Request) {
       topic_id: formData.get("topic_id"),
       exam_title: formData.get("exam_title") || "",
       duration_minutes: formData.get("duration_minutes") || 45,
+      access_scope:
+        formData.get("access_scope") === "public" ? "public" : "roadmap_only",
       questions:
         typeof rawQuestions === "string" ? JSON.parse(rawQuestions) : null,
     };
@@ -118,6 +121,7 @@ export async function POST(request: Request) {
         difficulty_level: question.difficulty_level,
         explanation: question.explanation,
         is_ai_generated: false,
+        access_scope: parsed.data.access_scope,
         options: question.options,
       })),
     );
