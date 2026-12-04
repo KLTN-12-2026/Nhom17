@@ -7,6 +7,7 @@ export interface ITopic extends Document {
   topic_name: string;
   level: number;
   description?: string;
+  is_locked?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -46,6 +47,10 @@ const TopicSchema = new Schema<ITopic>(
       type: String,
       trim: true,
       default: "",
+    },
+    is_locked: {
+      type: Boolean,
+      default: false,
     },
   },
   {

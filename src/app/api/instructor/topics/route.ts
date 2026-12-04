@@ -11,6 +11,16 @@ export async function POST(request: Request) {
   const { user, errorResponse } = await checkApiAuthorization(["instructor", "admin"]);
   if (errorResponse) return errorResponse;
 
+  if (user?.role === "admin") {
+    return NextResponse.json(
+      {
+        success: false,
+        message: "Admin chỉ có quyền xem và khóa/mở khóa danh mục, không được tạo mới.",
+      },
+      { status: 403 }
+    );
+  }
+
   try {
     const body = await request.json();
     const { subject_id, parent_id = null, topic_name, description, level } = body;
@@ -31,12 +41,18 @@ export async function POST(request: Request) {
 
     await connectDB();
 
-    // Kiểm tra môn học có tồn tại
+    // Kiểm tra môn học có tồn tại và chưa bị khóa
     const subjectExists = await Subject.findById(subject_id);
     if (!subjectExists) {
       return NextResponse.json(
         { success: false, message: "Không tìm thấy môn học tương ứng" },
         { status: 404 }
+      );
+    }
+    if (subjectExists.is_locked) {
+      return NextResponse.json(
+        { success: false, message: "Môn học này đã bị Admin khóa, không thể thêm chuyên đề mới." },
+        { status: 403 }
       );
     }
 
@@ -49,6 +65,12 @@ export async function POST(request: Request) {
         return NextResponse.json(
           { success: false, message: "Không tìm thấy chủ đề cha đã chọn" },
           { status: 404 }
+        );
+      }
+      if (parentTopic.is_locked) {
+        return NextResponse.json(
+          { success: false, message: "Chủ đề cha đã bị Admin khóa, không thể thêm nhánh con." },
+          { status: 403 }
         );
       }
       if (String(parentTopic.subject_id) !== String(subject_id)) {

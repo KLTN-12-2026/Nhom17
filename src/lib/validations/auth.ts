@@ -1,12 +1,16 @@
 import z from "zod";
 
-export const registerSchema = z.object({
-    name: z.string().trim().min(2, "Full name must be at least 2 characters"),
-    email: z.string().trim().email("Invalid email address").toLowerCase(),
-    password: z.string().min(8, "Password must be at least 8 characters"),
+export const sendRegisterOtpSchema = z.object({
+    name: z.string().trim().min(2, "Họ và tên phải có ít nhất 2 ký tự").max(100, "Họ và tên tối đa 100 ký tự"),
+    email: z.string().trim().email("Địa chỉ email không hợp lệ").toLowerCase(),
+    password: z.string().min(8, "Mật khẩu phải có ít nhất 8 ký tự"),
     role: z.enum(["student", "instructor"]),
     teacherSecretCode: z.string().optional(),
-})
+});
+
+export const registerSchema = sendRegisterOtpSchema.extend({
+    otp: z.string().trim().regex(/^\d{6}$/, "Mã xác thực OTP phải gồm đúng 6 chữ số"),
+});
 
 export const loginSchema = z.object({
     email: z.string().trim().email("Invalid email address").toLowerCase(),
