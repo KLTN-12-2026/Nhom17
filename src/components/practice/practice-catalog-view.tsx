@@ -100,33 +100,28 @@ export default function PracticeCatalogView({
 
           // Nếu có initialTopicId từ lộ trình hoặc AI gợi ý -> tự động bung chương và mở modal ôn đúng chuyên đề đó
           if (initialTopicId) {
-            let matchedChapterId: string | null = null;
-            let matchedSub: SubtopicItem | null = null;
-
-            for (const ch of loadedChapters) {
-              if (ch._id === initialTopicId) {
-                matchedChapterId = ch._id;
-                break;
-              }
-              const sub = ch.subtopics.find((s) => s._id === initialTopicId);
-              if (sub) {
-                matchedChapterId = ch._id;
-                matchedSub = sub;
-                break;
-              }
-            }
-
-            setExpandedChapterIds(
-              matchedChapterId ? new Set([matchedChapterId]) : new Set()
+            const matchedChapter = loadedChapters.find(
+              (chapter) =>
+                chapter._id === initialTopicId ||
+                chapter.subtopics.some(
+                  (subtopic) => subtopic._id === initialTopicId,
+                ),
+            );
+            const matchedSubtopic = matchedChapter?.subtopics.find(
+              (subtopic) => subtopic._id === initialTopicId,
             );
 
-            if (matchedSub && matchedSub.question_count > 0) {
-              setModalTopic(matchedSub);
-              const defaultCount =
-                matchedSub.question_count < 10
-                  ? Math.max(1, matchedSub.question_count)
-                  : 10;
-              setModalQuestionCount(defaultCount);
+            setExpandedChapterIds(
+              matchedChapter ? new Set([matchedChapter._id]) : new Set(),
+            );
+
+            if (matchedSubtopic && matchedSubtopic.question_count > 0) {
+              setModalTopic(matchedSubtopic);
+              setModalQuestionCount(
+                matchedSubtopic.question_count < 10
+                  ? matchedSubtopic.question_count
+                  : 10,
+              );
               setModalDifficulty("all");
               setStartError("");
             } else {
