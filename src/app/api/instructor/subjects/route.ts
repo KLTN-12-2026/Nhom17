@@ -32,13 +32,23 @@ export async function GET() {
         medium: { $sum: { $cond: [{ $eq: ["$difficulty_level", "medium"] }, 1, 0] } },
         hard: { $sum: { $cond: [{ $eq: ["$difficulty_level", "hard"] }, 1, 0] } },
         aiCount: { $sum: { $cond: [{ $eq: ["$is_ai_generated", true] }, 1, 0] } },
+        publicCount: { $sum: { $cond: [{ $ne: ["$status", "private"] }, 1, 0] } },
+        privateCount: { $sum: { $cond: [{ $eq: ["$status", "private"] }, 1, 0] } },
       },
     },
   ]);
 
   const countMap = new Map<
     string,
-    { total: number; easy: number; medium: number; hard: number; aiCount: number }
+    {
+      total: number;
+      easy: number;
+      medium: number;
+      hard: number;
+      aiCount: number;
+      publicCount: number;
+      privateCount: number;
+    }
   >();
   questionCounts.forEach((c) => {
     if (c._id) {
@@ -48,6 +58,8 @@ export async function GET() {
         medium: c.medium || 0,
         hard: c.hard || 0,
         aiCount: c.aiCount || 0,
+        publicCount: c.publicCount || 0,
+        privateCount: c.privateCount || 0,
       });
     }
   });
@@ -60,6 +72,8 @@ export async function GET() {
       medium: 0,
       hard: 0,
       aiCount: 0,
+      publicCount: 0,
+      privateCount: 0,
     };
     return {
       ...t,
