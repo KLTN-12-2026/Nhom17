@@ -2,12 +2,13 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { connectDB } from "@/lib/db";
 import { checkApiAuthorization } from "@/lib/auth-guards";
+import { optionalPhoneNumberSchema } from "@/lib/validations/auth";
 import { User } from "@/models/User";
 
 const updateProfileSchema = z
   .object({
     name: z.string().trim().min(2, "Họ tên phải có ít nhất 2 ký tự").max(100),
-    phone_number: z.string().trim().max(20, "Số điện thoại không được vượt quá 20 ký tự"),
+    phone_number: optionalPhoneNumberSchema,
     school_name: z
       .string()
       .trim()
