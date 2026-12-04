@@ -1,7 +1,17 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
-import { ExamAttempt, Question } from "@/models";
+import {
+  ExamAttempt,
+  LearningProgress,
+  Order,
+  Question,
+  Roadmap,
+} from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
+import {
+  getCompletableRoadmapContents,
+  getRoadmapContents,
+} from "@/lib/roadmaps";
 import mongoose from "mongoose";
 
 interface IGradingOption {
@@ -222,6 +232,94 @@ export async function POST(request: Request) {
 
     await attempt.save();
 
+    // Nếu bài tự luyện được mở từ 1 Lộ trình học, tự động đánh dấu hoàn thành chặng ôn luyện đó
+    let roadmapProgress: {
+      roadmap_id: string;
+      content_id: string;
+      completion_percentage: number;
+    } | null = null;
+
+    if (attempt.roadmap_id && attempt.roadmap_content_id) {
+      const roadmap = await Roadmap.findById(attempt.roadmap_id)
+        .select("contents stages price")
+        .lean();
+
+      if (roadmap) {
+        const allContents = getRoadmapContents(roadmap);
+        const completableContents = getCompletableRoadmapContents(allContents);
+        const targetContentIdStr = String(attempt.roadmap_content_id);
+        const isValidCompletable = completableContents.some(
+          (c) => String(c._id) === targetContentIdStr,
+        );
+
+        if (isValidCompletable) {
+          let progress = await LearningProgress.findOne({
+            user_id: attempt.user_id,
+            roadmap_id: attempt.roadmap_id,
+          });
+
+          if (!progress) {
+            const hasAccess =
+              roadmap.price === 0 ||
+              Boolean(
+                await Order.exists({
+                  user_id: attempt.user_id,
+                  roadmap_id: attempt.roadmap_id,
+                  status: "completed",
+                }),
+              );
+            if (hasAccess) {
+              progress = new LearningProgress({
+                user_id: attempt.user_id,
+                roadmap_id: attempt.roadmap_id,
+                completed_content_ids: [],
+                completion_percentage: 0,
+                last_activity_at: new Date(),
+              });
+            }
+          }
+
+          if (progress) {
+            const rawCompleted: unknown[] = Array.isArray(
+              progress.completed_content_ids,
+            )
+              ? progress.completed_content_ids
+              : [];
+            const existingIds = new Set<string>(
+              rawCompleted.map((id) => String(id)),
+            );
+            if (!existingIds.has(targetContentIdStr)) {
+              progress.completed_content_ids.push(attempt.roadmap_content_id);
+              existingIds.add(targetContentIdStr);
+            }
+
+            const completableIds = new Set<string>(
+              completableContents.map((c) => String(c._id)),
+            );
+            const completedValidCount = [...existingIds].filter((id) =>
+              completableIds.has(id),
+            ).length;
+            const pct =
+              completableIds.size > 0
+                ? Math.min(
+                    100,
+                    Math.round((completedValidCount / completableIds.size) * 100),
+                  )
+                : 0;
+
+            progress.completion_percentage = pct;
+            progress.last_activity_at = new Date();
+            await progress.save();
+            roadmapProgress = {
+              roadmap_id: String(attempt.roadmap_id),
+              content_id: targetContentIdStr,
+              completion_percentage: pct,
+            };
+          }
+        }
+      }
+    }
+
     return NextResponse.json({
       success: true,
       message: "Nộp bài tự luyện thành công",
@@ -231,6 +329,7 @@ export async function POST(request: Request) {
       total_wrong: totalWrong,
       total_questions: totalQuestions,
       duration_seconds: attempt.duration_seconds,
+      roadmap_progress: roadmapProgress,
       questions: formatSubmittedQuestions(gradedAnswers, qMap),
     });
   } catch (error) {

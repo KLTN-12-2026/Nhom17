@@ -157,7 +157,9 @@ function RoadmapContentsEditor({
   onChange,
 }: RoadmapContentsEditorProps) {
   const [contentType, setContentType] = useState<ContentType>("practice");
-  const [contentSource, setContentSource] = useState<"file" | "existing">("file");
+  const [contentSource, setContentSource] = useState<"file" | "existing">(
+    "existing",
+  );
   const [selectedExam, setSelectedExam] = useState("");
   const [selectedTopic, setSelectedTopic] = useState("");
   const [selectedLessonTopic, setSelectedLessonTopic] = useState("");
@@ -166,6 +168,9 @@ function RoadmapContentsEditor({
   const [assessmentFile, setAssessmentFile] = useState<File | null>(null);
   const [assessmentTitle, setAssessmentTitle] = useState("");
   const [assessmentDuration, setAssessmentDuration] = useState(45);
+  const [importScope, setImportScope] = useState<"roadmap_only" | "public">(
+    "roadmap_only",
+  );
   const [parsedQuestions, setParsedQuestions] = useState<ParsedQuestion[]>([]);
   const [isParsing, setIsParsing] = useState(false);
   const [isAddingContent, setIsAddingContent] = useState(false);
@@ -264,7 +269,11 @@ function RoadmapContentsEditor({
       return;
     }
     if (!assessmentFile || validQuestions.length === 0) {
-      setItemError("Chọn tệp có ít nhất một câu hỏi hợp lệ.");
+      setItemError(
+        !assessmentFile
+          ? "Chưa có tệp nào được chọn. Hãy bấm 'Chọn tệp' ở trên hoặc chuyển sang tab 'Chọn từ Ngân hàng / Đề có sẵn' nếu chuyên đề đã có câu hỏi."
+          : "Tệp đã chọn chưa có câu hỏi hợp lệ. Hãy kiểm tra mẫu Excel hoặc định dạng Word/TXT.",
+      );
       return;
     }
     if (contentType === "exam" && assessmentTitle.trim().length < 3) {
@@ -281,6 +290,7 @@ function RoadmapContentsEditor({
       formData.set("topic_id", topic._id);
       formData.set("exam_title", assessmentTitle.trim());
       formData.set("duration_minutes", String(assessmentDuration));
+      formData.set("access_scope", importScope);
       formData.set(
         "questions",
         JSON.stringify(
@@ -466,11 +476,11 @@ function RoadmapContentsEditor({
         </div>
 
         {contentType !== "lesson" && (
-          <div className="mt-3 flex gap-2">
+          <div className="mt-3 flex flex-wrap gap-2">
             {(
               [
-                ["file", "Tải file và nhập câu hỏi"],
-                ["existing", "Chọn nội dung có sẵn"],
+                ["existing", "Chọn từ Ngân hàng / Đề có sẵn"],
+                ["file", "Tải file câu hỏi mới"],
               ] as const
             ).map(([source, label]) => (
               <button
@@ -479,11 +489,16 @@ function RoadmapContentsEditor({
                 onClick={() => {
                   setContentSource(source);
                   setItemError("");
+                  if (source !== "file") {
+                    setAssessmentFile(null);
+                    setParsedQuestions([]);
+                    setAssessmentInputKey((key) => key + 1);
+                  }
                 }}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                   contentSource === source
                     ? "bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200"
-                    : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                    : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
                 }`}
               >
                 {label}
@@ -511,18 +526,24 @@ function RoadmapContentsEditor({
             )}
           {contentType === "practice" &&
             contentSource === "existing" && (
-              <select
-                value={selectedTopic}
-                onChange={(event) => setSelectedTopic(event.target.value)}
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
-              >
-                <option value="">Chọn chuyên đề tự luyện</option>
-                {topics.map((topic) => (
-                  <option key={topic._id} value={topic._id}>
-                    {topic.topic_name}
-                  </option>
-                ))}
-              </select>
+              <div className="space-y-1.5">
+                <select
+                  value={selectedTopic}
+                  onChange={(event) => setSelectedTopic(event.target.value)}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+                >
+                  <option value="">Chọn chuyên đề tự luyện</option>
+                  {topics.map((topic) => (
+                    <option key={topic._id} value={topic._id}>
+                      {topic.topic_name}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[11px] text-slate-500">
+                  Chọn chuyên đề đã có câu hỏi trong Ngân hàng câu hỏi rồi bấm{" "}
+                  <strong>+ Thêm vào giai đoạn</strong> bên dưới.
+                </p>
+              </div>
             )}
           {contentType !== "lesson" &&
             contentSource === "file" && (
@@ -581,6 +602,21 @@ function RoadmapContentsEditor({
                   />
                   <span className="mt-1 block text-[10px] text-slate-500">
                     Excel/CSV hoặc Word/TXT theo mẫu câu hỏi trắc nghiệm.
+                  </span>
+                </label>
+                <label className="flex items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-700 dark:bg-slate-950 dark:text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={importScope === "roadmap_only"}
+                    onChange={(e) =>
+                      setImportScope(
+                        e.target.checked ? "roadmap_only" : "public",
+                      )
+                    }
+                    className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                  />
+                  <span>
+                    🔒 Đặt câu hỏi vừa nhập là <strong>Độc quyền Lộ trình</strong> (chỉ học viên đã mua mới luyện được)
                   </span>
                 </label>
                 {assessmentFile && (
@@ -644,13 +680,13 @@ function RoadmapContentsEditor({
             type="button"
             disabled={isAddingContent || isParsing}
             onClick={() => void addContent()}
-            className="shrink-0 rounded-lg bg-indigo-50 px-4 py-2 text-sm font-semibold text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-50 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-950"
+            className="shrink-0 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:opacity-50"
           >
             {isAddingContent
               ? "Đang tải và nhập..."
               : contentType !== "lesson" && contentSource === "file"
-                ? "Nhập file và thêm"
-                : "Thêm nội dung"}
+                ? "Nhập file & thêm vào giai đoạn"
+                : "+ Thêm vào giai đoạn"}
           </button>
         </div>
         {itemError && (
@@ -935,6 +971,7 @@ export default function RoadmapManagerView() {
   const [coverInputKey, setCoverInputKey] = useState(0);
   const [editorError, setEditorError] = useState("");
   const [leaderboardRoadmap, setLeaderboardRoadmap] = useState<RoadmapItem | null>(null);
+  const [previewRoadmap, setPreviewRoadmap] = useState<RoadmapItem | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -1143,7 +1180,9 @@ export default function RoadmapManagerView() {
       0,
     );
     if (willPublish && (draft.stages.length === 0 || totalStageContents === 0)) {
-      setEditorError("Trước khi xuất bản, lộ trình cần ít nhất 1 giai đoạn và 1 nội dung.");
+      setEditorError(
+        "Trước khi xuất bản, lộ trình cần ít nhất 1 giai đoạn và 1 nội dung. Hãy bấm '+ Thêm vào giai đoạn' (hoặc 'Nhập file & thêm vào giai đoạn') để gắn nội dung vào giai đoạn trước khi Lưu.",
+      );
       return;
     }
     if (draft.stages.some((stage) => !stage.stage_title.trim())) {
@@ -1442,15 +1481,18 @@ export default function RoadmapManagerView() {
                 key={roadmap._id}
                 className="overflow-hidden rounded-2xl border border-slate-200 transition hover:border-indigo-200 hover:shadow-md dark:border-slate-800 dark:hover:border-indigo-900"
               >
-                <div
-                  className="relative h-36 bg-gradient-to-br from-indigo-500 via-violet-500 to-fuchsia-500 bg-cover bg-center"
+                <button
+                  type="button"
+                  onClick={() => setPreviewRoadmap(roadmap)}
+                  className="relative block h-36 w-full bg-gradient-to-br from-indigo-500 via-violet-500 to-fuchsia-500 bg-cover bg-center text-left cursor-pointer group"
                   style={
                     roadmap.cover_image
                       ? { backgroundImage: `url("${roadmap.cover_image}")` }
                       : undefined
                   }
+                  title="Bấm để xem chi tiết cấu trúc lộ trình"
                 >
-                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/70 via-slate-950/10 to-transparent" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-950/15 to-transparent transition group-hover:from-slate-950/85" />
                   <span
                     className={`absolute left-4 top-4 rounded-full px-3 py-1 text-[11px] font-bold ${
                       roadmap.is_published
@@ -1463,10 +1505,10 @@ export default function RoadmapManagerView() {
                   <span className="absolute bottom-4 right-4 rounded-full bg-white/95 px-3 py-1 text-xs font-bold text-slate-800">
                     {formatPrice(roadmap.price)}
                   </span>
-                  <h3 className="absolute bottom-4 left-4 right-36 line-clamp-2 text-lg font-bold text-white">
+                  <h3 className="absolute bottom-4 left-4 right-36 line-clamp-2 text-lg font-bold text-white group-hover:underline">
                     {roadmap.title}
                   </h3>
-                </div>
+                </button>
                 <div className="p-4">
                   <p className="mb-1 text-xs font-semibold text-indigo-600 dark:text-indigo-300">
                     {roadmap.subject_name || "Chưa chọn môn học"}
@@ -1475,10 +1517,20 @@ export default function RoadmapManagerView() {
                     {roadmap.description || "Chưa có mô tả quyền lợi."}
                   </p>
                   <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-slate-100 pt-3 text-xs text-slate-500 dark:border-slate-800">
+                    <span>
+                      {roadmap.stage_count ?? roadmap.stages?.length ?? 1} giai đoạn
+                    </span>
                     <span>{roadmap.content_count} nội dung</span>
                     <span>{roadmap.learner_count} học viên</span>
                   </div>
                   <div className="mt-4 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewRoadmap(roadmap)}
+                      className="rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200"
+                    >
+                      Xem chi tiết
+                    </button>
                     <button
                       type="button"
                       onClick={() => openEditEditor(roadmap)}
@@ -1802,6 +1854,7 @@ export default function RoadmapManagerView() {
                     </div>
 
                     <RoadmapContentsEditor
+                      key={`${stage._clientKey || stage._id || stageIdx}-${draft.subject_id || "none"}`}
                       contents={stage.contents}
                       exams={roadmapExams}
                       topics={roadmapTopics}
@@ -1871,6 +1924,178 @@ export default function RoadmapManagerView() {
           roadmap={leaderboardRoadmap}
           onClose={() => setLeaderboardRoadmap(null)}
         />
+      )}
+
+      {previewRoadmap && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-sm sm:p-6"
+          onClick={() => setPreviewRoadmap(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[calc(100vh-2rem)] w-full max-w-3xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl dark:bg-slate-900"
+          >
+            <div className="flex shrink-0 items-start justify-between border-b border-slate-200 px-6 py-4 dark:border-slate-800">
+              <div className="min-w-0 pr-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                      previewRoadmap.is_published
+                        ? "bg-emerald-100 text-emerald-800"
+                        : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                    }`}
+                  >
+                    {previewRoadmap.is_published ? "Đang xuất bản" : "Bản nháp"}
+                  </span>
+                  <span className="text-xs font-semibold text-indigo-600 dark:text-indigo-300">
+                    {previewRoadmap.subject_name || "Chưa chọn môn"}
+                  </span>
+                  <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                    · {formatPrice(previewRoadmap.price)}
+                  </span>
+                </div>
+                <h2 className="mt-1.5 text-lg font-bold text-slate-900 dark:text-white">
+                  {previewRoadmap.title}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewRoadmap(null)}
+                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                aria-label="Đóng xem chi tiết"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-5 overflow-y-auto p-6">
+              {previewRoadmap.cover_image && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={previewRoadmap.cover_image}
+                  alt={previewRoadmap.title}
+                  className="h-44 w-full rounded-2xl object-cover"
+                />
+              )}
+
+              {previewRoadmap.description && (
+                <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4 text-sm text-slate-600 whitespace-pre-line dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300">
+                  {previewRoadmap.description}
+                </div>
+              )}
+
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Cấu trúc nội dung (
+                    {previewRoadmap.stages?.length ?? 1} giai đoạn ·{" "}
+                    {previewRoadmap.content_count} nội dung)
+                  </h3>
+                  <span className="text-xs text-slate-500">
+                    {previewRoadmap.learner_count} học viên đang theo học
+                  </span>
+                </div>
+
+                {(previewRoadmap.stages && previewRoadmap.stages.length > 0
+                  ? previewRoadmap.stages
+                  : [
+                      {
+                        stage_title: "Giai đoạn 1: Nội dung chính",
+                        order: 1,
+                        description: "",
+                        contents: previewRoadmap.contents || [],
+                      },
+                    ]
+                ).map((stage, stageIndex) => (
+                  <div
+                    key={stage._id || `preview-stage-${stageIndex}`}
+                    className="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800"
+                  >
+                    <div className="border-b border-slate-100 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-slate-800/50">
+                      <p className="text-xs font-bold text-indigo-700 dark:text-indigo-300">
+                        Giai đoạn {stageIndex + 1}: {stage.stage_title}
+                      </p>
+                      {stage.description && (
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          {stage.description}
+                        </p>
+                      )}
+                    </div>
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {(stage.contents || []).length === 0 ? (
+                        <p className="px-4 py-3 text-xs text-slate-400">
+                          Chưa có nội dung trong giai đoạn này.
+                        </p>
+                      ) : (
+                        stage.contents.map((item, idx) => (
+                          <div
+                            key={item._id || `preview-item-${idx}`}
+                            className="flex items-center gap-3 px-4 py-2.5 text-sm"
+                          >
+                            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-indigo-50 text-[11px] font-bold text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
+                              {item.content_type === "exam"
+                                ? "ĐT"
+                                : item.content_type === "practice"
+                                  ? "TL"
+                                  : "BG"}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate font-medium text-slate-800 dark:text-slate-100">
+                                {item.title}
+                              </p>
+                              <p className="text-[11px] text-slate-500">
+                                {item.content_type === "exam"
+                                  ? "Đề thi thử"
+                                  : item.content_type === "practice"
+                                    ? "Bài tập tự luyện"
+                                    : "Bài giảng / tài liệu"}
+                                {item.file_name ? ` · ${item.file_name}` : ""}
+                              </p>
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-6 py-3.5 dark:border-slate-800 dark:bg-slate-950">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = previewRoadmap;
+                  setPreviewRoadmap(null);
+                  setLeaderboardRoadmap(target);
+                }}
+                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                Xem bảng xếp hạng
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = previewRoadmap;
+                  setPreviewRoadmap(null);
+                  openEditEditor(target);
+                }}
+                className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+              >
+                Chỉnh sửa lộ trình
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewRoadmap(null)}
+                className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
+              >
+                Đóng
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

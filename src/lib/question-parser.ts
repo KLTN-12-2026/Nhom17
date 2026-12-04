@@ -89,9 +89,10 @@ export function detectDifficultyFromContent(content: string): "easy" | "medium" 
  * [Độ khó]: Dễ | Trung bình | Khó
  */
 export function parseQuestionsFromText(text: string): ParsedQuestion[] {
-  if (!text || !text.trim()) return [];
+  const cleanedText = (text || "").replace(/^\uFEFF/, "");
+  if (!cleanedText.trim()) return [];
 
-  const lines = text.split(/\r?\n/).map((l) => l.trim());
+  const lines = cleanedText.split(/\r?\n/).map((l) => l.trim());
   const parsedList: ParsedQuestion[] = [];
 
   let currentQuestion: Partial<ParsedQuestion> | null = null;
@@ -103,12 +104,12 @@ export function parseQuestionsFromText(text: string): ParsedQuestion[] {
   const questionStartRegex = /^(?:câu|bài|\d+)[\s.:/)]+/i;
   // Regex nhận diện phương án A, B, C, D (có thể có dấu * ở đầu chỉ đáp án đúng)
   const optionRegex = /^([*•]?)\s*([A-D])[\s.:/)]+\s*(.*)$/i;
-  // Regex nhận diện dòng Đáp án đúng riêng biệt: "Đáp án: A", "Đ/a: B", "Key: C"
-  const answerRegex = /^(?:đáp\s*án|đ\/a|key|ans|answer)[\s:]*([A-D])/i;
-  // Regex nhận diện Lời giải: "Lời giải:", "Giải thích:", "HDG:"
-  const explanationRegex = /^(?:lời\s*giải|giải\s*thích|hdg|hướng\s*dẫn\s*giải)[\s:]*(.*)$/i;
-  // Regex nhận diện Độ khó: "Độ khó: Dễ", "Mức độ: Thông hiểu"
-  const difficultyRegex = /^(?:độ\s*khó|mức\s*độ|level)[\s:]*(.*)$/i;
+  // Regex nhận diện dòng Đáp án đúng riêng biệt: "Đáp án: A", "Đáp án đúng: B", "[Đáp án]: B", "Đ/a: B", "Key: C"
+  const answerRegex = /^\[?(?:đáp\s*án(?:\s*đúng)?|đ\/a|key|ans|answer)\]?[\s:]*([A-D])/i;
+  // Regex nhận diện Lời giải: "Lời giải:", "[Lời giải]:", "Giải thích:", "HDG:"
+  const explanationRegex = /^\[?(?:lời\s*giải|giải\s*thích|hdg|hướng\s*dẫn\s*giải)\]?[\s:]*(.*)$/i;
+  // Regex nhận diện Độ khó: "Độ khó: Dễ", "[Độ khó]: Dễ", "Mức độ: Thông hiểu"
+  const difficultyRegex = /^\[?(?:độ\s*khó|mức\s*độ|level)\]?[\s:]*(.*)$/i;
 
   function finalizeCurrentQuestion() {
     if (!currentQuestion || !currentQuestion.content) return;
@@ -210,7 +211,8 @@ export function parseQuestionsFromText(text: string): ParsedQuestion[] {
       questionStartRegex.test(line) &&
       !line.match(optionRegex) &&
       !line.match(answerRegex) &&
-      !line.match(explanationRegex);
+      !line.match(explanationRegex) &&
+      !line.match(difficultyRegex);
 
     if (isNewQuestion) {
       finalizeCurrentQuestion();

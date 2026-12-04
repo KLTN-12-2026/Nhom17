@@ -505,7 +505,7 @@ export default function StudentRoadmapDetail({
                           <Link
                             href={
                               content.topic_id
-                                ? `/student/practice?topic_id=${encodeURIComponent(content.topic_id)}&subject_id=${encodeURIComponent(roadmap.subject_id)}`
+                                ? `/student/practice?topic_id=${encodeURIComponent(content.topic_id)}&subject_id=${encodeURIComponent(roadmap.subject_id)}&roadmap_id=${encodeURIComponent(roadmap._id)}&content_id=${encodeURIComponent(content._id)}`
                                 : "/student/practice"
                             }
                             className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-900 dark:text-indigo-300 dark:hover:bg-indigo-950/40"

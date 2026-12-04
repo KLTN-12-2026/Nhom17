@@ -15,6 +15,7 @@ const createQuestionSchema = z.object({
   content: z.string().trim().min(5, "Nội dung câu hỏi phải có ít nhất 5 ký tự"),
   difficulty_level: z.enum(["easy", "medium", "hard"]).default("medium"),
   is_ai_generated: z.boolean().default(false),
+  access_scope: z.enum(["public", "roadmap_only"]).default("public"),
   explanation: z.string().trim().optional().default(""),
   options: z.array(optionSchema).length(4, "Mỗi câu hỏi bắt buộc phải có đúng 4 phương án lựa chọn (A, B, C, D)"),
 });
@@ -34,6 +35,7 @@ export async function GET(request: Request) {
   const subjectId = searchParams.get("subject_id");
   const difficulty = searchParams.get("difficulty");
   const isAi = searchParams.get("is_ai_generated");
+  const accessScope = searchParams.get("access_scope");
   const search = searchParams.get("search");
 
   // Xây dựng query filter
@@ -45,6 +47,12 @@ export async function GET(request: Request) {
 
   if (isAi !== null && isAi !== undefined && isAi !== "") {
     filter.is_ai_generated = isAi === "true";
+  }
+
+  if (accessScope === "public") {
+    filter.access_scope = { $ne: "roadmap_only" };
+  } else if (accessScope === "roadmap_only") {
+    filter.access_scope = "roadmap_only";
   }
 
   if (topicId) {

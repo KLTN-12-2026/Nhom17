@@ -183,6 +183,7 @@ export default function QuestionCreationModal({
   // =========================================================================
   const [manualContent, setManualContent] = useState("");
   const [manualDifficulty, setManualDifficulty] = useState<"easy" | "medium" | "hard">("medium");
+  const [accessScope, setAccessScope] = useState<"public" | "roadmap_only">("public");
   const [manualExplanation, setManualExplanation] = useState("");
   const [manualOptions, setManualOptions] = useState<Option[]>([
     { option_label: "A", content: "", is_correct: true },
@@ -243,6 +244,7 @@ export default function QuestionCreationModal({
           difficulty_level: manualDifficulty,
           explanation: manualExplanation.trim(),
           is_ai_generated: false,
+          access_scope: accessScope,
           options: manualOptions,
         }),
       });
@@ -392,6 +394,7 @@ export default function QuestionCreationModal({
         body: JSON.stringify({
           topic_id: selectedTopicId,
           is_ai_generated: false,
+          access_scope: accessScope,
           questions: validSelected.map((q) => ({
             content: q.content,
             difficulty_level: q.difficulty_level,
@@ -552,6 +555,7 @@ export default function QuestionCreationModal({
         body: JSON.stringify({
           topic_id: selectedTopicId,
           is_ai_generated: true,
+          access_scope: accessScope,
           questions: selectedList.map((q) => ({
             content: q.content,
             difficulty_level: q.difficulty_level,
@@ -670,8 +674,20 @@ export default function QuestionCreationModal({
             </>
           )}
 
-          <div className="text-[11px] text-slate-400 shrink-0 ml-auto hidden xl:inline">
-            Câu hỏi sẽ được gắn vào chuyên đề này
+          <div className="flex items-center gap-1.5 ml-auto">
+            <span className="font-medium text-slate-600 dark:text-slate-400 shrink-0">
+              Hiển thị:
+            </span>
+            <select
+              value={accessScope}
+              onChange={(e) =>
+                setAccessScope(e.target.value as "public" | "roadmap_only")
+              }
+              className="text-xs py-1 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-semibold focus:outline-none cursor-pointer shadow-2xs"
+            >
+              <option value="public">Công khai (Demo / Tự luyện miễn phí)</option>
+              <option value="roadmap_only">Độc quyền Lộ trình (Mở khi mua)</option>
+            </select>
           </div>
         </div>
 
