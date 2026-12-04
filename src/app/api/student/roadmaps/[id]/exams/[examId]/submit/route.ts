@@ -3,8 +3,9 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { checkApiAuthorization } from "@/lib/auth-guards";
 import { connectDB } from "@/lib/db";
+import { getCompletableRoadmapContents, getRoadmapContents } from "@/lib/roadmaps";
 import { getAccessibleRoadmapExam } from "@/lib/student-roadmap-exam";
-import { ExamAttempt } from "@/models";
+import { ExamAttempt, LearningProgress } from "@/models";
 import type { IExamQuestion } from "@/models/Exam";
 
 type RouteContext = {
@@ -115,7 +116,13 @@ export async function POST(request: Request, { params }: RouteContext) {
       }
     }
 
+    const totalQuestions = questions.size;
+    const examMaxScore = access.exam.max_score || 10;
+    const defaultQuestionScore =
+      totalQuestions > 0 ? examMaxScore / totalQuestions : 0;
+
     let totalCorrect = 0;
+    let earnedScore = 0;
     const gradedAnswers = [...questions.entries()].map(
       ([questionId, question]) => {
         const selectedOptionId = submittedAnswers.get(questionId) || null;
@@ -126,7 +133,14 @@ export async function POST(request: Request, { params }: RouteContext) {
             )
           : null;
         const isCorrect = Boolean(selectedOption?.is_correct);
-        if (isCorrect) totalCorrect += 1;
+        if (isCorrect) {
+          totalCorrect += 1;
+          earnedScore +=
+            typeof question.question_score === "number" &&
+            question.question_score > 0
+              ? question.question_score
+              : defaultQuestionScore;
+        }
         return {
           question_id: new mongoose.Types.ObjectId(questionId),
           selected_option_id: selectedOptionId
@@ -138,9 +152,7 @@ export async function POST(request: Request, { params }: RouteContext) {
       },
     );
 
-    const totalQuestions = gradedAnswers.length;
-    const score =
-      Math.round((totalCorrect / totalQuestions) * 10 * 10) / 10;
+    const score = Math.min(examMaxScore, Math.round(earnedScore * 10) / 10);
     const durationSeconds = Math.max(
       0,
       Math.floor((Date.now() - attempt.start_time.getTime()) / 1000),
@@ -157,9 +169,53 @@ export async function POST(request: Request, { params }: RouteContext) {
     attempt.status = timedOut ? "timed_out" : "submitted";
     await attempt.save();
 
+    // Tự động đánh dấu hoàn thành đề thi tương ứng trong tiến độ lộ trình
+    const roadmapContents = getRoadmapContents(access.roadmap);
+    const matchingExamContentIds = roadmapContents
+      .filter(
+        (c) =>
+          c.content_type === "exam" &&
+          c.exam_id &&
+          String(c.exam_id) === examId &&
+          c._id,
+      )
+      .map((c) => c._id as mongoose.Types.ObjectId);
+
+    if (matchingExamContentIds.length > 0) {
+      const completableIds = new Set(
+        getCompletableRoadmapContents(roadmapContents).map((c) => String(c._id)),
+      );
+      const updatedProgress = await LearningProgress.findOneAndUpdate(
+        {
+          user_id: new mongoose.Types.ObjectId(user.id),
+          roadmap_id: access.roadmap._id,
+        },
+        {
+          $addToSet: {
+            completed_content_ids: { $each: matchingExamContentIds },
+          },
+          $set: { last_activity_at: new Date() },
+        },
+        { new: true, upsert: true },
+      );
+
+      if (updatedProgress && completableIds.size > 0) {
+        const doneCount = new Set(
+          (updatedProgress.completed_content_ids || [])
+            .map(String)
+            .filter((cid: string) => completableIds.has(cid)),
+        ).size;
+        updatedProgress.completion_percentage = Math.round(
+          (doneCount / completableIds.size) * 100,
+        );
+        await updatedProgress.save();
+      }
+    }
+
     return NextResponse.json({
       success: true,
       score,
+      max_score: examMaxScore,
       total_correct: totalCorrect,
       total_wrong: totalQuestions - totalCorrect,
       total_questions: totalQuestions,

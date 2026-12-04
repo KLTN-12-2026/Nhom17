@@ -2,7 +2,7 @@ import mongoose from "mongoose";
 import { z } from "zod";
 import type { AuthenticatedUser } from "@/lib/auth-guards";
 import { Exam, Subject, Topic } from "@/models";
-import type { IRoadmapContent, ILegacyRoadmapStage } from "@/models/Roadmap";
+import type { IRoadmapContent, IRoadmapStage } from "@/models/Roadmap";
 
 const objectIdSchema = z.string().refine(mongoose.Types.ObjectId.isValid, {
   message: "ID tài liệu không hợp lệ",
@@ -56,7 +56,7 @@ const contentSchema = z
     }
   });
 
-const legacyStageSchema = z.object({
+const stageSchema = z.object({
   _id: objectIdSchema.optional(),
   stage_title: z.string().trim().min(1, "Tên giai đoạn không được để trống").max(150),
   order: z.coerce.number().int().min(1),
@@ -74,53 +74,119 @@ const roadmapInputBaseSchema = z.object({
     .trim()
     .max(2048)
     .refine(
-      (value) => !value || value.startsWith("/") || /^https?:\/\//i.test(value),
-      "Ảnh bìa phải là URL http(s) hoặc đường dẫn nội bộ",
+      (value) =>
+        !value ||
+        ((value.startsWith("/") || /^https?:\/\//i.test(value)) &&
+          !/["'();<>]/.test(value)),
+      "Ảnh bìa phải là URL http(s) hoặc đường dẫn nội bộ hợp lệ",
     )
     .optional()
     .default(""),
   is_published: z.boolean().optional().default(false),
   contents: z.array(contentSchema).optional(),
-  stages: z.array(legacyStageSchema).optional(),
+  stages: z.array(stageSchema).optional(),
 });
 
 export const roadmapInputSchema = roadmapInputBaseSchema.transform(
-  ({ stages = [], contents, ...roadmap }) => ({
-    ...roadmap,
-    contents:
-      contents ??
-      stages
-        .sort((left, right) => left.order - right.order)
-        .flatMap((stage) =>
-          [...stage.contents]
+  ({ stages = [], contents, ...roadmap }) => {
+    const normalizedStages =
+      stages.length > 0
+        ? [...stages]
             .sort((left, right) => left.order - right.order)
-            .map((content) => ({ ...content })),
-        )
-        .map((content, index) => ({ ...content, order: index + 1 })),
-  }),
+            .map((stage, stageIdx) => ({
+              ...stage,
+              order: stageIdx + 1,
+              contents: [...stage.contents]
+                .sort((left, right) => left.order - right.order)
+                .map((content, contentIdx) => ({
+                  ...content,
+                  order: contentIdx + 1,
+                })),
+            }))
+        : contents && contents.length > 0
+          ? [
+              {
+                stage_title: "Giai đoạn 1: Nội dung chính",
+                order: 1,
+                description: "",
+                contents: [...contents]
+                  .sort((left, right) => left.order - right.order)
+                  .map((content, idx) => ({ ...content, order: idx + 1 })),
+              },
+            ]
+          : [];
+
+    const flattenedContents =
+      normalizedStages.length > 0
+        ? normalizedStages
+            .flatMap((stage) => stage.contents.map((content) => ({ ...content })))
+            .map((content, index) => ({ ...content, order: index + 1 }))
+        : (contents ?? [])
+            .sort((left, right) => left.order - right.order)
+            .map((content, index) => ({ ...content, order: index + 1 }));
+
+    return {
+      ...roadmap,
+      stages: normalizedStages,
+      contents: flattenedContents,
+    };
+  },
 );
 
 export type RoadmapInput = z.infer<typeof roadmapInputSchema>;
 
+export function getRoadmapStages(roadmap: {
+  contents?: IRoadmapContent[];
+  stages?: IRoadmapStage[];
+}): IRoadmapStage[] {
+  if (roadmap.stages?.length) {
+    return [...roadmap.stages]
+      .sort((left, right) => left.order - right.order)
+      .map((stage) => ({
+        ...stage,
+        contents: [...(stage.contents || [])].sort(
+          (left, right) => left.order - right.order,
+        ),
+      }));
+  }
+
+  if (roadmap.contents?.length) {
+    const sorted = [...roadmap.contents].sort(
+      (left, right) => left.order - right.order,
+    );
+    return [
+      {
+        stage_title: "Giai đoạn 1: Nội dung chính",
+        order: 1,
+        description: "",
+        contents: sorted,
+      },
+    ];
+  }
+
+  return [];
+}
+
 export function getRoadmapContents(roadmap: {
   contents?: IRoadmapContent[];
-  stages?: ILegacyRoadmapStage[];
+  stages?: IRoadmapStage[];
 }) {
+  if (roadmap.stages?.length) {
+    return [...roadmap.stages]
+      .sort((left, right) => left.order - right.order)
+      .flatMap((stage) =>
+        [...(stage.contents || [])]
+          .sort((left, right) => left.order - right.order)
+          .map((content) => ({ ...content })),
+      )
+      .map((content, index) => ({ ...content, order: index + 1 }));
+  }
+
   if (roadmap.contents?.length) {
     return [...roadmap.contents].sort((left, right) => left.order - right.order);
   }
-  if (!roadmap.stages?.length) {
-    return [];
-  }
 
-  return [...roadmap.stages]
-    .sort((left, right) => left.order - right.order)
-    .flatMap((stage) =>
-      [...stage.contents]
-        .sort((left, right) => left.order - right.order)
-        .map((content) => ({ ...content })),
-    )
-    .map((content, index) => ({ ...content, order: index + 1 }));
+  return [];
 }
 
 export function getCompletableRoadmapContents(contents: IRoadmapContent[]) {
@@ -144,19 +210,34 @@ export function toRoadmapContents(contents: RoadmapInput["contents"]) {
   }));
 }
 
+export function toRoadmapStages(stages: RoadmapInput["stages"]) {
+  return stages.map((stage) => ({
+    ...(stage._id ? { _id: new mongoose.Types.ObjectId(stage._id) } : {}),
+    stage_title: stage.stage_title,
+    order: stage.order,
+    description: stage.description || "",
+    contents: toRoadmapContents(stage.contents),
+  }));
+}
+
 export async function validateRoadmapReferences(
   contents: RoadmapInput["contents"],
   user: AuthenticatedUser,
   requirePublishable: boolean,
   subjectId: string,
+  stageCount?: number,
 ): Promise<string | null> {
   const subjectExists = await Subject.exists({ _id: subjectId });
   if (!subjectExists) {
     return "Môn học của lộ trình không còn tồn tại.";
   }
 
+  if (requirePublishable && stageCount !== undefined && stageCount === 0) {
+    return "Lộ trình cần có ít nhất một giai đoạn trước khi xuất bản.";
+  }
+
   if (requirePublishable && contents.length === 0) {
-    return "Lộ trình cần có ít nhất một nội dung trước khi xuất bản.";
+    return "Lộ trình cần có ít nhất một nội dung bài học hoặc đề thi trước khi xuất bản.";
   }
 
   const examIds = [

@@ -15,6 +15,16 @@ export async function PUT(request: Request, context: RouteParams) {
   const { user, errorResponse } = await checkApiAuthorization(["instructor", "admin"]);
   if (errorResponse) return errorResponse;
 
+  if (user?.role === "admin") {
+    return NextResponse.json(
+      {
+        success: false,
+        message: "Admin chỉ có quyền xem và khóa/mở khóa danh mục, không được chỉnh sửa.",
+      },
+      { status: 403 }
+    );
+  }
+
   const { id } = await context.params;
 
   try {
@@ -38,9 +48,18 @@ export async function PUT(request: Request, context: RouteParams) {
       );
     }
 
-    // Kiểm tra quyền sở hữu: Chỉ người tạo hoặc Admin mới được sửa
+    if (subject.is_locked) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Môn học này đã bị Admin khóa, không thể chỉnh sửa.",
+        },
+        { status: 403 }
+      );
+    }
+
+    // Kiểm tra quyền sở hữu: Chỉ người tạo mới được sửa
     if (
-      user?.role !== "admin" &&
       subject.created_by &&
       subject.created_by.toString() !== user?.id
     ) {
@@ -96,6 +115,16 @@ export async function DELETE(request: Request, context: RouteParams) {
   const { user, errorResponse } = await checkApiAuthorization(["instructor", "admin"]);
   if (errorResponse) return errorResponse;
 
+  if (user?.role === "admin") {
+    return NextResponse.json(
+      {
+        success: false,
+        message: "Admin chỉ có quyền xem và khóa/mở khóa danh mục, không được xóa.",
+      },
+      { status: 403 }
+    );
+  }
+
   const { id } = await context.params;
 
   try {
@@ -109,9 +138,18 @@ export async function DELETE(request: Request, context: RouteParams) {
       );
     }
 
-    // Kiểm tra quyền sở hữu: Chỉ người tạo hoặc Admin mới được xóa
+    if (subject.is_locked) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Môn học này đã bị Admin khóa, không thể xóa.",
+        },
+        { status: 403 }
+      );
+    }
+
+    // Kiểm tra quyền sở hữu: Chỉ người tạo mới được xóa
     if (
-      user?.role !== "admin" &&
       subject.created_by &&
       subject.created_by.toString() !== user?.id
     ) {

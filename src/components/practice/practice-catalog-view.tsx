@@ -98,6 +98,7 @@ export default function PracticeCatalogView({
           setChapters(loadedChapters);
           setStats(data.stats || { totalQuestions: 0, totalPracticedAttempts: 0 });
 
+          // Nếu có initialTopicId từ lộ trình hoặc AI gợi ý -> tự động bung chương và mở modal ôn đúng chuyên đề đó
           if (initialTopicId) {
             const matchedChapter = loadedChapters.find(
               (chapter) =>
@@ -113,7 +114,6 @@ export default function PracticeCatalogView({
             setExpandedChapterIds(
               matchedChapter ? new Set([matchedChapter._id]) : new Set(),
             );
-            setModalTopic(null);
 
             if (matchedSubtopic && matchedSubtopic.question_count > 0) {
               setModalTopic(matchedSubtopic);
@@ -124,8 +124,11 @@ export default function PracticeCatalogView({
               );
               setModalDifficulty("all");
               setStartError("");
+            } else {
+              setModalTopic(null);
             }
           } else {
+            // Mặc định đóng (gập) tất cả các chuyên đề để giao diện gọn gàng
             setModalTopic(null);
             setExpandedChapterIds(new Set());
           }

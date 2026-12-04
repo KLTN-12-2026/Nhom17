@@ -16,6 +16,7 @@ interface StudentRoadmap {
   is_enrolled: boolean;
   has_access: boolean;
   can_start: boolean;
+  pending_order_id?: string | null;
   completion_percentage: number;
 }
 
@@ -99,6 +100,32 @@ export default function StudentRoadmapsView() {
     }
   }
 
+  async function purchaseRoadmap(roadmap: StudentRoadmap) {
+    setJoiningId(roadmap._id);
+    setError("");
+    try {
+      const response = await fetch(
+        `/api/student/roadmaps/${roadmap._id}/purchase`,
+        { method: "POST" },
+      );
+      const data = await response.json();
+      if (!response.ok && response.status !== 202 && response.status !== 409) {
+        throw new Error(data.message || "Không thể tạo đơn hàng thanh toán.");
+      }
+      if (!data.redirect_url) {
+        throw new Error("Không nhận được đường dẫn thanh toán.");
+      }
+      router.push(data.redirect_url);
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Không thể tạo đơn hàng thanh toán.",
+      );
+      setJoiningId(null);
+    }
+  }
+
   const enrolledCount = roadmaps.filter((item) => item.is_enrolled).length;
   const completedCount = roadmaps.filter(
     (item) => item.is_enrolled && item.completion_percentage >= 100,
@@ -119,7 +146,7 @@ export default function StudentRoadmapsView() {
             giáo viên xây dựng.
           </p>
         </div>
-        <div className="relative z-10 mt-6 flex flex-wrap gap-3">
+        <div className="relative z-10 mt-6 flex flex-wrap items-center gap-3">
           <div className="rounded-xl border border-white/15 bg-white/10 px-4 py-3 backdrop-blur">
             <p className="text-xl font-bold">{enrolledCount}</p>
             <p className="text-[11px] text-indigo-100">Đang theo học</p>
@@ -128,6 +155,12 @@ export default function StudentRoadmapsView() {
             <p className="text-xl font-bold">{completedCount}</p>
             <p className="text-[11px] text-indigo-100">Đã hoàn thành</p>
           </div>
+          <Link
+            href="/student/orders"
+            className="ml-auto inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/15 px-4 py-3 text-xs font-bold text-white backdrop-blur transition hover:bg-white/25"
+          >
+            Lịch sử đơn hàng →
+          </Link>
         </div>
         <div className="pointer-events-none absolute -right-10 -top-20 h-72 w-72 rounded-full border-[34px] border-white/10" />
         <div className="pointer-events-none absolute -bottom-36 right-40 h-64 w-64 rounded-full border-[28px] border-white/10" />
@@ -311,10 +344,24 @@ export default function StudentRoadmapsView() {
                           ? "Đang đăng ký..."
                           : "Tham gia miễn phí"}
                       </button>
+                    ) : roadmap.pending_order_id ? (
+                      <Link
+                        href={`/student/orders/${roadmap.pending_order_id}`}
+                        className="block w-full rounded-lg bg-amber-600 px-4 py-2.5 text-center text-sm font-semibold text-white transition hover:bg-amber-700"
+                      >
+                        Tiếp tục thanh toán
+                      </Link>
                     ) : (
-                      <div className="rounded-lg bg-amber-50 px-3 py-2.5 text-center text-xs font-medium text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-                        Cần hoàn tất thanh toán để mở nội dung lộ trình
-                      </div>
+                      <button
+                        type="button"
+                        disabled={joiningId === roadmap._id}
+                        onClick={() => void purchaseRoadmap(roadmap)}
+                        className="w-full rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-60"
+                      >
+                        {joiningId === roadmap._id
+                          ? "Đang tạo đơn..."
+                          : `Mua lộ trình · ${formatPrice(roadmap.price)}`}
+                      </button>
                     )}
                   </div>
                 </div>

@@ -17,7 +17,8 @@ interface UserProfile {
 interface RoleDashboardShellProps {
   user: UserProfile;
   title: string;
-  subtitle: string;
+  subtitle?: string;
+  hideRoleSubtitle?: boolean;
   actions?: React.ReactNode;
   children: React.ReactNode;
 }
@@ -252,6 +253,15 @@ const defaultNavItems: Record<"admin" | "instructor" | "student", NavItem[]> = {
       ),
     },
     {
+      label: "Đơn hàng của tôi",
+      href: "/student/orders",
+      icon: ({ className }) => (
+        <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
+        </svg>
+      ),
+    },
+    {
       label: "Phân tích lỗ hổng",
       href: "/student/ai-analysis",
       badge: "AI",
@@ -277,6 +287,7 @@ export default function RoleDashboardShell({
   user,
   title,
   subtitle,
+  hideRoleSubtitle = false,
   actions,
   children,
 }: RoleDashboardShellProps) {
@@ -507,17 +518,21 @@ export default function RoleDashboardShell({
           {/* Header Banner - Clean typography hierarchy */}
           <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-slate-800">
             <div>
-              <div className="flex items-center gap-2 mb-1">
-                <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                  {roleConfig.roleSubtitle}
-                </span>
-              </div>
+              {!hideRoleSubtitle && (
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                    {roleConfig.roleSubtitle}
+                  </span>
+                </div>
+              )}
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
                 {title}
               </h1>
-              <p className="mt-1 text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-3xl leading-relaxed">
-                {subtitle}
-              </p>
+              {subtitle && (
+                <p className="mt-1 text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-3xl leading-relaxed">
+                  {subtitle}
+                </p>
+              )}
             </div>
 
             {actions && <div className="flex items-center gap-2 shrink-0">{actions}</div>}

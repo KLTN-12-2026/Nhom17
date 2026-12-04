@@ -2,7 +2,11 @@ import { NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
 import { checkApiAuthorization } from "@/lib/auth-guards";
-import { getRoadmapContents, validateRoadmapReferences } from "@/lib/roadmaps";
+import {
+  getRoadmapContents,
+  getRoadmapStages,
+  validateRoadmapReferences,
+} from "@/lib/roadmaps";
 import { Roadmap } from "@/models";
 import { z } from "zod";
 
@@ -47,6 +51,7 @@ export async function PATCH(request: Request, { params }: RouteContext) {
     }
 
     if (isPublished) {
+      const stages = getRoadmapStages(roadmap);
       const contents = getRoadmapContents(roadmap);
       const validationError = await validateRoadmapReferences(
         contents.map((content) => ({
@@ -62,6 +67,7 @@ export async function PATCH(request: Request, { params }: RouteContext) {
         user,
         true,
         String(roadmap.subject_id),
+        stages.length,
       );
       if (validationError) {
         return NextResponse.json(

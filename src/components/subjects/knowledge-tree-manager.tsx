@@ -14,6 +14,7 @@ export interface SubjectItem {
   _id: string;
   subject_name: string;
   description?: string;
+  is_locked?: boolean;
   created_by?: { _id: string; name?: string; email?: string } | string | null;
   topicCount?: number;
   questionCount?: number;
@@ -36,6 +37,7 @@ export interface TopicItem {
   topic_name: string;
   description?: string;
   level: number;
+  is_locked?: boolean;
   created_by?: { _id: string; name?: string; email?: string } | string | null;
   questionCount?: number;
   stats?: TopicStats;
@@ -54,14 +56,67 @@ interface KnowledgeTreeManagerProps {
   currentUser: KnowledgeUser;
 }
 
+function LockToggleButton({
+  isLocked,
+  isBusy,
+  onClick,
+  labelPrefix = "",
+  compact = false,
+}: {
+  isLocked: boolean;
+  isBusy: boolean;
+  onClick: (e: React.MouseEvent) => void;
+  labelPrefix?: string;
+  compact?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={isBusy}
+      onClick={onClick}
+      title={isLocked ? `Mở khóa ${labelPrefix}`.trim() : `Khóa ${labelPrefix}`.trim()}
+      className={`inline-flex items-center gap-1 rounded-md text-xs font-medium border transition cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0 ${
+        compact ? "px-2 py-1" : "px-2.5 py-1"
+      } ${
+        isLocked
+          ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+          : "border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
+      }`}
+    >
+      {isLocked ? (
+        <svg className="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth="2"
+            d="M8 11V7a4 4 0 118 0m-4 8v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2z"
+          />
+        </svg>
+      ) : (
+        <svg className="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth="2"
+            d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
+          />
+        </svg>
+      )}
+      <span>{isLocked ? "Mở khóa" : "Khóa"}</span>
+    </button>
+  );
+}
+
 export default function KnowledgeTreeManager({
   initialSubjects,
   initialTopics,
   currentUser,
 }: KnowledgeTreeManagerProps) {
+  const isAdminView = currentUser.role === "admin";
   const [subjects, setSubjects] = useState<SubjectItem[]>(initialSubjects);
   const [topics, setTopics] = useState<TopicItem[]>(initialTopics);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [togglingLockId, setTogglingLockId] = useState<string | null>(null);
 
   // Selected subject
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>(
@@ -142,7 +197,8 @@ export default function KnowledgeTreeManager({
 
   // Permission helpers
   function canManageSubject(sub: SubjectItem): boolean {
-    if (currentUser.role === "admin") return true;
+    if (isAdminView) return false;
+    if (sub.is_locked) return false;
     if (!sub.created_by) return true;
     const creatorId =
       typeof sub.created_by === "object" ? sub.created_by?._id : sub.created_by;
@@ -150,7 +206,8 @@ export default function KnowledgeTreeManager({
   }
 
   function canManageTopic(top: TopicItem): boolean {
-    if (currentUser.role === "admin") return true;
+    if (isAdminView) return false;
+    if (top.is_locked) return false;
     if (!top.created_by) return true;
     const creatorId =
       typeof top.created_by === "object" ? top.created_by?._id : top.created_by;
@@ -348,6 +405,53 @@ export default function KnowledgeTreeManager({
     setCollapsedNodes(next);
   }
 
+  // --- ADMIN LOCK / UNLOCK ACTIONS ---
+  async function handleToggleSubjectLock(sub: SubjectItem) {
+    if (!isAdminView || togglingLockId) return;
+    setTogglingLockId(sub._id);
+    try {
+      const res = await fetch(`/api/admin/subjects/${sub._id}/lock`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ is_locked: !sub.is_locked }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast("success", data.message || "Đã cập nhật trạng thái khóa môn học.");
+        await reloadData(selectedSubjectId || sub._id);
+      } else {
+        showToast("error", data.message || "Không thể cập nhật trạng thái khóa.");
+      }
+    } catch {
+      showToast("error", "Lỗi kết nối máy chủ khi khóa/mở khóa môn học.");
+    } finally {
+      setTogglingLockId(null);
+    }
+  }
+
+  async function handleToggleTopicLock(top: TopicItem) {
+    if (!isAdminView || togglingLockId) return;
+    setTogglingLockId(top._id);
+    try {
+      const res = await fetch(`/api/admin/topics/${top._id}/lock`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ is_locked: !top.is_locked }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast("success", data.message || "Đã cập nhật trạng thái khóa chuyên đề.");
+        await reloadData(selectedSubjectId);
+      } else {
+        showToast("error", data.message || "Không thể cập nhật trạng thái khóa.");
+      }
+    } catch {
+      showToast("error", "Lỗi kết nối máy chủ khi khóa/mở khóa chuyên đề.");
+    } finally {
+      setTogglingLockId(null);
+    }
+  }
+
   // --- SUBJECT ACTIONS ---
   function openCreateSubjectModal() {
     setSubjectModalMode("create");
@@ -521,6 +625,9 @@ export default function KnowledgeTreeManager({
     const hasChildren = node.children.length > 0;
     const isCollapsed = !!collapsedNodes[node._id] && !topicSearch.trim();
     const canManage = canManageTopic(node);
+    const isNodeLocked = Boolean(node.is_locked);
+    const isSubjectLocked = Boolean(selectedSubject?.is_locked);
+    const isEffectivelyLocked = isNodeLocked || isSubjectLocked;
     const easyCount = node.subtreeStats.easy;
     const mediumCount = node.subtreeStats.medium;
     const hardCount = node.subtreeStats.hard;
@@ -531,7 +638,9 @@ export default function KnowledgeTreeManager({
       return (
         <div
           key={node._id}
-          className="border-b border-slate-200/80 dark:border-slate-800 last:border-b-0 transition-colors"
+          className={`border-b border-slate-200/80 dark:border-slate-800 last:border-b-0 transition-colors ${
+            isNodeLocked ? "opacity-80" : ""
+          }`}
         >
           {/* Chapter Header Row */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3.5 bg-slate-50/70 dark:bg-slate-800/40 hover:bg-slate-100/60 dark:hover:bg-slate-800/70 transition group">
@@ -580,6 +689,11 @@ export default function KnowledgeTreeManager({
                     ({node.children.length} chuyên đề)
                   </span>
                 )}
+                {isNodeLocked && (
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800">
+                    Đã khóa
+                  </span>
+                )}
               </div>
             </div>
 
@@ -590,7 +704,7 @@ export default function KnowledgeTreeManager({
                 <span className="font-medium text-slate-700 dark:text-slate-300 px-2 py-0.5 rounded bg-slate-200/60 dark:bg-slate-700/60">
                   {node.subtreeQuestionCount} câu hỏi
                 </span>
-                {node.subtreeQuestionCount > 0 && (
+                {!isAdminView && node.subtreeQuestionCount > 0 && (
                   <div className="hidden md:flex items-center gap-1.5 text-[11px] text-slate-500">
                     <span className="text-emerald-600 dark:text-emerald-400 font-medium">
                       {easyCount} dễ
@@ -605,7 +719,7 @@ export default function KnowledgeTreeManager({
                     </span>
                   </div>
                 )}
-                {aiCount > 0 && (
+                {!isAdminView && aiCount > 0 && (
                   <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">
                     {aiCount} AI
                   </span>
@@ -614,54 +728,68 @@ export default function KnowledgeTreeManager({
 
               {/* Action Buttons */}
               <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => openCreateTopicModal(node._id)}
-                  title="Thêm chuyên đề hoặc bài học con vào chương này"
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition cursor-pointer"
-                >
-                  <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v16m8-8H4" />
-                  </svg>
-                  <span>Nhánh con</span>
-                </button>
-
-                {canManage && (
+                {isAdminView ? (
+                  <LockToggleButton
+                    isLocked={isNodeLocked}
+                    isBusy={togglingLockId === node._id}
+                    labelPrefix="chương"
+                    compact
+                    onClick={() => handleToggleTopicLock(node)}
+                  />
+                ) : (
                   <>
-                    <button
-                      type="button"
-                      onClick={() => openEditTopicModal(node)}
-                      title="Chỉnh sửa chương"
-                      className="p-1.5 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-700 transition cursor-pointer"
-                    >
-                      <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth="2"
-                          d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
-                        />
-                      </svg>
-                    </button>
+                    {!isEffectivelyLocked && (
+                      <button
+                        type="button"
+                        onClick={() => openCreateTopicModal(node._id)}
+                        title="Thêm chuyên đề hoặc bài học con vào chương này"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition cursor-pointer"
+                      >
+                        <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v16m8-8H4" />
+                        </svg>
+                        <span>Nhánh con</span>
+                      </button>
+                    )}
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDeletingTopic(node);
-                        setDeleteTopicError("");
-                      }}
-                      title="Xóa chương"
-                      className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
-                    >
-                      <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth="2"
-                          d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                        />
-                      </svg>
-                    </button>
+                    {canManage && !isEffectivelyLocked && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => openEditTopicModal(node)}
+                          title="Chỉnh sửa chương"
+                          className="p-1.5 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-700 transition cursor-pointer"
+                        >
+                          <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              strokeWidth="2"
+                              d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
+                            />
+                          </svg>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDeletingTopic(node);
+                            setDeleteTopicError("");
+                          }}
+                          title="Xóa chương"
+                          className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
+                        >
+                          <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              strokeWidth="2"
+                              d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                            />
+                          </svg>
+                        </button>
+                      </>
+                    )}
                   </>
                 )}
               </div>
@@ -669,7 +797,7 @@ export default function KnowledgeTreeManager({
           </div>
 
           {/* Chapter description if present */}
-          {node.description && (
+          {!isAdminView && node.description && (
             <div className="px-4 py-1.5 bg-slate-50/40 dark:bg-slate-800/20 text-xs text-slate-500 dark:text-slate-400 pl-11 border-t border-slate-100 dark:border-slate-800/60">
               {node.description}
             </div>
@@ -686,13 +814,15 @@ export default function KnowledgeTreeManager({
           {!hasChildren && !isCollapsed && (
             <div className="px-11 py-3 text-xs text-slate-400 bg-white dark:bg-slate-900 flex items-center justify-between">
               <span>Chưa có bài học hoặc chuyên đề con trong chương này.</span>
-              <button
-                type="button"
-                onClick={() => openCreateTopicModal(node._id)}
-                className="text-xs text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-              >
-                + Thêm bài học đầu tiên
-              </button>
+              {!isAdminView && !isEffectivelyLocked && (
+                <button
+                  type="button"
+                  onClick={() => openCreateTopicModal(node._id)}
+                  className="text-xs text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                >
+                  + Thêm bài học đầu tiên
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -703,7 +833,7 @@ export default function KnowledgeTreeManager({
     const paddingLeftPx = Math.min(depth * 28 + 16, 120);
 
     return (
-      <div key={node._id} className="transition-colors">
+      <div key={node._id} className={`transition-colors ${isNodeLocked ? "opacity-80" : ""}`}>
         <div
           className="group flex flex-col sm:flex-row sm:items-center justify-between gap-2 py-2.5 pr-4 hover:bg-slate-50/90 dark:hover:bg-slate-800/50 transition border-b border-slate-100 dark:border-slate-800/60 last:border-b-0"
           style={{ paddingLeft: `${paddingLeftPx}px` }}
@@ -753,7 +883,13 @@ export default function KnowledgeTreeManager({
               {node.topic_name}
             </span>
 
-            {node.description && (
+            {isNodeLocked && (
+              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800 shrink-0">
+                Đã khóa
+              </span>
+            )}
+
+            {!isAdminView && node.description && (
               <span className="text-[11px] text-slate-400 truncate max-w-md hidden lg:inline">
                 — {node.description}
               </span>
@@ -767,12 +903,12 @@ export default function KnowledgeTreeManager({
               <span className="font-medium text-slate-700 dark:text-slate-300">
                 {node.subtreeQuestionCount} câu
               </span>
-              {node.subtreeQuestionCount > 0 && (
+              {!isAdminView && node.subtreeQuestionCount > 0 && (
                 <span className="text-[11px] text-slate-400 hidden sm:inline">
                   ({easyCount}D · {mediumCount}V · {hardCount}K)
                 </span>
               )}
-              {aiCount > 0 && (
+              {!isAdminView && aiCount > 0 && (
                 <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                   {aiCount} AI
                 </span>
@@ -781,53 +917,67 @@ export default function KnowledgeTreeManager({
 
             {/* Actions */}
             <div className="flex items-center gap-0.5 opacity-90 group-hover:opacity-100 transition">
-              <button
-                type="button"
-                onClick={() => openCreateTopicModal(node._id)}
-                title="Thêm chuyên đề con"
-                className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-700 transition cursor-pointer"
-              >
-                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
-                </svg>
-              </button>
-
-              {canManage && (
+              {isAdminView ? (
+                <LockToggleButton
+                  isLocked={isNodeLocked}
+                  isBusy={togglingLockId === node._id}
+                  labelPrefix="chuyên đề"
+                  compact
+                  onClick={() => handleToggleTopicLock(node)}
+                />
+              ) : (
                 <>
-                  <button
-                    type="button"
-                    onClick={() => openEditTopicModal(node)}
-                    title="Chỉnh sửa chuyên đề"
-                    className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-700 transition cursor-pointer"
-                  >
-                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth="2"
-                        d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
-                      />
-                    </svg>
-                  </button>
+                  {!isEffectivelyLocked && (
+                    <button
+                      type="button"
+                      onClick={() => openCreateTopicModal(node._id)}
+                      title="Thêm chuyên đề con"
+                      className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-700 transition cursor-pointer"
+                    >
+                      <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
+                      </svg>
+                    </button>
+                  )}
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDeletingTopic(node);
-                      setDeleteTopicError("");
-                    }}
-                    title="Xóa chuyên đề"
-                    className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
-                  >
-                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth="2"
-                        d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                      />
-                    </svg>
-                  </button>
+                  {canManage && !isEffectivelyLocked && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => openEditTopicModal(node)}
+                        title="Chỉnh sửa chuyên đề"
+                        className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-700 transition cursor-pointer"
+                      >
+                        <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeWidth="2"
+                            d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
+                          />
+                        </svg>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDeletingTopic(node);
+                          setDeleteTopicError("");
+                        }}
+                        title="Xóa chuyên đề"
+                        className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
+                      >
+                        <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeWidth="2"
+                            d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                          />
+                        </svg>
+                      </button>
+                    </>
+                  )}
                 </>
               )}
             </div>
@@ -877,81 +1027,98 @@ export default function KnowledgeTreeManager({
         </div>
       )}
 
-      {/* 1. TOP METRIC RIBBON (4 COLUMNS - SAAS STYLE) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y sm:divide-y-0 sm:divide-x divide-slate-200/80 dark:divide-slate-800 shadow-2xs">
-        <div className="p-4 sm:p-5">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
-            <span className="text-xs font-medium">Tổng số môn học</span>
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="1.75"
-                d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"
-              />
-            </svg>
+      {/* 1. TOP METRIC RIBBON */}
+      {isAdminView ? (
+        <div className="grid grid-cols-3 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 divide-x divide-slate-200/80 dark:divide-slate-800 shadow-2xs">
+          <div className="px-4 py-3 flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Tổng môn học</span>
+            <span className="text-lg font-semibold text-slate-900 dark:text-white">{kpiStats.totalSubjects}</span>
           </div>
-          <div className="mt-2 text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
-            {kpiStats.totalSubjects}
+          <div className="px-4 py-3 flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Tổng chủ đề</span>
+            <span className="text-lg font-semibold text-slate-900 dark:text-white">{kpiStats.totalTopics}</span>
           </div>
-          <p className="mt-1 text-xs text-slate-500">Môn giảng dạy trên hệ thống</p>
+          <div className="px-4 py-3 flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Tổng câu hỏi</span>
+            <span className="text-lg font-semibold text-slate-900 dark:text-white">{kpiStats.totalQuestions}</span>
+          </div>
         </div>
+      ) : (
+        <div className="grid grid-cols-2 lg:grid-cols-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y sm:divide-y-0 sm:divide-x divide-slate-200/80 dark:divide-slate-800 shadow-2xs">
+          <div className="p-4 sm:p-5">
+            <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
+              <span className="text-xs font-medium">Tổng số môn học</span>
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="1.75"
+                  d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"
+                />
+              </svg>
+            </div>
+            <div className="mt-2 text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
+              {kpiStats.totalSubjects}
+            </div>
+            <p className="mt-1 text-xs text-slate-500">Môn giảng dạy trên hệ thống</p>
+          </div>
 
-        <div className="p-4 sm:p-5">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
-            <span className="text-xs font-medium">Chủ đề kiến thức</span>
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="1.75"
-                d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"
-              />
-            </svg>
+          <div className="p-4 sm:p-5">
+            <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
+              <span className="text-xs font-medium">Chủ đề kiến thức</span>
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="1.75"
+                  d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"
+                />
+              </svg>
+            </div>
+            <div className="mt-2 text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
+              {kpiStats.totalTopics}
+            </div>
+            <p className="mt-1 text-xs text-slate-500">
+              <span className="font-medium text-slate-700 dark:text-slate-300">{kpiStats.rootTopics}</span> chương gốc •{" "}
+              <span className="font-medium text-slate-700 dark:text-slate-300">{kpiStats.subTopics}</span> nhánh con
+            </p>
           </div>
-          <div className="mt-2 text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
-            {kpiStats.totalTopics}
-          </div>
-          <p className="mt-1 text-xs text-slate-500">
-            <span className="font-medium text-slate-700 dark:text-slate-300">{kpiStats.rootTopics}</span> chương gốc •{" "}
-            <span className="font-medium text-slate-700 dark:text-slate-300">{kpiStats.subTopics}</span> nhánh con
-          </p>
-        </div>
 
-        <div className="p-4 sm:p-5">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
-            <span className="text-xs font-medium">Câu hỏi phân loại</span>
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="1.75"
-                d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"
-              />
-            </svg>
+          <div className="p-4 sm:p-5">
+            <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
+              <span className="text-xs font-medium">Câu hỏi phân loại</span>
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="1.75"
+                  d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"
+                />
+              </svg>
+            </div>
+            <div className="mt-2 text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
+              {kpiStats.totalQuestions}
+            </div>
+            <p className="mt-1 text-xs text-slate-500">Gắn kết chặt chẽ vào cây bài học</p>
           </div>
-          <div className="mt-2 text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
-            {kpiStats.totalQuestions}
-          </div>
-          <p className="mt-1 text-xs text-slate-500">Gắn kết chặt chẽ vào cây bài học</p>
-        </div>
 
-        <div className="p-4 sm:p-5">
-          <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
-            <span className="text-xs font-medium">Câu hỏi sinh bởi AI</span>
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M13 10V3L4 14h7v7l9-11h-7z" />
-            </svg>
+          <div className="p-4 sm:p-5">
+            <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
+              <span className="text-xs font-medium">Câu hỏi sinh bởi AI</span>
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M13 10V3L4 14h7v7l9-11h-7z" />
+              </svg>
+            </div>
+            <div className="mt-2 text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
+              {kpiStats.totalAiQuestions}
+            </div>
+            <p className="mt-1 text-xs text-slate-500">Tự động gắn nhãn theo chuyên đề</p>
           </div>
-          <div className="mt-2 text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
-            {kpiStats.totalAiQuestions}
-          </div>
-          <p className="mt-1 text-xs text-slate-500">Tự động gắn nhãn theo chuyên đề</p>
         </div>
-      </div>
+      )}
 
       {/* 2. SUBJECT MANAGEMENT BAR */}
-      <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+      <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-3.5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
@@ -962,9 +1129,11 @@ export default function KnowledgeTreeManager({
                 {subjects.length} môn
               </span>
             </div>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Chọn môn học để xem và điều hành cây cấu trúc phân cấp kiến thức
-            </p>
+            {!isAdminView && (
+              <p className="text-xs text-slate-500 mt-0.5">
+                Chọn môn học để xem và điều hành cây cấu trúc phân cấp kiến thức
+              </p>
+            )}
           </div>
 
           <div className="flex items-center gap-2.5">
@@ -987,16 +1156,18 @@ export default function KnowledgeTreeManager({
               </svg>
             </div>
 
-            <button
-              type="button"
-              onClick={openCreateSubjectModal}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 text-xs font-medium transition cursor-pointer shrink-0"
-            >
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v16m8-8H4" />
-              </svg>
-              <span>Thêm Môn Mới</span>
-            </button>
+            {!isAdminView && (
+              <button
+                type="button"
+                onClick={openCreateSubjectModal}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 text-xs font-medium transition cursor-pointer shrink-0"
+              >
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v16m8-8H4" />
+                </svg>
+                <span>Thêm Môn Mới</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -1012,11 +1183,14 @@ export default function KnowledgeTreeManager({
             filteredSubjects.map((sub) => {
               const isSelected = sub._id === selectedSubjectId;
               const canManage = canManageSubject(sub);
+              const isLocked = Boolean(sub.is_locked);
               return (
                 <div
                   key={sub._id}
                   onClick={() => setSelectedSubjectId(sub._id)}
                   className={`group relative p-3.5 rounded-xl border transition-all cursor-pointer flex flex-col justify-between ${
+                    isLocked ? "opacity-80 bg-slate-50/70 dark:bg-slate-900/60" : ""
+                  } ${
                     isSelected
                       ? "border-slate-900 dark:border-slate-300 bg-slate-50/80 dark:bg-slate-800/60 ring-1 ring-slate-900/10 dark:ring-white/20"
                       : "border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700"
@@ -1032,69 +1206,87 @@ export default function KnowledgeTreeManager({
                               : "bg-slate-300 dark:bg-slate-600"
                           }`}
                         />
-                        <h3 className="text-sm font-semibold text-slate-900 dark:text-white leading-tight">
+                        <h3 className="text-sm font-semibold text-slate-900 dark:text-white leading-tight truncate">
                           {sub.subject_name}
                         </h3>
                       </div>
 
                       <div className="flex items-center gap-1 shrink-0">
-                        {isSelected && (
+                        {isLocked && (
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800">
+                            Đã khóa
+                          </span>
+                        )}
+
+                        {!isAdminView && isSelected && (
                           <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-slate-900 text-white dark:bg-white dark:text-slate-900">
                             Đang chọn
                           </span>
                         )}
 
-                        {canManage && (
-                          <div
-                            className="flex items-center gap-0.5 opacity-80 group-hover:opacity-100 transition"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => openEditSubjectModal(sub)}
-                              title="Sửa môn học"
-                              className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-                            >
-                              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  strokeWidth="2"
-                                  d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
-                                />
-                              </svg>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setDeletingSubject(sub);
-                                setDeleteSubjectError("");
-                              }}
-                              title="Xóa môn học"
-                              className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition cursor-pointer"
-                            >
-                              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  strokeWidth="2"
-                                  d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                                />
-                              </svg>
-                            </button>
+                        {isAdminView ? (
+                          <div onClick={(e) => e.stopPropagation()}>
+                            <LockToggleButton
+                              isLocked={isLocked}
+                              isBusy={togglingLockId === sub._id}
+                              labelPrefix="môn học"
+                              compact
+                              onClick={() => handleToggleSubjectLock(sub)}
+                            />
                           </div>
+                        ) : (
+                          canManage && (
+                            <div
+                              className="flex items-center gap-0.5 opacity-80 group-hover:opacity-100 transition"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => openEditSubjectModal(sub)}
+                                title="Sửa môn học"
+                                className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                              >
+                                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                  <path
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    strokeWidth="2"
+                                    d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
+                                  />
+                                </svg>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDeletingSubject(sub);
+                                  setDeleteSubjectError("");
+                                }}
+                                title="Xóa môn học"
+                                className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition cursor-pointer"
+                              >
+                                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                  <path
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    strokeWidth="2"
+                                    d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                                  />
+                                </svg>
+                              </button>
+                            </div>
+                          )
                         )}
                       </div>
                     </div>
 
-                    {sub.description && (
+                    {!isAdminView && sub.description && (
                       <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 line-clamp-1 pl-4">
                         {sub.description}
                       </p>
                     )}
                   </div>
 
-                  <div className="mt-3 pl-4 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800 pt-2">
+                  <div className="mt-2.5 pl-4 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800 pt-2">
                     <div className="flex items-center gap-1.5">
                       <span className="font-medium text-slate-700 dark:text-slate-300">
                         {sub.topicCount || 0} chủ đề
@@ -1102,9 +1294,11 @@ export default function KnowledgeTreeManager({
                       <span>•</span>
                       <span>{sub.questionCount || 0} câu</span>
                     </div>
-                    <span className="text-[10px] text-slate-400 truncate max-w-[100px]">
-                      {getCreatorLabel(sub.created_by)}
-                    </span>
+                    {!isAdminView && (
+                      <span className="text-[10px] text-slate-400 truncate max-w-[100px]">
+                        {getCreatorLabel(sub.created_by)}
+                      </span>
+                    )}
                   </div>
                 </div>
               );
@@ -1153,33 +1347,45 @@ export default function KnowledgeTreeManager({
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    {selectedSubject.description ||
-                      "Cây phân cấp chương mục và chủ đề kiến thức phục vụ ngân hàng câu hỏi & AI"}
-                  </p>
+                  {!isAdminView && (
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                      {selectedSubject.description ||
+                        "Cây phân cấp chương mục và chủ đề kiến thức phục vụ ngân hàng câu hỏi & AI"}
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <Link
-                    href="/instructor/questions"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-medium transition"
-                  >
-                    <span>Ngân Hàng Câu Hỏi</span>
-                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M14 5l7 7m0 0l-7 7m7-7H3" />
-                    </svg>
-                  </Link>
+                  {selectedSubject.is_locked && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-700 dark:text-rose-300">
+                      Đã khóa bởi Admin
+                    </span>
+                  )}
 
-                  <button
-                    type="button"
-                    onClick={() => openCreateTopicModal(null)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 text-xs font-medium transition cursor-pointer"
-                  >
-                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v16m8-8H4" />
-                    </svg>
-                    <span>Thêm Chương Gốc</span>
-                  </button>
+                  {!isAdminView && (
+                    <Link
+                      href="/instructor/questions"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-medium transition"
+                    >
+                      <span>Ngân Hàng Câu Hỏi</span>
+                      <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M14 5l7 7m0 0l-7 7m7-7H3" />
+                      </svg>
+                    </Link>
+                  )}
+
+                  {!isAdminView && !selectedSubject.is_locked && (
+                    <button
+                      type="button"
+                      onClick={() => openCreateTopicModal(null)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 text-xs font-medium transition cursor-pointer"
+                    >
+                      <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v16m8-8H4" />
+                      </svg>
+                      <span>Thêm Chương Gốc</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -1248,9 +1454,11 @@ export default function KnowledgeTreeManager({
                 <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
                   {topicSearch.trim()
                     ? "Hãy thử từ khóa khác hoặc xóa bộ lọc tìm kiếm."
+                    : isAdminView || selectedSubject.is_locked
+                    ? "Hiện chưa có chuyên đề hoặc chương nào trong môn học này."
                     : "Hãy khởi tạo Chương / Chủ đề cấp 1 đầu tiên, sau đó bạn có thể phân nhánh thành các bài học hoặc chủ đề con đa cấp."}
                 </p>
-                {!topicSearch.trim() && (
+                {!topicSearch.trim() && !isAdminView && !selectedSubject.is_locked && (
                   <button
                     type="button"
                     onClick={() => openCreateTopicModal(null)}
@@ -1270,7 +1478,7 @@ export default function KnowledgeTreeManager({
       </div>
 
       {/* MODAL: CREATE / EDIT SUBJECT */}
-      {subjectModalMode && (
+      {!isAdminView && subjectModalMode && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 backdrop-blur-xs p-4">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl max-w-md w-full p-5 sm:p-6 shadow-xl">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
@@ -1348,7 +1556,7 @@ export default function KnowledgeTreeManager({
       )}
 
       {/* MODAL: DELETE SUBJECT */}
-      {deletingSubject && (
+      {!isAdminView && deletingSubject && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 backdrop-blur-xs p-4">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl max-w-md w-full p-5 sm:p-6 shadow-xl space-y-4">
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -1397,7 +1605,7 @@ export default function KnowledgeTreeManager({
       )}
 
       {/* MODAL: CREATE / EDIT TOPIC */}
-      {topicModalMode && selectedSubject && (
+      {!isAdminView && topicModalMode && selectedSubject && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 backdrop-blur-xs p-4">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl max-w-lg w-full p-5 sm:p-6 shadow-xl">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
@@ -1505,7 +1713,7 @@ export default function KnowledgeTreeManager({
       )}
 
       {/* MODAL: DELETE TOPIC */}
-      {deletingTopic && (
+      {!isAdminView && deletingTopic && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 backdrop-blur-xs p-4">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl max-w-md w-full p-5 sm:p-6 shadow-xl space-y-4">
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white">

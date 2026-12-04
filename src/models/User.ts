@@ -12,6 +12,7 @@ export interface IUser extends Document {
   role: "admin" | "instructor" | "student";
   status: "active" | "disabled";
   is_active: boolean;
+  email_verified_at?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -73,6 +74,10 @@ const UserSchema = new Schema<IUser>(
     is_active: {
       type: Boolean,
       default: true,
+    },
+    email_verified_at: {
+      type: Date,
+      default: null,
     },
   },
   {

@@ -6,6 +6,7 @@
 // Phân hệ 1: Người Dùng & Tài Khoản
 export * from "./User";
 export * from "./PasswordResetToken";
+export * from "./EmailVerificationOtp";
 
 // Phân hệ 2: Ngân Hàng Câu Hỏi & Chủ Đề
 export * from "./Subject";
