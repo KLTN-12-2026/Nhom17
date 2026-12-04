@@ -1,5 +1,5 @@
 import { connectDB } from "@/lib/db";
-import { Topic, Question } from "@/models";
+import { Subject, Topic, Question } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
 import { NextResponse } from "next/server";
 
@@ -45,6 +45,16 @@ export async function PUT(request: Request, context: RouteParams) {
   const { user, errorResponse } = await checkApiAuthorization(["instructor", "admin"]);
   if (errorResponse) return errorResponse;
 
+  if (user?.role === "admin") {
+    return NextResponse.json(
+      {
+        success: false,
+        message: "Admin chỉ có quyền xem và khóa/mở khóa danh mục, không được chỉnh sửa.",
+      },
+      { status: 403 }
+    );
+  }
+
   const { id } = await context.params;
 
   try {
@@ -68,9 +78,19 @@ export async function PUT(request: Request, context: RouteParams) {
       );
     }
 
-    // Kiểm tra quyền sở hữu: Chỉ người tạo hoặc Admin mới được sửa
+    const parentSubject = await Subject.findById(topic.subject_id).select("is_locked").lean();
+    if (topic.is_locked || parentSubject?.is_locked) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Danh mục hoặc chuyên đề này đã bị Admin khóa, không thể chỉnh sửa.",
+        },
+        { status: 403 }
+      );
+    }
+
+    // Kiểm tra quyền sở hữu: Chỉ người tạo mới được sửa
     if (
-      user?.role !== "admin" &&
       topic.created_by &&
       topic.created_by.toString() !== user?.id
     ) {
@@ -185,6 +205,16 @@ export async function DELETE(request: Request, context: RouteParams) {
   const { user, errorResponse } = await checkApiAuthorization(["instructor", "admin"]);
   if (errorResponse) return errorResponse;
 
+  if (user?.role === "admin") {
+    return NextResponse.json(
+      {
+        success: false,
+        message: "Admin chỉ có quyền xem và khóa/mở khóa danh mục, không được xóa.",
+      },
+      { status: 403 }
+    );
+  }
+
   const { id } = await context.params;
 
   try {
@@ -198,9 +228,19 @@ export async function DELETE(request: Request, context: RouteParams) {
       );
     }
 
-    // Kiểm tra quyền sở hữu: Chỉ người tạo hoặc Admin mới được xóa
+    const parentSubject = await Subject.findById(topic.subject_id).select("is_locked").lean();
+    if (topic.is_locked || parentSubject?.is_locked) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Danh mục hoặc chuyên đề này đã bị Admin khóa, không thể xóa.",
+        },
+        { status: 403 }
+      );
+    }
+
+    // Kiểm tra quyền sở hữu: Chỉ người tạo mới được xóa
     if (
-      user?.role !== "admin" &&
       topic.created_by &&
       topic.created_by.toString() !== user?.id
     ) {

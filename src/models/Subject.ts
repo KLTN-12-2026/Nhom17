@@ -3,6 +3,7 @@ import mongoose, { models, Schema, Document } from "mongoose";
 export interface ISubject extends Document {
   subject_name: string;
   description?: string;
+  is_locked?: boolean;
   created_by?: mongoose.Types.ObjectId | null;
   createdAt: Date;
   updatedAt: Date;
@@ -21,6 +22,10 @@ const SubjectSchema = new Schema<ISubject>(
       type: String,
       trim: true,
       default: "",
+    },
+    is_locked: {
+      type: Boolean,
+      default: false,
     },
     created_by: {
       type: Schema.Types.ObjectId,
