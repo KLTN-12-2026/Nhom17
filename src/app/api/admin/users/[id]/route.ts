@@ -47,12 +47,18 @@ export async function PATCH(req: Request, context: RouteContext) {
       );
     }
 
-    // RÀNG BUỘC 2: Không được hạ quyền của Admin nếu hệ thống chỉ còn 1 Admin duy nhất
-    if (targetUser.role === "admin" && data.role && data.role !== "admin") {
-      const adminCount = await User.countDocuments({ role: "admin" });
-      if (adminCount <= 1) {
+    // RÀNG BUỘC 2: Không được hạ quyền hoặc khóa Admin duy nhất đang hoạt động
+    if (
+      targetUser.role === "admin" &&
+      ((data.role && data.role !== "admin") || data.status === "disabled")
+    ) {
+      const activeAdminCount = await User.countDocuments({
+        role: "admin",
+        status: "active",
+      });
+      if (activeAdminCount <= 1 && targetUser.status === "active") {
         return NextResponse.json(
-          { success: false, error: "Hệ thống phải duy trì ít nhất một Quản trị viên!" },
+          { success: false, error: "Hệ thống phải duy trì ít nhất một Quản trị viên đang hoạt động!" },
           { status: 400 }
         );
       }
@@ -101,58 +107,22 @@ export async function PATCH(req: Request, context: RouteContext) {
 
 /**
  * DELETE /api/admin/users/[id]
- * - Xóa tài khoản người dùng khỏi cơ sở dữ liệu
- * - Ràng buộc: Chặn Admin tự xóa tài khoản chính mình và chặn xóa Admin duy nhất
+ * - Vô hiệu hóa thao tác xóa vĩnh viễn tài khoản để bảo toàn dữ liệu lịch sử thi và câu hỏi
  */
-export async function DELETE(_req: Request, context: RouteContext) {
-  const { user: currentUser, errorResponse } = await checkApiAuthorization(["admin"]);
+export async function DELETE(_req: Request, _context: RouteContext) {
+  const { errorResponse } = await checkApiAuthorization(["admin"]);
   if (errorResponse) {
     return errorResponse;
   }
 
-  const { id } = await context.params;
+  void _context;
 
-  try {
-    await connectDB();
-
-    // RÀNG BUỘC 1: Admin không thể tự xóa tài khoản của chính mình
-    if (currentUser?.id === id) {
-      return NextResponse.json(
-        { success: false, error: "Bạn không thể tự xóa tài khoản của chính mình!" },
-        { status: 400 }
-      );
-    }
-
-    const targetUser = await User.findById(id);
-    if (!targetUser) {
-      return NextResponse.json(
-        { success: false, error: "Không tìm thấy người dùng cần xóa!" },
-        { status: 404 }
-      );
-    }
-
-    // RÀNG BUỘC 2: Không được xóa nếu đây là tài khoản Quản trị viên duy nhất
-    if (targetUser.role === "admin") {
-      const adminCount = await User.countDocuments({ role: "admin" });
-      if (adminCount <= 1) {
-        return NextResponse.json(
-          { success: false, error: "Không thể xóa Quản trị viên duy nhất của hệ thống!" },
-          { status: 400 }
-        );
-      }
-    }
-
-    await User.findByIdAndDelete(id);
-
-    return NextResponse.json({
-      success: true,
-      message: `Đã xóa tài khoản [${targetUser.name}] thành công!`,
-    });
-  } catch (error) {
-    console.error("Admin Delete User Error:", error);
-    return NextResponse.json(
-      { success: false, error: "Đã có lỗi xảy ra khi xóa tài khoản." },
-      { status: 500 }
-    );
-  }
+  return NextResponse.json(
+    {
+      success: false,
+      error:
+        "Hệ thống không cho phép xóa vĩnh viễn tài khoản để bảo toàn lịch sử thi và dữ liệu câu hỏi. Vui lòng sử dụng chức năng Khóa tài khoản!",
+    },
+    { status: 403 }
+  );
 }
