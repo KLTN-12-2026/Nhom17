@@ -21,7 +21,7 @@ interface UsersManagerProps {
 
 export default function UsersManager({ initialUsers, currentAdminId }: UsersManagerProps) {
   const router = useRouter();
-  const [isPending, startTransition] = useTransition();
+  const [, startTransition] = useTransition();
 
   // Danh sách và bộ lọc
   const users = initialUsers;
@@ -57,10 +57,7 @@ export default function UsersManager({ initialUsers, currentAdminId }: UsersMana
   const [editLoading, setEditLoading] = useState(false);
   const [editError, setEditError] = useState("");
 
-  // State Modal Xác nhận Xóa
-  const [deletingUser, setDeletingUser] = useState<ManagedUser | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
-  const [deleteLoading, setDeleteLoading] = useState(false);
 
   // Hiển thị Toast tự tắt sau 3.5 giây
   const showToast = (type: "success" | "error", message: string) => {
@@ -227,41 +224,6 @@ export default function UsersManager({ initialUsers, currentAdminId }: UsersMana
     }
   };
 
-  // Xử lý Xóa tài khoản (DELETE)
-  const handleDeleteConfirm = async () => {
-    if (!deletingUser) return;
-
-    if (deletingUser._id === currentAdminId) {
-      showToast("error", "Ràng buộc an ninh: Bạn không thể tự xóa tài khoản của chính mình!");
-      setDeletingUser(null);
-      return;
-    }
-
-    setDeleteLoading(true);
-
-    try {
-      const res = await fetch(`/api/admin/users/${deletingUser._id}`, {
-        method: "DELETE",
-      });
-
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || "Không thể xóa tài khoản");
-      }
-
-      showToast("success", data.message || `Đã xóa tài khoản [${deletingUser.name}]!`);
-      setDeletingUser(null);
-
-      startTransition(() => {
-        router.refresh();
-      });
-    } catch (err: unknown) {
-      showToast("error", err instanceof Error ? err.message : "Lỗi khi xóa tài khoản");
-    } finally {
-      setDeleteLoading(false);
-    }
-  };
-
   return (
     <div>
       {/* Toast Alert */}
@@ -279,84 +241,55 @@ export default function UsersManager({ initialUsers, currentAdminId }: UsersMana
         </div>
       )}
 
-      {/* 3 Metric Filter Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+      {/* Compact 4-Column Role Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y sm:divide-y-0 sm:divide-x divide-slate-200/80 dark:divide-slate-800 shadow-2xs mb-4">
         <button
+          type="button"
+          onClick={() => setRoleFilter("all")}
+          className={`px-4 py-3 flex items-center justify-between gap-2 text-left transition cursor-pointer ${
+            roleFilter === "all" ? "bg-slate-50 dark:bg-slate-800/60" : "hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
+          }`}
+        >
+          <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Tổng tài khoản</span>
+          <span className="text-lg font-semibold text-slate-900 dark:text-white">{stats.total}</span>
+        </button>
+        <button
+          type="button"
           onClick={() => setRoleFilter(roleFilter === "student" ? "all" : "student")}
-          className={`p-4 rounded-2xl border text-left transition-all duration-150 shadow-xs hover:shadow-md cursor-pointer ${roleFilter === "student"
-            ? "bg-emerald-50/80 dark:bg-emerald-950/40 border-emerald-500 ring-2 ring-emerald-500/20"
-            : "bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800/80 hover:border-slate-300"
-            }`}
+          className={`px-4 py-3 flex items-center justify-between gap-2 text-left transition cursor-pointer ${
+            roleFilter === "student" ? "bg-emerald-50/70 dark:bg-emerald-950/30" : "hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
+          }`}
         >
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              HỌC VIÊN
-            </span>
-            <div className="w-8 h-8 rounded-lg bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 flex items-center justify-center">
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-              </svg>
-            </div>
-          </div>
-          <div className="text-3xl font-bold text-slate-900 dark:text-white tracking-tight">{stats.student}</div>
-          <div className="text-xs text-emerald-600 dark:text-emerald-400 font-medium mt-1.5 flex items-center gap-1">
-            <span>●</span>
-            <span>{roleFilter === "student" ? "Đang lọc • Bấm để hủy" : "Bấm để lọc theo học viên"}</span>
-          </div>
+          <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">Học viên</span>
+          <span className="text-lg font-semibold text-slate-900 dark:text-white">{stats.student}</span>
         </button>
-
         <button
+          type="button"
           onClick={() => setRoleFilter(roleFilter === "instructor" ? "all" : "instructor")}
-          className={`p-4 rounded-2xl border text-left transition-all duration-150 shadow-xs hover:shadow-md cursor-pointer ${roleFilter === "instructor"
-            ? "bg-blue-50/80 dark:bg-blue-950/40 border-blue-500 ring-2 ring-blue-500/20"
-            : "bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800/80 hover:border-slate-300"
-            }`}
+          className={`px-4 py-3 flex items-center justify-between gap-2 text-left transition cursor-pointer ${
+            roleFilter === "instructor" ? "bg-blue-50/70 dark:bg-blue-950/30" : "hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
+          }`}
         >
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              GIẢNG VIÊN
-            </span>
-            <div className="w-8 h-8 rounded-lg bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 flex items-center justify-center">
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-              </svg>
-            </div>
-          </div>
-          <div className="text-3xl font-bold text-slate-900 dark:text-white tracking-tight">{stats.instructor}</div>
-          <div className="text-xs text-blue-600 dark:text-blue-400 font-medium mt-1.5 flex items-center gap-1">
-            <span>●</span>
-            <span>{roleFilter === "instructor" ? "Đang lọc • Bấm để hủy" : "Bấm để lọc theo giảng viên"}</span>
-          </div>
+          <span className="text-xs font-medium text-blue-700 dark:text-blue-400">Giảng viên</span>
+          <span className="text-lg font-semibold text-slate-900 dark:text-white">{stats.instructor}</span>
         </button>
-
         <button
+          type="button"
           onClick={() => setRoleFilter(roleFilter === "admin" ? "all" : "admin")}
-          className={`p-4 rounded-2xl border text-left transition-all duration-150 shadow-xs hover:shadow-md cursor-pointer ${roleFilter === "admin"
-            ? "bg-indigo-50/80 dark:bg-indigo-950/40 border-indigo-500 ring-2 ring-indigo-500/20"
-            : "bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800/80 hover:border-slate-300"
-            }`}
+          className={`px-4 py-3 flex items-center justify-between gap-2 text-left transition cursor-pointer ${
+            roleFilter === "admin" ? "bg-indigo-50/70 dark:bg-indigo-950/30" : "hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
+          }`}
         >
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">QUẢN TRỊ VIÊN</span>
-            <div className="w-8 h-8 rounded-lg bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 flex items-center justify-center">
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-              </svg>
-            </div>
-          </div>
-          <div className="text-3xl font-bold text-slate-900 dark:text-white tracking-tight">{stats.admin}</div>
-          <div className="text-xs text-indigo-600 dark:text-indigo-400 font-medium mt-1.5 flex items-center gap-1">
-            <span>●</span>
-            <span>{roleFilter === "admin" ? "Đang lọc • Bấm để hủy" : "Bấm để lọc theo quản trị"}</span>
-          </div>
+          <span className="text-xs font-medium text-indigo-700 dark:text-indigo-400">Quản trị viên</span>
+          <span className="text-lg font-semibold text-slate-900 dark:text-white">{stats.admin}</span>
         </button>
       </div>
 
-      {/* Action Toolbar: Search, Filters, Add Button */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 rounded-2xl p-4 sm:p-5 shadow-xs mb-6 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
+      {/* Action Toolbar: Search, Role & Status Filters, Add Button */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 rounded-xl p-3.5 shadow-2xs mb-4 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
         {/* Search Input */}
-        <div className="relative flex-1">
-          <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 pointer-events-none text-slate-400">
+        <div className="relative flex-1 min-w-0">
+          <span className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none text-slate-400">
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
             </svg>
@@ -366,76 +299,72 @@ export default function UsersManager({ initialUsers, currentAdminId }: UsersMana
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Tìm theo họ tên, email hoặc số điện thoại..."
-            className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/60 text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition"
+            className="w-full pl-9 pr-8 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 text-xs sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition"
           />
           {searchQuery && (
             <button
+              type="button"
               onClick={() => setSearchQuery("")}
-              className="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-600 text-xs font-medium"
+              className="absolute inset-y-0 right-0 flex items-center pr-2.5 text-slate-400 hover:text-slate-600 text-xs font-medium cursor-pointer"
             >
               ✕
             </button>
           )}
         </div>
 
-        {/* Status Filter Dropdown & Add Button */}
-        <div className="flex flex-wrap items-center gap-3">
+        {/* Role Filter, Status Filter & Add Button */}
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <select
+            aria-label="Lọc theo vai trò"
+            value={roleFilter}
+            onChange={(e) => setRoleFilter(e.target.value)}
+            className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+          >
+            <option value="all">Tất cả vai trò ({stats.total})</option>
+            <option value="student">Học viên ({stats.student})</option>
+            <option value="instructor">Giảng viên ({stats.instructor})</option>
+            <option value="admin">Quản trị viên ({stats.admin})</option>
+          </select>
+
+          <select
+            aria-label="Lọc theo trạng thái"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/60 text-sm font-medium text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+            className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
           >
             <option value="all">Tất cả trạng thái ({stats.total})</option>
-            <option value="active">● Đang hoạt động ({stats.active})</option>
-            <option value="disabled">● Đã bị khóa ({stats.disabled})</option>
+            <option value="active">Đang hoạt động ({stats.active})</option>
+            <option value="disabled">Đã bị khóa ({stats.disabled})</option>
           </select>
 
           <button
+            type="button"
             onClick={() => {
               setIsCreateOpen(true);
               setCreateError("");
             }}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 active:scale-95 transition shadow-sm shadow-indigo-600/20 shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-indigo-600 dark:hover:bg-indigo-700 text-white text-xs sm:text-sm font-semibold transition cursor-pointer shrink-0"
           >
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v16m8-8H4" />
             </svg>
-            <span>Thêm Tài Khoản Mới</span>
+            <span>Thêm Tài Khoản</span>
           </button>
         </div>
       </div>
 
       {/* Users Data Table */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 rounded-2xl shadow-xs overflow-hidden">
-        <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500">
-          <div>
-            Hiển thị <strong>{filteredUsers.length}</strong> / <strong>{stats.total}</strong> tài khoản
-            {isPending && <span className="ml-2 text-indigo-500 animate-pulse font-medium">Đang đồng bộ...</span>}
-          </div>
-          {(searchQuery || roleFilter !== "all" || statusFilter !== "all") && (
-            <button
-              onClick={() => {
-                setSearchQuery("");
-                setRoleFilter("all");
-                setStatusFilter("all");
-              }}
-              className="text-xs font-semibold text-indigo-600 hover:underline cursor-pointer"
-            >
-              Xóa bộ lọc
-            </button>
-          )}
-        </div>
-
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50/80 dark:bg-slate-800/40 text-slate-500 dark:text-slate-400 uppercase tracking-wider text-xs font-semibold border-y border-slate-100 dark:border-slate-800">
+            <thead className="bg-slate-50/80 dark:bg-slate-800/40 text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[11px] font-semibold border-b border-slate-100 dark:border-slate-800">
               <tr>
-                <th className="py-3 px-4 whitespace-nowrap">Tài Khoản / Họ Tên</th>
-                <th className="py-3 px-4 whitespace-nowrap">Liên Hệ</th>
-                <th className="py-3 px-4 whitespace-nowrap">Vai Trò</th>
-                <th className="py-3 px-4 whitespace-nowrap">Trạng Thái</th>
-                <th className="py-3 px-4 whitespace-nowrap">Ngày Tạo</th>
-                <th className="py-3 px-4 text-right whitespace-nowrap">Thao Tác</th>
+                <th className="py-3 px-3 whitespace-nowrap">Tài Khoản / Họ Tên</th>
+                <th className="py-3 px-3 whitespace-nowrap">Liên Hệ</th>
+                <th className="py-3 px-3 whitespace-nowrap">Vai Trò</th>
+                <th className="py-3 px-3 whitespace-nowrap">Trạng Thái</th>
+                <th className="py-3 px-3 whitespace-nowrap">Ngày Tạo</th>
+                <th className="py-3 px-3 text-right whitespace-nowrap">Thao Tác</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -476,14 +405,14 @@ export default function UsersManager({ initialUsers, currentAdminId }: UsersMana
                         }`}
                     >
                       {/* Name & Avatar */}
-                      <td className="py-3.5 px-4">
-                        <div className="flex items-center gap-3 min-w-[220px]">
+                      <td className="py-3 px-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
                           <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center font-bold text-white text-xs shrink-0 shadow-xs">
                             {u.name?.charAt(0).toUpperCase() || "U"}
                           </div>
                           <div className="min-w-0">
-                            <div className="flex items-center gap-2 font-semibold text-sm text-slate-900 dark:text-white">
-                              <span>{u.name}</span>
+                            <div className="flex items-center gap-1.5 font-semibold text-xs sm:text-sm text-slate-900 dark:text-white">
+                              <span className="truncate max-w-[150px]" title={u.name}>{u.name}</span>
                               {isCurrentAdmin && (
                                 <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/80 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 whitespace-nowrap shrink-0">
                                   Bạn
@@ -496,19 +425,19 @@ export default function UsersManager({ initialUsers, currentAdminId }: UsersMana
                       </td>
 
                       {/* Contact */}
-                      <td className="py-3.5 px-4">
-                        <div className="text-sm text-slate-700 dark:text-slate-300 font-normal">{u.email}</div>
+                      <td className="py-3 px-3 max-w-[200px]">
+                        <div className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 font-normal truncate" title={u.email}>{u.email}</div>
                         {u.phone_number ? (
-                          <div className="text-xs text-slate-500 font-normal">{u.phone_number}</div>
+                          <div className="text-xs text-slate-500 font-normal truncate">{u.phone_number}</div>
                         ) : (
-                          <span className="text-xs text-slate-400 font-normal">Chưa cập nhật SĐT</span>
+                          <span className="text-[11px] text-slate-400 font-normal">Chưa cập nhật SĐT</span>
                         )}
                       </td>
 
                       {/* Role */}
-                      <td className="py-3.5 px-4 whitespace-nowrap">
+                      <td className="py-3 px-3 whitespace-nowrap">
                         <span
-                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-xs font-semibold whitespace-nowrap ${roleBadgeStyles[u.role] || roleBadgeStyles.student
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full border text-[11px] font-semibold whitespace-nowrap ${roleBadgeStyles[u.role] || roleBadgeStyles.student
                             }`}
                         >
                           {roleLabels[u.role] || u.role}
@@ -516,7 +445,7 @@ export default function UsersManager({ initialUsers, currentAdminId }: UsersMana
                       </td>
 
                       {/* Status */}
-                      <td className="py-3.5 px-4 whitespace-nowrap">
+                      <td className="py-3 px-3 whitespace-nowrap">
                         {u.status === "active" ? (
                           <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-medium text-xs whitespace-nowrap">
                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
@@ -531,10 +460,10 @@ export default function UsersManager({ initialUsers, currentAdminId }: UsersMana
                       </td>
 
                       {/* Created date */}
-                      <td className="py-3.5 px-4 text-slate-500 dark:text-slate-400 text-xs font-medium whitespace-nowrap">{createdDate}</td>
+                      <td className="py-3 px-3 text-slate-500 dark:text-slate-400 text-xs font-medium whitespace-nowrap">{createdDate}</td>
 
                       {/* Actions: Menu 3 chấm Dropdown (Phương án 3) */}
-                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                      <td className="py-3 px-3 text-right whitespace-nowrap">
                         <div className="relative inline-block text-left">
                           <button
                             type="button"
@@ -643,22 +572,6 @@ export default function UsersManager({ initialUsers, currentAdminId }: UsersMana
                                           <span>Mở khóa tài khoản</span>
                                         </>
                                       )}
-                                    </button>
-
-                                    <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
-
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setOpenMenuId(null);
-                                        setDeletingUser(u);
-                                      }}
-                                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer text-left"
-                                    >
-                                      <svg className="w-3.5 h-3.5 text-rose-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                                      </svg>
-                                      <span>Xóa tài khoản</span>
                                     </button>
                                   </>
                                 )}
@@ -948,47 +861,6 @@ export default function UsersManager({ initialUsers, currentAdminId }: UsersMana
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
-
-      {/* ================= MODAL: XÁC NHẬN XÓA TÀI KHOẢN ================= */}
-      {deletingUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-8 max-w-sm w-full shadow-2xl text-center">
-            <div className="w-12 h-12 rounded-2xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 mx-auto flex items-center justify-center mb-4">
-              <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-              </svg>
-            </div>
-
-            <h3 className="text-base font-bold text-slate-900 dark:text-white mb-2">
-              Xác Nhận Xóa Tài Khoản?
-            </h3>
-
-            <p className="text-sm text-slate-500 mb-6 leading-relaxed">
-              Bạn có chắc chắn muốn xóa vĩnh viễn tài khoản của{" "}
-              <strong className="text-slate-800 dark:text-slate-200 font-semibold">{deletingUser.name}</strong> (
-              <span>{deletingUser.email}</span>)? Hành động này không thể hoàn tác.
-            </p>
-
-            <div className="flex items-center justify-center gap-3">
-              <button
-                type="button"
-                onClick={() => setDeletingUser(null)}
-                className="flex-1 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50"
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                onClick={handleDeleteConfirm}
-                disabled={deleteLoading}
-                className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-medium transition shadow-sm disabled:opacity-50"
-              >
-                {deleteLoading ? "Đang xóa..." : "Xác Nhận Xóa"}
-              </button>
-            </div>
           </div>
         </div>
       )}

@@ -103,6 +103,21 @@ export const teacherFunctionDeclarations: FunctionDeclaration[] = [
     },
   },
   {
+    name: "inspectExamQuestions",
+    description:
+      "Đọc danh sách câu hỏi, phân bố độ khó (Dễ/Trung bình/Khó), đáp án đúng và cấu trúc bên trong một đề thi cụ thể. Dùng công cụ này khi giáo viên muốn phân tích nội dung đề thi, cấu trúc câu hỏi, độ khó hoặc khi đề thi chưa có học sinh nộp bài.",
+    parameters: {
+      type: SchemaType.OBJECT,
+      properties: {
+        examId: {
+          type: SchemaType.STRING,
+          description: "Mã đề thi cần xem nội dung câu hỏi (examId).",
+        },
+      },
+      required: ["examId"],
+    },
+  },
+  {
     name: "analyzeExamResults",
     description:
       "Phân tích toàn diện kết quả của một đề thi do giáo viên quản lý (KPI điểm số, chuyên đề học sinh hay sai, các câu hỏi mất điểm nhiều nhất và chẩn đoán sư phạm).",
