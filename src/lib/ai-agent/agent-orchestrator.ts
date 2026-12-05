@@ -81,6 +81,11 @@ async function executeTeacherTool(
     case "getMyCreatedExams":
       return await teacherTools.getMyCreatedExams(context);
 
+    case "inspectExamQuestions":
+      return await teacherTools.inspectExamQuestions(context, {
+        examId: String(args.examId || ""),
+      });
+
     case "analyzeExamResults":
       return await teacherTools.analyzeExamResults(context, {
         examId: String(args.examId || ""),

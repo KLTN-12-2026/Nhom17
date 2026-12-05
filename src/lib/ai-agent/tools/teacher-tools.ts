@@ -384,3 +384,100 @@ export async function teachingAssistant(
     },
   };
 }
+
+/**
+ * 7. Đọc và phân tích nội dung, cấu trúc, độ khó các câu hỏi bên trong một đề thi
+ */
+export async function inspectExamQuestions(
+  context: TeacherToolContext,
+  params: { examId: string }
+) {
+  await connectDB();
+
+  const check = await verifyExamOwnership(params.examId, context);
+  if (!check.valid || !check.exam) {
+    return { status: "error", message: check.error };
+  }
+
+  const exam = check.exam;
+  const rawQuestions = Array.isArray(exam.questions) ? [...exam.questions] : [];
+  rawQuestions.sort((a, b) => (a.question_order || 0) - (b.question_order || 0));
+
+  if (rawQuestions.length === 0) {
+    return {
+      status: "no_data",
+      ten_de_thi: exam.title,
+      message: "Đề thi này hiện chưa có câu hỏi nào.",
+    };
+  }
+
+  // Fallback lấy từ bảng Question nếu câu hỏi chưa có snapshot
+  const missingIds = rawQuestions
+    .filter((q) => !q.question_snapshot && q.question_id)
+    .map((q) => q.question_id);
+
+  const fallbackMap = new Map<
+    string,
+    {
+      content: string;
+      difficulty_level: string;
+      explanation?: string;
+      options: Array<{ option_label: string; content: string; is_correct: boolean }>;
+    }
+  >();
+
+  if (missingIds.length > 0) {
+    const dbQuestions = await Question.find({ _id: { $in: missingIds } })
+      .select("content difficulty_level explanation options")
+      .lean();
+    for (const dq of dbQuestions) {
+      fallbackMap.set(dq._id.toString(), {
+        content: dq.content,
+        difficulty_level: dq.difficulty_level,
+        explanation: dq.explanation,
+        options: Array.isArray(dq.options) ? dq.options : [],
+      });
+    }
+  }
+
+  const diffCount = { easy: 0, medium: 0, hard: 0 };
+  const questionsList = rawQuestions.map((item, idx) => {
+    const snap =
+      item.question_snapshot ||
+      (item.question_id ? fallbackMap.get(item.question_id.toString()) : undefined);
+
+    const diff = snap?.difficulty_level || "medium";
+    if (diff === "easy") diffCount.easy += 1;
+    else if (diff === "hard") diffCount.hard += 1;
+    else diffCount.medium += 1;
+
+    const options = Array.isArray(snap?.options) ? snap.options : [];
+    const correctOpt = options.find((o) => o.is_correct);
+
+    return {
+      thu_tu: item.question_order || idx + 1,
+      diem: item.question_score ?? 0,
+      do_kho: diff === "easy" ? "Dễ" : diff === "hard" ? "Khó" : "Trung bình",
+      noi_dung: snap?.content || "(Không có nội dung câu hỏi)",
+      cac_lua_chon: options.map((o) => `${o.option_label}. ${o.content}`),
+      dap_an_dung: correctOpt ? `${correctOpt.option_label}. ${correctOpt.content}` : "Chưa xác định",
+      loi_giai: snap?.explanation || null,
+    };
+  });
+
+  return {
+    status: "success",
+    ten_de_thi: exam.title,
+    thoi_gian_phut: exam.duration_minutes,
+    tong_so_cau: questionsList.length,
+    diem_dat: exam.pass_score,
+    diem_toi_da: exam.max_score,
+    da_phat_hanh: Boolean(exam.is_published),
+    phan_bo_do_kho: {
+      de: diffCount.easy,
+      trung_binh: diffCount.medium,
+      kho: diffCount.hard,
+    },
+    danh_sach_cau_hoi: questionsList,
+  };
+}
