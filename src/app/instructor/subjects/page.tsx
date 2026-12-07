@@ -23,7 +23,7 @@ export default async function InstructorSubjectsPage() {
   return (
     <RoleDashboardShell
       user={user}
-      title="Danh Mục Môn Học & Cây Chủ Đề Kiến Thức"
+      title="Danh Mục Môn Học & Chương Trình Học"
       subtitle="Tổ chức chương trình giảng dạy phân cấp đa tầng để biên soạn câu hỏi trắc nghiệm và sinh đề bằng AI"
     >
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
