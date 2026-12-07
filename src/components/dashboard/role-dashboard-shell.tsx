@@ -102,7 +102,7 @@ const defaultNavItems: Record<"admin" | "instructor" | "student", NavItem[]> = {
       ),
     },
     {
-      label: "Cây danh mục & chủ đề",
+      label: "Chương trình học",
       href: "/admin/subjects",
       icon: ({ className }) => (
         <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor">

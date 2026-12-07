@@ -22,7 +22,7 @@ export default async function AdminSubjectsPage() {
   return (
     <RoleDashboardShell
       user={user}
-      title="Danh Mục Môn Học & Chủ Đề"
+      title="Danh Mục Môn Học & Chương Trình Học"
       hideRoleSubtitle
     >
       <KnowledgeTreeManager
