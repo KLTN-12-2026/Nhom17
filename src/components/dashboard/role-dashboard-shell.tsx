@@ -159,7 +159,7 @@ const defaultNavItems: Record<"admin" | "instructor" | "student", NavItem[]> = {
       ),
     },
     {
-      label: "Phòng thi trực tuyến",
+      label: "Quản lý phòng thi",
       href: "/instructor/rooms",
       badge: "Live",
       icon: ({ className }) => (

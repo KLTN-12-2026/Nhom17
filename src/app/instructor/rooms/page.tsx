@@ -5,7 +5,7 @@ import InstructorRoomsManager from "@/components/rooms/instructor-rooms-manager"
 import Link from "next/link";
 
 export const metadata = {
-  title: "Phòng Thi Trực Tuyến | PQP AI-Quizz",
+  title: "Quản lý phòng thi | PQP AI-Quizz",
   description:
     "Quản lý, phát hành mã phòng thi trực tuyến và điều phối thí sinh theo thời gian thực",
 };
@@ -31,7 +31,7 @@ export default async function InstructorRoomsPage({
   return (
     <RoleDashboardShell
       user={user}
-      title="Phòng Thi Trực Tuyến (Live)"
+      title="Quản lý phòng thi"
       subtitle="Mở ca thi trực tuyến từ đề thi đã xuất bản, cấp mã phòng cho học viên và theo dõi tiến độ làm bài"
       actions={
         <Link

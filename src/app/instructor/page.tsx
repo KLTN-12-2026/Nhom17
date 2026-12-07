@@ -165,7 +165,7 @@ export default async function InstructorDashboardPage() {
           {/* Metric 4 */}
           <div className="p-4 sm:p-5">
             <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-2">
-              <span className="text-xs font-medium">Phòng thi trực tuyến</span>
+              <span className="text-xs font-medium">Quản lý phòng thi</span>
               <svg className="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
               </svg>
@@ -215,7 +215,7 @@ export default async function InstructorDashboardPage() {
               </svg>
             </div>
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white mb-1.5">
-              Phòng Thi Trực Tuyến Live
+              Quản lý phòng thi
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed mb-5">
               Cấp mã PIN làm bài trực tiếp cho học sinh, giám sát thời gian thực qua Live Socket, phát hiện chuyển tab và thu bài tự động.
