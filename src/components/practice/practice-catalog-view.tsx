@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import SubjectCombobox from "@/components/subjects/subject-combobox";
+import StudyMaterialsPanel from "@/components/materials/study-materials-panel";
 
 interface SubtopicProgress {
   attempts_count: number;
@@ -304,27 +306,18 @@ export default function PracticeCatalogView({
       {/* 2. Bộ Lọc Môn Học & Tìm Kiếm */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5 shadow-xs space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          {/* Danh sách tabs Môn học */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-2 lg:pb-0 scrollbar-none">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-400 shrink-0 mr-1">
+          {/* Bộ chọn Môn học có tìm kiếm */}
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-400 shrink-0">
               Môn học:
             </span>
-            {subjects.map((sub) => {
-              const isActive = sub._id === selectedSubjectId;
-              return (
-                <button
-                  key={sub._id}
-                  onClick={() => handleSelectSubject(sub._id)}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
-                    isActive
-                      ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/25"
-                      : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
-                  }`}
-                >
-                  {sub.subject_name}
-                </button>
-              );
-            })}
+            <SubjectCombobox
+              subjects={subjects}
+              value={selectedSubjectId}
+              onChange={handleSelectSubject}
+              searchPlaceholder="Tìm kiếm môn học..."
+              className="w-full sm:w-72"
+            />
           </div>
 
           {/* Ô tìm kiếm dạng bài */}
@@ -590,6 +583,25 @@ export default function PracticeCatalogView({
             );
           })}
         </div>
+      )}
+
+      {/* 3.5 Tài Liệu Học Tập của Môn Học */}
+      {selectedSubjectId && (
+        <StudyMaterialsPanel
+          subjectId={selectedSubjectId}
+          subjectName={
+            subjects.find((s) => s._id === selectedSubjectId)?.subject_name ||
+            "Môn học"
+          }
+          topics={chapters.flatMap((c) => [
+            { _id: c._id, topic_name: c.topic_name },
+            ...c.subtopics.map((s) => ({
+              _id: s._id,
+              topic_name: `${c.topic_name} / ${s.topic_name}`,
+            })),
+          ])}
+          canUpload={false}
+        />
       )}
 
       {/* 4. Modal Tùy Chọn & Khởi Tạo Lượt Ôn Luyện */}

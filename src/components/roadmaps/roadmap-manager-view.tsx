@@ -613,7 +613,7 @@ function RoadmapContentsEditor({
                 }
                 className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
               >
-                <option value="">Chọn bài học trong cây chủ đề (nếu có)</option>
+                <option value="">Chọn bài học trong chương trình học (nếu có)</option>
                 {topics.map((topic) => (
                     <option key={topic._id} value={topic._id}>
                       {topic.topic_name}

@@ -467,7 +467,7 @@ export default async function AdminDashboardPage() {
             </div>
           </Link>
 
-          {/* Module 2: Môn học & Cây chủ đề */}
+          {/* Module 2: Môn học & Chương trình học */}
           <Link
             href="/admin/subjects"
             className="p-5 rounded-2xl bg-slate-50/70 dark:bg-slate-800/40 border border-slate-200/60 dark:border-slate-700/60 hover:border-blue-400 hover:bg-white dark:hover:bg-slate-800/80 transition-all shadow-2xs flex flex-col justify-between group"

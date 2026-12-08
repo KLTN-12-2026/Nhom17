@@ -2,6 +2,7 @@ import { connectDB } from "@/lib/db";
 import { Question, Topic, Subject } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
 import { NextResponse } from "next/server";
+import mongoose from "mongoose";
 import { z } from "zod";
 
 const optionSchema = z.object({
@@ -36,10 +37,15 @@ export async function GET(request: Request) {
   const difficulty = searchParams.get("difficulty");
   const status = searchParams.get("status");
   const isAi = searchParams.get("is_ai_generated");
+  const authorId = searchParams.get("author_id")?.trim();
   const search = searchParams.get("search") || searchParams.get("q");
 
   // Xây dựng query filter
   const filter: Record<string, unknown> = {};
+
+  if (authorId && mongoose.Types.ObjectId.isValid(authorId)) {
+    filter.created_by = new mongoose.Types.ObjectId(authorId);
+  }
 
   if (difficulty && ["easy", "medium", "hard"].includes(difficulty)) {
     filter.difficulty_level = difficulty;

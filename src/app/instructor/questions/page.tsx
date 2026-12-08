@@ -4,7 +4,17 @@ import RoleDashboardShell from "@/components/dashboard/role-dashboard-shell";
 import QuestionBankManager from "@/components/questions/question-bank-manager";
 import Link from "next/link";
 
-export default async function InstructorQuestionsPage() {
+interface InstructorQuestionsPageProps {
+  searchParams?: Promise<{
+    subjectId?: string;
+    topicId?: string;
+    authorId?: string;
+  }>;
+}
+
+export default async function InstructorQuestionsPage({
+  searchParams,
+}: InstructorQuestionsPageProps) {
   const user = await getCurrentUser();
 
   if (!user) {
@@ -14,6 +24,8 @@ export default async function InstructorQuestionsPage() {
   if (user.role !== "instructor" && user.role !== "admin") {
     redirect("/unauthorized");
   }
+
+  const resolvedParams = searchParams ? await searchParams : {};
 
   return (
     <RoleDashboardShell
@@ -32,7 +44,12 @@ export default async function InstructorQuestionsPage() {
         </Link>
       }
     >
-      <QuestionBankManager currentUser={user} />
+      <QuestionBankManager
+        currentUser={user}
+        initialSubjectId={resolvedParams.subjectId}
+        initialTopicId={resolvedParams.topicId}
+        initialAuthorId={resolvedParams.authorId}
+      />
     </RoleDashboardShell>
   );
 }
