@@ -307,44 +307,6 @@ export default function InstructorRoomsManager({
 
   return (
     <div className="space-y-6">
-      {/* Thống kê tổng quan */}
-      <div className="border border-slate-200/80 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-900 overflow-hidden">
-        <div className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200/80 dark:divide-slate-800">
-          <div className="p-4 sm:p-5">
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Tổng số phòng thi
-            </span>
-            <div className="mt-1 text-2xl font-bold text-slate-900 dark:text-white">
-              {stats.total}
-            </div>
-          </div>
-          <div className="p-4 sm:p-5">
-            <span className="text-xs font-medium text-amber-600 dark:text-amber-400">
-              Đang chờ bắt đầu
-            </span>
-            <div className="mt-1 text-2xl font-bold text-slate-900 dark:text-white">
-              {stats.waiting}
-            </div>
-          </div>
-          <div className="p-4 sm:p-5">
-            <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
-              Đang diễn ra (Live)
-            </span>
-            <div className="mt-1 text-2xl font-bold text-slate-900 dark:text-white">
-              {stats.in_progress}
-            </div>
-          </div>
-          <div className="p-4 sm:p-5">
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Đã kết thúc
-            </span>
-            <div className="mt-1 text-2xl font-bold text-slate-900 dark:text-white">
-              {stats.finished}
-            </div>
-          </div>
-        </div>
-      </div>
-
       {/* Thanh bộ lọc & nút tạo mới */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 self-start">

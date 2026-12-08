@@ -32,7 +32,7 @@ export default async function InstructorRoomsPage({
     <RoleDashboardShell
       user={user}
       title="Quản lý phòng thi"
-      subtitle="Mở ca thi trực tuyến từ đề thi đã xuất bản, cấp mã phòng cho học viên và theo dõi tiến độ làm bài"
+      hideRoleSubtitle
       actions={
         <Link
           href="/instructor/exams"
