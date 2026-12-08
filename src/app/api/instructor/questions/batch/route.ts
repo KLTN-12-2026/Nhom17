@@ -10,6 +10,7 @@ interface IncomingQuestion {
   explanation?: string;
   topic_id?: string;
   is_ai_generated?: boolean;
+  access_scope?: "public" | "roadmap_only";
   options: {
     option_label: string;
     content: string;
@@ -27,7 +28,13 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json();
-    const { questions, topic_id, is_ai_generated: batchIsAi, status: batchStatus } = body;
+    const {
+      questions,
+      topic_id,
+      is_ai_generated: batchIsAi,
+      status: batchStatus,
+      access_scope: batchAccessScope,
+    } = body;
 
     if (!questions || !Array.isArray(questions) || questions.length === 0) {
       return NextResponse.json(
@@ -82,6 +89,12 @@ export async function POST(request: Request) {
         ? q.is_ai_generated 
         : (typeof batchIsAi === "boolean" ? batchIsAi : false);
 
+      const resolvedScope =
+        q.access_scope === "roadmap_only" || q.access_scope === "public"
+          ? q.access_scope
+          : batchAccessScope === "roadmap_only"
+            ? "roadmap_only"
+            : "public";
       const resolvedStatus =
         q.status === "private" || q.status === "public"
           ? q.status
@@ -96,6 +109,7 @@ export async function POST(request: Request) {
         difficulty_level: ["easy", "medium", "hard"].includes(q.difficulty_level) ? q.difficulty_level : "medium",
         status: resolvedStatus,
         is_ai_generated: isAi,
+        access_scope: resolvedScope,
         explanation: q.explanation?.trim() || "",
         options: q.options.map((opt, idx) => ({
           option_label: opt.option_label || ["A", "B", "C", "D"][idx],

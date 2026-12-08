@@ -37,6 +37,7 @@ interface QuestionItem {
   difficulty_level: "easy" | "medium" | "hard";
   status?: "public" | "private";
   is_ai_generated: boolean;
+  access_scope?: "public" | "roadmap_only";
   explanation?: string;
   options: Option[];
   topic_id?: TopicInfo;
@@ -109,6 +110,9 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedDifficulty, setSelectedDifficulty] = useState<string>("all");
   const [selectedSource, setSelectedSource] = useState<string>("all");
+  const [selectedScope, setSelectedScope] = useState<string>("all");
+  const [selectedQuestionIds, setSelectedQuestionIds] = useState<string[]>([]);
+  const [isUpdatingScope, setIsUpdatingScope] = useState(false);
   const [selectedStatus, setSelectedStatus] = useState<string>("all");
 
   // Phân trang câu hỏi
@@ -117,12 +121,13 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
 
   // Reset trang về 1 khi đổi bộ lọc hoặc chuyên đề (theo khuyến nghị React, điều chỉnh state trong render thay vì useEffect)
   const [prevFilterKey, setPrevFilterKey] = useState<string>(
-    `${selectedTopic}_${selectedDifficulty}_${selectedSource}_${selectedStatus}_${searchQuery}`
+    `${selectedTopic}_${selectedDifficulty}_${selectedSource}_${selectedScope}_${selectedStatus}_${searchQuery}`
   );
-  const currentFilterKey = `${selectedTopic}_${selectedDifficulty}_${selectedSource}_${selectedStatus}_${searchQuery}`;
+  const currentFilterKey = `${selectedTopic}_${selectedDifficulty}_${selectedSource}_${selectedScope}_${selectedStatus}_${searchQuery}`;
   if (prevFilterKey !== currentFilterKey) {
     setPrevFilterKey(currentFilterKey);
     setCurrentPage(1);
+    setSelectedQuestionIds([]);
   }
 
   // Expanded explanations
@@ -154,8 +159,9 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
   const [editFormError, setEditFormError] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTopicId, setEditTopicId] = useState("");
-  const [editContent, setEditContent] = useState("");
   const [editDifficulty, setEditDifficulty] = useState<"easy" | "medium" | "hard">("medium");
+  const [editAccessScope, setEditAccessScope] = useState<"public" | "roadmap_only">("public");
+  const [editContent, setEditContent] = useState("");
   const [editStatus, setEditStatus] = useState<"public" | "private">("public");
   const [editExplanation, setEditExplanation] = useState("");
   const [editOptions, setEditOptions] = useState<Option[]>([
@@ -217,7 +223,8 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
       if (selectedStatus !== "all") params.set("status", selectedStatus);
       if (selectedSource === "ai") params.set("is_ai_generated", "true");
       if (selectedSource === "manual") params.set("is_ai_generated", "false");
-      if (searchQuery.trim()) params.set("q", searchQuery.trim());
+      if (selectedScope !== "all") params.set("access_scope", selectedScope);
+      if (searchQuery.trim()) params.set("search", searchQuery.trim());
 
       const res = await fetch(`/api/instructor/questions?${params.toString()}`);
       const data = await res.json();
@@ -243,7 +250,8 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
     if (selectedStatus !== "all") params.set("status", selectedStatus);
     if (selectedSource === "ai") params.set("is_ai_generated", "true");
     if (selectedSource === "manual") params.set("is_ai_generated", "false");
-    if (searchQuery.trim()) params.set("q", searchQuery.trim());
+    if (selectedScope !== "all") params.set("access_scope", selectedScope);
+    if (searchQuery.trim()) params.set("search", searchQuery.trim());
 
     fetch(`/api/instructor/questions?${params.toString()}`)
       .then((res) => res.json())
@@ -265,7 +273,7 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
       ignore = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewLevel, selectedTopic, selectedDifficulty, selectedSource, selectedStatus]);
+  }, [viewLevel, selectedTopic, selectedDifficulty, selectedSource, selectedScope, selectedStatus]);
 
   // Topics belonging to current selected subject
   const currentSubjectTopics = useMemo(() => {
@@ -529,6 +537,9 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
     setEditTopicId(resolvedTopicId);
     setEditContent(q.content);
     setEditDifficulty(q.difficulty_level);
+    setEditAccessScope(
+      q.access_scope === "roadmap_only" ? "roadmap_only" : "public",
+    );
     setEditStatus(q.status === "private" ? "private" : "public");
     setEditExplanation(q.explanation || "");
     setEditOptions(
@@ -575,6 +586,7 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
           topic_id: editTopicId,
           content: editContent.trim(),
           difficulty_level: editDifficulty,
+          access_scope: editAccessScope,
           status: editStatus,
           explanation: editExplanation.trim(),
           options: editOptions,
@@ -595,6 +607,62 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
       setEditFormError("Lỗi kết nối máy chủ khi lưu câu hỏi.");
     } finally {
       setIsEditSubmitting(false);
+    }
+  }
+
+  // Quick scope toggle for 1 question
+  async function handleToggleQuestionScope(q: QuestionItem) {
+    const nextScope: "public" | "roadmap_only" =
+      q.access_scope === "roadmap_only" ? "public" : "roadmap_only";
+    setIsUpdatingScope(true);
+    try {
+      const res = await fetch(`/api/instructor/questions/${q._id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ access_scope: nextScope }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setQuestions((prev) =>
+          prev.map((item) =>
+            item._id === q._id ? { ...item, access_scope: nextScope } : item,
+          ),
+        );
+      }
+    } catch (err) {
+      console.error("Lỗi đổi phạm vi câu hỏi:", err);
+    } finally {
+      setIsUpdatingScope(false);
+    }
+  }
+
+  // Bulk scope toggle for selected questions
+  async function handleBulkScopeUpdate(nextScope: "public" | "roadmap_only") {
+    if (selectedQuestionIds.length === 0) return;
+    setIsUpdatingScope(true);
+    try {
+      const res = await fetch("/api/instructor/questions/bulk-scope", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          question_ids: selectedQuestionIds,
+          access_scope: nextScope,
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        const idSet = new Set(selectedQuestionIds);
+        setQuestions((prev) =>
+          prev.map((item) =>
+            idSet.has(item._id) ? { ...item, access_scope: nextScope } : item,
+          ),
+        );
+        setSelectedQuestionIds([]);
+      }
+    } catch (err) {
+      console.error("Lỗi cập nhật phạm vi hàng loạt:", err);
+    } finally {
+      setIsUpdatingScope(false);
     }
   }
 
@@ -1135,6 +1203,15 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
               </select>
 
               <select
+                value={selectedScope}
+                onChange={(e) => setSelectedScope(e.target.value)}
+                className="text-xs py-1.5 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:outline-none"
+              >
+                <option value="all">Tất cả phạm vi</option>
+                <option value="public">Công khai (Demo / Tự luyện)</option>
+                <option value="roadmap_only">Độc quyền Lộ trình</option>
+              </select>
+              <select
                 value={selectedStatus}
                 onChange={(e) => setSelectedStatus(e.target.value)}
                 className="text-xs py-1.5 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:outline-none"
@@ -1145,6 +1222,63 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
               </select>
             </div>
           </div>
+
+          {questions.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/70 px-3.5 py-2 text-xs">
+              <div className="flex items-center gap-2.5">
+                <label className="flex items-center gap-1.5 cursor-pointer select-none font-medium text-slate-700 dark:text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={
+                      questions
+                        .slice((currentPage - 1) * pageSize, currentPage * pageSize)
+                        .length > 0 &&
+                      questions
+                        .slice((currentPage - 1) * pageSize, currentPage * pageSize)
+                        .every((item) => selectedQuestionIds.includes(item._id))
+                    }
+                    onChange={(e) => {
+                      const pageIds = questions
+                        .slice((currentPage - 1) * pageSize, currentPage * pageSize)
+                        .map((item) => item._id);
+                      if (e.target.checked) {
+                        setSelectedQuestionIds((prev) =>
+                          Array.from(new Set([...prev, ...pageIds])),
+                        );
+                      } else {
+                        const pageSet = new Set(pageIds);
+                        setSelectedQuestionIds((prev) =>
+                          prev.filter((id) => !pageSet.has(id)),
+                        );
+                      }
+                    }}
+                    className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                  />
+                  <span>Chọn tất cả trang này ({selectedQuestionIds.length} đã chọn)</span>
+                </label>
+              </div>
+              {selectedQuestionIds.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isUpdatingScope}
+                    onClick={() => void handleBulkScopeUpdate("public")}
+                    className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
+                  >
+                    Đặt Công khai ({selectedQuestionIds.length})
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isUpdatingScope}
+                    onClick={() => void handleBulkScopeUpdate("roadmap_only")}
+                    className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50 cursor-pointer"
+                  >
+                    🔒 Khóa vào Lộ trình ({selectedQuestionIds.length})
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* List of Questions */}
           {isLoadingQuestions ? (
@@ -1192,7 +1326,20 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
                     >
                       {/* Header */}
                       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-100 dark:border-slate-800">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={selectedQuestionIds.includes(q._id)}
+                            onChange={(e) => {
+                              setSelectedQuestionIds((prev) =>
+                                e.target.checked
+                                  ? [...prev, q._id]
+                                  : prev.filter((id) => id !== q._id),
+                              );
+                            }}
+                            aria-label={`Chọn câu ${globalIdx}`}
+                            className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                          />
                           <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                             Câu {globalIdx}
                           </span>
@@ -1235,10 +1382,28 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
                             🌐 Công khai (Cho tự luyện)
                           </span>
                         )}
+                        {q.access_scope === "roadmap_only" ? (
+                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60">
+                            🔒 Độc quyền Lộ trình
+                          </span>
+                        ) : (
+                          <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-emerald-50/70 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300 border border-emerald-200/50 dark:border-emerald-800/50">
+                            Công khai (Demo)
+                          </span>
+                        )}
                       </div>
 
-                      {/* Action buttons: Edit & Delete */}
+                      {/* Action buttons: Scope toggle, Edit & Delete */}
                       <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={isUpdatingScope}
+                          onClick={() => void handleToggleQuestionScope(q)}
+                          className="px-2 py-1 text-slate-600 dark:text-slate-400 hover:text-indigo-700 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 rounded-md text-[11px] font-medium transition cursor-pointer disabled:opacity-50"
+                          title="Chuyển đổi giữa Công khai và Độc quyền Lộ trình"
+                        >
+                          {q.access_scope === "roadmap_only" ? "Mở công khai" : "🔒 Khóa lộ trình"}
+                        </button>
                         <button
                           type="button"
                           onClick={() => handleOpenEdit(q)}
@@ -1488,7 +1653,7 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
                 </div>
               )}
 
-              {/* Topic, Difficulty & Status */}
+              {/* Topic, Difficulty, Status & Access Scope */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
@@ -1533,6 +1698,23 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
 
                 <div>
                   <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Phạm Vi Hiển Thị
+                  </label>
+                  <select
+                    value={editAccessScope}
+                    onChange={(e) =>
+                      setEditAccessScope(
+                        e.target.value as "public" | "roadmap_only",
+                      )
+                    }
+                    className="w-full text-xs py-2 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
+                  >
+                    <option value="public">Công khai (Demo / Tự luyện)</option>
+                    <option value="roadmap_only">🔒 Độc quyền Lộ trình</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
                     Trạng Thái Sử Dụng
                   </label>
                   <select

@@ -8,6 +8,7 @@ export interface IOption {
   is_correct: boolean;
 }
 
+export type QuestionAccessScope = "public" | "roadmap_only";
 export type QuestionStatus = "public" | "private";
 
 export interface IQuestion extends Document {
@@ -17,6 +18,8 @@ export interface IQuestion extends Document {
   difficulty_level: "easy" | "medium" | "hard";
   status: QuestionStatus;
   is_ai_generated: boolean;
+  access_scope: QuestionAccessScope;
+  source_roadmap_id?: mongoose.Types.ObjectId | null;
   explanation?: string;
   options: IOption[];
   createdAt: Date;
@@ -77,6 +80,17 @@ const QuestionSchema = new Schema<IQuestion>(
       type: Boolean,
       default: false,
       index: true,
+    },
+    access_scope: {
+      type: String,
+      enum: ["public", "roadmap_only"],
+      default: "public",
+      index: true,
+    },
+    source_roadmap_id: {
+      type: Schema.Types.ObjectId,
+      ref: "Roadmap",
+      default: null,
     },
     explanation: {
       type: String,
