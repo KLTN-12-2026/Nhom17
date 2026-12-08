@@ -12,6 +12,12 @@ export interface IUser extends Document {
   role: "admin" | "instructor" | "student";
   status: "active" | "disabled";
   is_active: boolean;
+  is_deleted: boolean;
+  deleted_at?: Date | null;
+  deleted_by?: mongoose.Types.ObjectId | null;
+  locked_at?: Date | null;
+  session_version: number;
+  email_verified_at?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -73,6 +79,32 @@ const UserSchema = new Schema<IUser>(
     is_active: {
       type: Boolean,
       default: true,
+    },
+    is_deleted: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    deleted_at: {
+      type: Date,
+      default: null,
+    },
+    deleted_by: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    locked_at: {
+      type: Date,
+      default: null,
+    },
+    session_version: {
+      type: Number,
+      default: 0,
+    },
+    email_verified_at: {
+      type: Date,
+      default: null,
     },
   },
   {

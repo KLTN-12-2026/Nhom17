@@ -39,6 +39,8 @@ export interface IExamAttempt extends Document {
   topic_id?: mongoose.Types.ObjectId | null; // chude_id (luyện thi theo chủ đề)
   practice_title?: string; // tieu de bai luyen tap
   room_id?: mongoose.Types.ObjectId | null; // phongthi_id (null nếu luyện thi tự do)
+  roadmap_id?: mongoose.Types.ObjectId | null; // lotrinh_id (nếu bắt đầu từ lộ trình)
+  roadmap_content_id?: mongoose.Types.ObjectId | null; // muc nội dung tự luyện trong lộ trình
   attempt_type: "practice" | "official";
   score: number; // diem_so
   total_correct: number; // so_cau_dung
@@ -185,6 +187,15 @@ const ExamAttemptSchema = new Schema<IExamAttempt>(
       ref: "ExamRoom",
       default: null,
       index: true,
+    },
+    roadmap_id: {
+      type: Schema.Types.ObjectId,
+      ref: "Roadmap",
+      default: null,
+    },
+    roadmap_content_id: {
+      type: Schema.Types.ObjectId,
+      default: null,
     },
     attempt_type: {
       type: String,

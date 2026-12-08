@@ -1,6 +1,7 @@
 import { connectDB } from "@/lib/db";
 import { Topic, Subject } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
+import { assertInstructorCanAccessSubjects } from "@/lib/specialization-guard";
 import { NextResponse } from "next/server";
 
 /**
@@ -9,7 +10,17 @@ import { NextResponse } from "next/server";
  */
 export async function POST(request: Request) {
   const { user, errorResponse } = await checkApiAuthorization(["instructor", "admin"]);
-  if (errorResponse) return errorResponse;
+  if (errorResponse || !user) return errorResponse;
+
+  if (user.role === "admin") {
+    return NextResponse.json(
+      {
+        success: false,
+        message: "Admin chỉ có quyền xem và khóa/mở khóa danh mục, không được tạo mới.",
+      },
+      { status: 403 }
+    );
+  }
 
   try {
     const body = await request.json();
@@ -31,12 +42,23 @@ export async function POST(request: Request) {
 
     await connectDB();
 
-    // Kiểm tra môn học có tồn tại
+    const specError = await assertInstructorCanAccessSubjects(user, [subject_id], {
+      mode: "write",
+    });
+    if (specError) return specError;
+
+    // Kiểm tra môn học có tồn tại và chưa bị khóa
     const subjectExists = await Subject.findById(subject_id);
     if (!subjectExists) {
       return NextResponse.json(
         { success: false, message: "Không tìm thấy môn học tương ứng" },
         { status: 404 }
+      );
+    }
+    if (subjectExists.is_locked) {
+      return NextResponse.json(
+        { success: false, message: "Môn học này đã bị Admin khóa, không thể thêm chuyên đề mới." },
+        { status: 403 }
       );
     }
 
@@ -49,6 +71,12 @@ export async function POST(request: Request) {
         return NextResponse.json(
           { success: false, message: "Không tìm thấy chủ đề cha đã chọn" },
           { status: 404 }
+        );
+      }
+      if (parentTopic.is_locked) {
+        return NextResponse.json(
+          { success: false, message: "Chủ đề cha đã bị Admin khóa, không thể thêm nhánh con." },
+          { status: 403 }
         );
       }
       if (String(parentTopic.subject_id) !== String(subject_id)) {

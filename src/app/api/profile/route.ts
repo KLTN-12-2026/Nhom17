@@ -2,35 +2,37 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { connectDB } from "@/lib/db";
 import { checkApiAuthorization } from "@/lib/auth-guards";
+import { optionalPhoneNumberSchema } from "@/lib/validations/auth";
 import { User } from "@/models/User";
 
-const updateProfileSchema = z
-  .object({
-    name: z.string().trim().min(2, "Họ tên phải có ít nhất 2 ký tự").max(100),
-    phone_number: z.string().trim().max(20, "Số điện thoại không được vượt quá 20 ký tự"),
-    school_name: z
-      .string()
-      .trim()
-      .max(150, "Tên trường không được vượt quá 150 ký tự"),
-    date_of_birth: z
-      .string()
-      .trim()
-      .refine((value) => {
-        if (!value) return true;
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+const updateProfileSchema = z.object({
+  name: z.string().trim().min(2, "Họ tên phải có ít nhất 2 ký tự").max(100),
+  phone_number: optionalPhoneNumberSchema.optional().default(""),
+  school_name: z
+    .string()
+    .trim()
+    .max(150, "Tên trường không được vượt quá 150 ký tự")
+    .optional(),
+  date_of_birth: z
+    .string()
+    .trim()
+    .refine((value) => {
+      if (!value) return true;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
 
-        const parsedDate = new Date(`${value}T00:00:00.000Z`);
-        return (
-          !Number.isNaN(parsedDate.getTime()) &&
-          parsedDate.toISOString().slice(0, 10) === value
-        );
-      }, "Ngày sinh không hợp lệ.")
-      .refine(
-        (value) => !value || value <= new Date().toISOString().slice(0, 10),
-        "Ngày sinh không được ở tương lai."
-      ),
-  })
-  .strict();
+      const parsedDate = new Date(`${value}T00:00:00.000Z`);
+      return (
+        !Number.isNaN(parsedDate.getTime()) &&
+        parsedDate.toISOString().slice(0, 10) === value
+      );
+    }, "Ngày sinh không hợp lệ.")
+    .refine(
+      (value) => !value || value <= new Date().toISOString().slice(0, 10),
+      "Ngày sinh không được ở tương lai.",
+    )
+    .optional()
+    .default(""),
+});
 
 export async function PUT(request: Request) {
   const { user, errorResponse } = await checkApiAuthorization([
@@ -64,17 +66,23 @@ export async function PUT(request: Request) {
   }
 
   await connectDB();
+
+  const updateFields: Record<string, unknown> = {
+    name: parsed.data.name,
+    phone_number: parsed.data.phone_number,
+    date_of_birth: parsed.data.date_of_birth
+      ? new Date(`${parsed.data.date_of_birth}T00:00:00.000Z`)
+      : null,
+  };
+
+  if (user.role !== "admin" && parsed.data.school_name !== undefined) {
+    updateFields.school_name = parsed.data.school_name;
+  }
+
   const updatedUser = await User.findByIdAndUpdate(
     user.id,
     {
-      $set: {
-        name: parsed.data.name,
-        phone_number: parsed.data.phone_number,
-        school_name: parsed.data.school_name,
-        date_of_birth: parsed.data.date_of_birth
-          ? new Date(`${parsed.data.date_of_birth}T00:00:00.000Z`)
-          : null,
-      },
+      $set: updateFields,
     },
     { new: true, runValidators: true }
   ).select("name email phone_number date_of_birth school_name role");

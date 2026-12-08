@@ -3,8 +3,9 @@
 
 import { signIn } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { consumeRegistrationPrefill } from "@/lib/auth-prefill";
 
 export default function LoginForm() {
   const router = useRouter();
@@ -16,11 +17,32 @@ export default function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
-  const [showQuickFill, setShowQuickFill] = useState(false);
 
   const isRegistered = searchParams.get("registered") === "true";
+  const isAccountLocked = searchParams.get("error") === "AccountLocked";
+  const emailParam = searchParams.get("email")?.trim().toLowerCase() || "";
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const prefill = consumeRegistrationPrefill();
+      if (prefill) {
+        setEmail(prefill.email);
+        setPassword(prefill.password);
+        return;
+      }
+      if (emailParam) {
+        setEmail((prev) => prev || emailParam);
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [emailParam]);
+
   const successNotice = isRegistered
-    ? "Đăng ký tài khoản thành công! Vui lòng đăng nhập để tiếp tục."
+    ? "Đăng ký & xác thực email thành công! Thông tin đăng nhập vừa tạo đã được điền sẵn bên dưới."
+    : "";
+
+  const lockedNotice = isAccountLocked
+    ? "Tài khoản của bạn đã bị khóa hoặc chuyển vào thùng rác. Vui lòng liên hệ Quản trị viên để được khôi phục quyền truy cập."
     : "";
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -36,7 +58,13 @@ export default function LoginForm() {
       });
 
       if (result?.error) {
-        setError("Tài khoản hoặc mật khẩu không chính xác, vui lòng thử lại.");
+        if (result.error === "ACCOUNT_LOCKED") {
+          setError(
+            "Tài khoản của bạn đã bị khóa hoặc chuyển vào thùng rác. Vui lòng liên hệ Quản trị viên.",
+          );
+        } else {
+          setError("Tài khoản hoặc mật khẩu không chính xác, vui lòng thử lại.");
+        }
         return;
       }
 
@@ -52,12 +80,6 @@ export default function LoginForm() {
   function handleGoogleLogin() {
     setIsGoogleLoading(true);
     signIn("google", { callbackUrl: "/dashboard" });
-  }
-
-  function fillDemoAccount(demoEmail: string, demoPass: string) {
-    setEmail(demoEmail);
-    setPassword(demoPass);
-    setError("");
   }
 
   return (
@@ -99,6 +121,27 @@ export default function LoginForm() {
           Đăng nhập để vào không gian luyện thi, tham gia kiểm tra định kỳ và theo dõi tiến độ cùng trợ lý AI.
         </p>
       </div>
+
+      {/* Locked account banner */}
+      {lockedNotice && (
+        <div
+          className="flex items-center gap-2.5 rounded-xl border border-rose-200 dark:border-rose-900/80 bg-rose-50 dark:bg-rose-950/40 px-4 py-3 text-xs sm:text-sm font-medium text-rose-700 dark:text-rose-300"
+          role="alert"
+        >
+          <svg
+            className="w-5 h-5 shrink-0 text-rose-500"
+            fill="currentColor"
+            viewBox="0 0 20 20"
+          >
+            <path
+              fillRule="evenodd"
+              d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z"
+              clipRule="evenodd"
+            />
+          </svg>
+          <span>{lockedNotice}</span>
+        </div>
+      )}
 
       {/* Success banner after registration */}
       {successNotice && (
@@ -247,37 +290,6 @@ export default function LoginForm() {
         >
           {isLoading ? "Đang đăng nhập..." : "Đăng Nhập Vào Hệ Thống"}
         </button>
-
-        {/* Quick Demo Fill Helper - Phục vụ chấm khóa luận & kiểm thử nhanh */}
-        <div className="pt-1">
-          <button
-            type="button"
-            onClick={() => setShowQuickFill(!showQuickFill)}
-            className="w-full text-center text-[11px] font-medium text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 transition cursor-pointer flex items-center justify-center gap-1"
-          >
-            <span>{showQuickFill ? "Ẩn gợi ý tài khoản mẫu" : "Tài khoản mẫu kiểm thử nhanh (Demo)"}</span>
-            <svg className={`w-3 h-3 transition-transform ${showQuickFill ? "rotate-180" : ""}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-            </svg>
-          </button>
-
-          {showQuickFill && (
-            <div className="mt-2.5 p-3 rounded-xl bg-slate-100 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 text-xs space-y-2">
-              <p className="font-semibold text-slate-700 dark:text-slate-300 text-[11px]">
-                Chọn tài khoản mẫu để tự động điền:
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => fillDemoAccount("admin@dtu.edu.vn", "Admin@123456")}
-                  className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-600 hover:border-blue-500 font-medium text-[11px] transition cursor-pointer"
-                >
-                  👑 Admin (Quản trị)
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
 
         <p className="pt-2 text-center text-xs sm:text-sm text-slate-500 dark:text-slate-400">
           Chưa có tài khoản học viên?{" "}

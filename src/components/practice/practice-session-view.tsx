@@ -77,6 +77,11 @@ export default function PracticeSessionView({
     total_wrong: number;
     total_questions: number;
     duration_seconds: number;
+    roadmap_progress?: {
+      roadmap_id: string;
+      content_id: string;
+      completion_percentage: number;
+    } | null;
   } | null>(null);
 
   // Bộ lọc sau khi nộp bài
@@ -298,6 +303,7 @@ export default function PracticeSessionView({
         total_wrong: data.total_wrong,
         total_questions: data.total_questions,
         duration_seconds: data.duration_seconds,
+        roadmap_progress: data.roadmap_progress || null,
       });
       setSubmitting(false);
     } catch (err) {
@@ -528,6 +534,15 @@ export default function PracticeSessionView({
                 câu • Thời gian làm:{" "}
                 <strong>{formatTime(resultSummary.duration_seconds)}</strong>
               </p>
+              {resultSummary.roadmap_progress && (
+                <p className="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-bold text-white">
+                  <span>✓</span>
+                  <span>
+                    Đã tự động hoàn thành chặng luyện tập trong Lộ trình (Tiến độ:{" "}
+                    {resultSummary.roadmap_progress.completion_percentage}%)
+                  </span>
+                </p>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
@@ -586,6 +601,15 @@ export default function PracticeSessionView({
                   <span>({resultSummary.total_wrong})</span>
                 </button>
               </div>
+
+              {resultSummary.roadmap_progress && (
+                <Link
+                  href={`/student/roadmaps/${resultSummary.roadmap_progress.roadmap_id}`}
+                  className="px-4 py-2.5 rounded-xl bg-amber-300 hover:bg-amber-200 text-slate-900 font-bold text-xs shadow-md transition"
+                >
+                  ← Quay lại Lộ trình ({resultSummary.roadmap_progress.completion_percentage}%)
+                </Link>
+              )}
 
               <Link
                 href={`/student/practice/history/${attemptId}`}

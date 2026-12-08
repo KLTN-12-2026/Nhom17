@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth-guards";
 import RoleDashboardShell from "@/components/dashboard/role-dashboard-shell";
 import KnowledgeTreeManager from "@/components/subjects/knowledge-tree-manager";
 import { getKnowledgeTreeData } from "@/lib/knowledge-data";
+import { getApprovedSubjectIdsForUser } from "@/lib/specialization-guard";
 import Link from "next/link";
 
 export const dynamic = "force-dynamic";
@@ -18,12 +19,15 @@ export default async function InstructorSubjectsPage() {
     redirect("/unauthorized");
   }
 
-  const { subjects, topics } = await getKnowledgeTreeData();
+  const approved = await getApprovedSubjectIdsForUser(user);
+  const { subjects, topics } = await getKnowledgeTreeData({
+    allowedSubjectIds: approved ? Array.from(approved.idSet) : null,
+  });
 
   return (
     <RoleDashboardShell
       user={user}
-      title="Danh Mục Môn Học & Cây Chủ Đề Kiến Thức"
+      title="Danh Mục Môn Học & Chương Trình Học"
       subtitle="Tổ chức chương trình giảng dạy phân cấp đa tầng để biên soạn câu hỏi trắc nghiệm và sinh đề bằng AI"
     >
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
@@ -60,4 +64,3 @@ export default async function InstructorSubjectsPage() {
     </RoleDashboardShell>
   );
 }
-

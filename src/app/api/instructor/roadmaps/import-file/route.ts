@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { checkApiAuthorization } from "@/lib/auth-guards";
+import { assertInstructorCanAccessSubjects } from "@/lib/specialization-guard";
 import { connectDB } from "@/lib/db";
 import {
   deleteRoadmapFile,
@@ -16,6 +17,7 @@ const questionSchema = z
   .object({
     content: z.string().trim().min(1).max(10000),
     difficulty_level: z.enum(["easy", "medium", "hard"]),
+    status: z.enum(["public", "private"]).optional(),
     explanation: z.string().trim().max(10000).optional().default(""),
     options: z
       .array(
@@ -41,6 +43,8 @@ const importSchema = z.object({
   topic_id: z.string().refine(mongoose.Types.ObjectId.isValid),
   exam_title: z.string().trim().max(255).optional().default(""),
   duration_minutes: z.coerce.number().int().min(1).max(480).default(45),
+  access_scope: z.enum(["public", "roadmap_only"]).default("roadmap_only"),
+  status: z.enum(["public", "private"]).optional(),
   questions: z.array(questionSchema).min(1).max(100),
 });
 
@@ -65,6 +69,8 @@ export async function POST(request: Request) {
       topic_id: formData.get("topic_id"),
       exam_title: formData.get("exam_title") || "",
       duration_minutes: formData.get("duration_minutes") || 45,
+      access_scope:
+        formData.get("access_scope") === "public" ? "public" : "roadmap_only",
       questions:
         typeof rawQuestions === "string" ? JSON.parse(rawQuestions) : null,
     };
@@ -94,6 +100,13 @@ export async function POST(request: Request) {
     }
 
     await connectDB();
+    const specError = await assertInstructorCanAccessSubjects(
+      user,
+      [parsed.data.subject_id],
+      { mode: "write" },
+    );
+    if (specError) return specError;
+
     const [subject, topic] = await Promise.all([
       Subject.findById(parsed.data.subject_id).select("_id"),
       Topic.findOne({
@@ -116,8 +129,13 @@ export async function POST(request: Request) {
         created_by: new mongoose.Types.ObjectId(user.id),
         content: question.content,
         difficulty_level: question.difficulty_level,
+        status:
+          question.status ||
+          parsed.data.status ||
+          (parsed.data.mode === "exam" ? "private" : "public"),
         explanation: question.explanation,
         is_ai_generated: false,
+        access_scope: parsed.data.access_scope,
         options: question.options,
       })),
     );

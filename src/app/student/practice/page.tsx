@@ -30,6 +30,10 @@ export default async function StudentPracticePage({
       : typeof query.subjectId === "string"
         ? query.subjectId
         : "";
+  const initialRoadmapId =
+    typeof query.roadmap_id === "string" ? query.roadmap_id : "";
+  const initialContentId =
+    typeof query.content_id === "string" ? query.content_id : "";
 
   return (
     <RoleDashboardShell
@@ -51,6 +55,8 @@ export default async function StudentPracticePage({
       <PracticeCatalogView
         initialTopicId={initialTopicId}
         initialSubjectId={initialSubjectId}
+        initialRoadmapId={initialRoadmapId}
+        initialContentId={initialContentId}
       />
     </RoleDashboardShell>
   );

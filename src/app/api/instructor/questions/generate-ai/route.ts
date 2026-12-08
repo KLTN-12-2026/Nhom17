@@ -1,6 +1,10 @@
 import { connectDB } from "@/lib/db";
 import { Topic, Subject } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
+import {
+  assertInstructorCanAccessSubjects,
+  assertInstructorCanAccessTopic,
+} from "@/lib/specialization-guard";
 import { NextResponse } from "next/server";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 
@@ -490,8 +494,8 @@ function generateFallbackQuestions(
  * KHÔNG LƯU TRỰC TIẾP VÀO DB, trả về danh sách để giáo viên xem trước và chỉnh sửa!
  */
 export async function POST(request: Request) {
-  const { errorResponse } = await checkApiAuthorization(["instructor", "admin"]);
-  if (errorResponse) return errorResponse;
+  const { user, errorResponse } = await checkApiAuthorization(["instructor", "admin"]);
+  if (errorResponse || !user) return errorResponse;
 
   try {
     const body = await request.json();
@@ -510,6 +514,32 @@ export async function POST(request: Request) {
     const validDifficulty = ["easy", "medium", "hard", "mixed"].includes(difficulty) ? difficulty : "mixed";
 
     await connectDB();
+
+    if (user.role === "instructor") {
+      if (topicId) {
+        const specError = await assertInstructorCanAccessTopic(
+          user,
+          String(topicId),
+          { mode: "write" },
+        );
+        if (specError) return specError;
+      } else if (subjectId) {
+        const specError = await assertInstructorCanAccessSubjects(
+          user,
+          [String(subjectId)],
+          { mode: "write" },
+        );
+        if (specError) return specError;
+      } else {
+        return NextResponse.json(
+          {
+            success: false,
+            message: "Vui lòng chọn môn học hoặc chuyên đề thuộc chuyên môn đã được phê duyệt để tạo câu hỏi AI.",
+          },
+          { status: 403 }
+        );
+      }
+    }
     let topicName = customTopicName.trim() || "Chuyên đề bài học THPT";
     let subjectName = "";
 

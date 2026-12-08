@@ -49,7 +49,12 @@ export async function POST(request: Request) {
 
   const passwordHash = await bcrypt.hash(parsed.data.password, 12);
   const userUpdate = await User.updateOne(
-    { _id: resetToken.user_id, status: { $ne: "disabled" } },
+    {
+      _id: resetToken.user_id,
+      status: { $ne: "disabled" },
+      is_active: { $ne: false },
+      is_deleted: { $ne: true },
+    },
     { $set: { password: passwordHash } },
   );
 

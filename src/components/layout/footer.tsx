@@ -1,6 +1,11 @@
+"use client";
+
+import { useState } from "react";
 import Link from "next/link";
 
 export default function Footer() {
+  const [showUnavailableNotice, setShowUnavailableNotice] = useState(false);
+
   return (
     <footer className="mt-20 border-t border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-slate-900 font-sans">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
@@ -8,14 +13,18 @@ export default function Footer() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-8 mb-12">
           {/* CỘT 1: THƯƠNG HIỆU & GIỚI THIỆU */}
           <div className="lg:col-span-5 space-y-3">
-            <Link href="/" className="inline-flex items-center gap-2.5 group">
+            <button
+              type="button"
+              onClick={() => setShowUnavailableNotice(true)}
+              className="inline-flex items-center gap-2.5 group cursor-pointer text-left"
+            >
               <div className="min-w-7 h-7 px-1.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 flex items-center justify-center font-bold text-[10px] tracking-tight shadow-2xs group-hover:scale-105 transition-transform">
                 PQP
               </div>
               <span className="font-semibold text-sm tracking-tight text-slate-900 dark:text-white leading-none">
                 AI-Quizz
               </span>
-            </Link>
+            </button>
 
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed max-w-sm">
               Hệ thống khảo thí và luyện thi trắc nghiệm trực tuyến chuẩn Bộ GD&amp;ĐT. Biên soạn đề thi,
@@ -119,6 +128,48 @@ export default function Footer() {
           </div>
         </div>
       </div>
+
+      {showUnavailableNotice && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="footer-unavailable-title"
+          onClick={() => setShowUnavailableNotice(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-xl dark:border-slate-700 dark:bg-slate-900"
+          >
+            <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-950/50 dark:text-amber-400">
+              <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="2"
+                  d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+                />
+              </svg>
+            </div>
+            <h3
+              id="footer-unavailable-title"
+              className="text-sm font-bold text-slate-900 dark:text-white"
+            >
+              Thông báo
+            </h3>
+            <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-300">
+              Hãy đăng ký thành viên để sử dụng chức năng này.
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowUnavailableNotice(false)}
+              className="mt-5 w-full rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 cursor-pointer"
+            >
+              Đóng
+            </button>
+          </div>
+        </div>
+      )}
     </footer>
   );
 }

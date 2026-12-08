@@ -19,16 +19,37 @@ interface PracticeQuestion {
   options: OptionItem[];
 }
 
+function shuffleArray<T>(items: T[]): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function getOptionKey(opt: OptionItem): string {
+  return opt.option_id || opt.option_label;
+}
+
 function buildPracticeQuestions(exam: ExamDataToEdit): PracticeQuestion[] {
   const rawQuestions = exam.questions || [];
   let processed: PracticeQuestion[] = rawQuestions.map((q, idx) => {
     const snap = q.question_snapshot;
-    let opts = snap?.options ? [...snap.options] : [];
+    let opts: OptionItem[] = (snap?.options || []).map((opt, optIdx) => ({
+      ...opt,
+      option_id: opt.option_id || `opt_${idx}_${optIdx}_${opt.option_label}`,
+    }));
 
-    // Xáo trộn đáp án nếu đề thi bật shuffle_options
+    // Xáo trộn vị trí nội dung đáp án nhưng luôn giữ nhãn hiển thị cố định A, B, C, D
     if (exam.shuffle_options) {
-      opts = [...opts].sort(() => Math.random() - 0.5);
+      opts = shuffleArray(opts);
     }
+
+    opts = opts.map((opt, optIdx) => ({
+      ...opt,
+      option_label: String.fromCharCode(65 + optIdx),
+    }));
 
     return {
       question_id: typeof q.question_id === "object" ? String(q.question_id?._id) : String(q.question_id),
@@ -43,7 +64,7 @@ function buildPracticeQuestions(exam: ExamDataToEdit): PracticeQuestion[] {
 
   // Xáo trộn câu hỏi nếu đề thi bật shuffle_questions
   if (exam.shuffle_questions) {
-    processed = [...processed].sort(() => Math.random() - 0.5);
+    processed = shuffleArray(processed);
   }
 
   return processed;
@@ -59,7 +80,7 @@ function PracticeTestContent({ exam, onClose }: PracticeTestContentProps) {
   const [examStatus, setExamStatus] = useState<"taking" | "submitted">("taking");
 
   // Danh sách câu hỏi sau khi đã xử lý xáo trộn (nếu có bật)
-  const [questions] = useState<PracticeQuestion[]>(() => buildPracticeQuestions(exam));
+  const [questions, setQuestions] = useState<PracticeQuestion[]>(() => buildPracticeQuestions(exam));
   const [currentIndex, setCurrentIndex] = useState(0);
 
   // Câu trả lời của giáo viên: Map question_id -> option_id hoặc option_label
@@ -136,11 +157,8 @@ function PracticeTestContent({ exam, onClose }: PracticeTestContentProps) {
       const selected = answers[q.question_id];
       const correctOption = q.options.find((o) => o.is_correct);
 
-      // So khớp đáp án theo option_id hoặc option_label
-      if (
-        correctOption &&
-        (selected === correctOption.option_id || selected === correctOption.option_label)
-      ) {
+      // So khớp đáp án theo option_id duy nhất
+      if (correctOption && selected === getOptionKey(correctOption)) {
         correctCount++;
         earnedScore += q.question_score;
       }
@@ -242,7 +260,7 @@ function PracticeTestContent({ exam, onClose }: PracticeTestContentProps) {
                   {/* 4 phương án chọn */}
                   <div className="space-y-3 pt-2">
                     {currentQ.options.map((opt, oIdx) => {
-                      const optKey = opt.option_id || opt.option_label;
+                      const optKey = getOptionKey(opt);
                       const isSelected = answers[currentQ.question_id] === optKey;
 
                       return (
@@ -402,6 +420,7 @@ function PracticeTestContent({ exam, onClose }: PracticeTestContentProps) {
                   <button
                     type="button"
                     onClick={() => {
+                      setQuestions(buildPracticeQuestions(exam));
                       setExamStatus("taking");
                       setAnswers({});
                       setSecondsRemaining((exam.duration_minutes || 45) * 60);
@@ -426,8 +445,7 @@ function PracticeTestContent({ exam, onClose }: PracticeTestContentProps) {
                   const selectedKey = answers[q.question_id];
                   const correctOption = q.options.find((o) => o.is_correct);
                   const isCorrect =
-                    correctOption &&
-                    (selectedKey === correctOption.option_id || selectedKey === correctOption.option_label);
+                    Boolean(correctOption) && selectedKey === getOptionKey(correctOption!);
 
                   return (
                     <div
@@ -462,7 +480,7 @@ function PracticeTestContent({ exam, onClose }: PracticeTestContentProps) {
                       {/* Các phương án */}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                         {q.options.map((opt, oIdx) => {
-                          const optKey = opt.option_id || opt.option_label;
+                          const optKey = getOptionKey(opt);
                           const wasChosen = selectedKey === optKey;
 
                           return (
