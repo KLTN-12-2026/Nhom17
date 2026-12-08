@@ -108,6 +108,10 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedDifficulty, setSelectedDifficulty] = useState<string>("all");
   const [selectedSource, setSelectedSource] = useState<string>("all");
+  const [selectedAuthorId, setSelectedAuthorId] = useState<string>("all");
+  const [authorOptions, setAuthorOptions] = useState<
+    { _id: string; name: string; email?: string }[]
+  >([]);
 
   // Phân trang câu hỏi
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -182,8 +186,32 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
       .then((res) => res.json())
       .then((data) => {
         if (!ignore && data.success) {
-          setSubjects(data.subjects || []);
-          setTopics(data.topics || []);
+          const loadedSubjects: SubjectItem[] = data.subjects || [];
+          const loadedTopics: TopicItem[] = data.topics || [];
+          setSubjects(loadedSubjects);
+          setTopics(loadedTopics);
+
+          const urlParams = new URLSearchParams(window.location.search);
+          const qSubjectId = urlParams.get("subjectId");
+          const qTopicId = urlParams.get("topicId");
+          if (qSubjectId) {
+            const matchedSubject = loadedSubjects.find((s) => s._id === qSubjectId);
+            if (matchedSubject) {
+              setSelectedSubject(matchedSubject);
+              if (qTopicId) {
+                const matchedTopic = loadedTopics.find((t) => t._id === qTopicId);
+                if (matchedTopic) {
+                  setSelectedTopic(matchedTopic);
+                  setIsLoadingQuestions(true);
+                  setViewLevel("questions");
+                } else {
+                  setViewLevel("topics");
+                }
+              } else {
+                setViewLevel("topics");
+              }
+            }
+          }
         }
       })
       .catch((err) => {
@@ -213,12 +241,27 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
       if (selectedDifficulty !== "all") params.set("difficulty", selectedDifficulty);
       if (selectedSource === "ai") params.set("is_ai_generated", "true");
       if (selectedSource === "manual") params.set("is_ai_generated", "false");
-      if (searchQuery.trim()) params.set("q", searchQuery.trim());
+      if (selectedAuthorId !== "all") params.set("author_id", selectedAuthorId);
+      if (searchQuery.trim()) params.set("search", searchQuery.trim());
 
       const res = await fetch(`/api/instructor/questions?${params.toString()}`);
       const data = await res.json();
       if (data.success) {
-        setQuestions(data.questions || []);
+        const list: QuestionItem[] = data.questions || [];
+        setQuestions(list);
+        if (selectedAuthorId === "all") {
+          const map = new Map<string, { _id: string; name: string; email?: string }>();
+          for (const item of list) {
+            if (item.created_by?._id) {
+              map.set(item.created_by._id, {
+                _id: item.created_by._id,
+                name: item.created_by.name || item.created_by.email || "Giảng viên",
+                email: item.created_by.email,
+              });
+            }
+          }
+          setAuthorOptions(Array.from(map.values()));
+        }
       }
     } catch (err) {
       console.error("Lỗi khi tải câu hỏi:", err);
@@ -238,13 +281,28 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
     if (selectedDifficulty !== "all") params.set("difficulty", selectedDifficulty);
     if (selectedSource === "ai") params.set("is_ai_generated", "true");
     if (selectedSource === "manual") params.set("is_ai_generated", "false");
-    if (searchQuery.trim()) params.set("q", searchQuery.trim());
+    if (selectedAuthorId !== "all") params.set("author_id", selectedAuthorId);
+    if (searchQuery.trim()) params.set("search", searchQuery.trim());
 
     fetch(`/api/instructor/questions?${params.toString()}`)
       .then((res) => res.json())
       .then((data) => {
         if (!ignore && data.success) {
-          setQuestions(data.questions || []);
+          const list: QuestionItem[] = data.questions || [];
+          setQuestions(list);
+          if (selectedAuthorId === "all") {
+            const map = new Map<string, { _id: string; name: string; email?: string }>();
+            for (const item of list) {
+              if (item.created_by?._id) {
+                map.set(item.created_by._id, {
+                  _id: item.created_by._id,
+                  name: item.created_by.name || item.created_by.email || "Giảng viên",
+                  email: item.created_by.email,
+                });
+              }
+            }
+            setAuthorOptions(Array.from(map.values()));
+          }
         }
       })
       .catch((err) => {
@@ -260,7 +318,7 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
       ignore = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewLevel, selectedTopic, selectedDifficulty, selectedSource]);
+  }, [viewLevel, selectedTopic, selectedDifficulty, selectedSource, selectedAuthorId]);
 
   // Topics belonging to current selected subject
   const currentSubjectTopics = useMemo(() => {
@@ -729,14 +787,14 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
                     Kho Môn Học Đang Quản Lý
                   </h3>
                   <span className="text-[11px] text-slate-400 font-normal">
-                    Chọn một môn để truy cập cây chuyên đề và kho câu hỏi chi tiết
+                    Chọn một môn để truy cập chương trình học và kho câu hỏi chi tiết
                   </span>
                 </div>
                 <Link
                   href={currentUser?.role === "admin" ? "/admin/subjects" : "/instructor/subjects"}
                   className="text-xs font-medium text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition"
                 >
-                  Quản lý cây chủ đề →
+                  Quản lý chương trình học →
                 </Link>
               </div>
 
@@ -863,7 +921,7 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
                 href={currentUser?.role === "admin" ? "/admin/subjects" : "/instructor/subjects"}
                 className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition"
               >
-                Quản lý cây chủ đề
+                Quản lý chương trình học
               </Link>
             </div>
           </div>
@@ -881,7 +939,7 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
                 href={currentUser?.role === "admin" ? "/admin/subjects" : "/instructor/subjects"}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white dark:bg-white dark:text-slate-900 text-xs font-medium hover:opacity-90 transition cursor-pointer"
               >
-                <span>+</span> Thêm chuyên đề trong Cây Chủ Đề
+                <span>+</span> Thêm chuyên đề trong Chương Trình Học
               </Link>
             </div>
           ) : (
@@ -1126,6 +1184,20 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
                 <option value="ai">Do AI tạo</option>
                 <option value="manual">Giáo viên soạn</option>
               </select>
+
+              <select
+                value={selectedAuthorId}
+                onChange={(e) => setSelectedAuthorId(e.target.value)}
+                aria-label="Lọc theo tác giả"
+                className="text-xs py-1.5 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:outline-none"
+              >
+                <option value="all">Tất cả tác giả</option>
+                {authorOptions.map((author) => (
+                  <option key={author._id} value={author._id}>
+                    {author.name}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
@@ -1207,6 +1279,22 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
                           <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-50 text-slate-500 dark:bg-slate-850 dark:text-slate-400">
                             Giáo viên soạn
                           </span>
+                        )}
+
+                        {q.created_by && (
+                          currentUser?.role === "admin" && (q.created_by.email || q.created_by.name) ? (
+                            <Link
+                              href={`/admin/users?search=${encodeURIComponent(q.created_by.email || q.created_by.name || "")}`}
+                              title="Đi tới hồ sơ tác giả để khóa tài khoản"
+                              className="text-[11px] font-semibold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:text-indigo-300 transition"
+                            >
+                              Tác giả: {q.created_by.name || q.created_by.email} →
+                            </Link>
+                          ) : (
+                            <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                              Tác giả: {q.created_by.name || q.created_by.email || "Giảng viên"}
+                            </span>
+                          )
                         )}
                       </div>
 

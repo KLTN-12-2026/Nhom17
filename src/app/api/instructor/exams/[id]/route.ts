@@ -1,6 +1,10 @@
 import { connectDB } from "@/lib/db";
 import { Exam, ExamAttempt, ExamRoom } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
+import {
+  validateSubjectExists,
+  validateSubjectIdsExist,
+} from "@/lib/subject-validation";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import mongoose from "mongoose";
@@ -133,13 +137,21 @@ export async function PUT(
     }
 
     if (parsed.title !== undefined) existingExam.title = parsed.title;
-    if (parsed.subject_id !== undefined && mongoose.Types.ObjectId.isValid(parsed.subject_id)) {
+    if (parsed.subject_id !== undefined) {
+      const subjectError = await validateSubjectExists(parsed.subject_id, "Môn học");
+      if (subjectError) {
+        return NextResponse.json({ success: false, message: subjectError }, { status: 400 });
+      }
       existingExam.subject_id = new mongoose.Types.ObjectId(parsed.subject_id);
     }
     if (parsed.subject_ids !== undefined) {
-      existingExam.subject_ids = parsed.subject_ids
-        .filter((id) => mongoose.Types.ObjectId.isValid(id))
-        .map((id) => new mongoose.Types.ObjectId(id));
+      const subjectIdsError = await validateSubjectIdsExist(parsed.subject_ids);
+      if (subjectIdsError) {
+        return NextResponse.json({ success: false, message: subjectIdsError }, { status: 400 });
+      }
+      existingExam.subject_ids = parsed.subject_ids.map(
+        (sid) => new mongoose.Types.ObjectId(sid),
+      );
     }
     if (parsed.duration_minutes !== undefined) existingExam.duration_minutes = parsed.duration_minutes;
     if (parsed.pass_score !== undefined) existingExam.pass_score = parsed.pass_score;

@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
+import mongoose from "mongoose";
 import { z } from "zod";
 import { connectDB } from "@/lib/db";
 import { checkApiAuthorization } from "@/lib/auth-guards";
+import { validateSubjectExists } from "@/lib/subject-validation";
 import { optionalPhoneNumberSchema } from "@/lib/validations/auth";
 import { User } from "@/models/User";
 
@@ -30,6 +32,7 @@ const updateProfileSchema = z
         (value) => !value || value <= new Date().toISOString().slice(0, 10),
         "Ngày sinh không được ở tương lai."
       ),
+    specialty_subject_id: z.string().trim().optional(),
   })
   .strict();
 
@@ -65,20 +68,45 @@ export async function PUT(request: Request) {
   }
 
   await connectDB();
+
+  const updateSet: Record<string, unknown> = {
+    name: parsed.data.name,
+    phone_number: parsed.data.phone_number,
+    school_name: parsed.data.school_name,
+    date_of_birth: parsed.data.date_of_birth
+      ? new Date(`${parsed.data.date_of_birth}T00:00:00.000Z`)
+      : null,
+  };
+
+  if (
+    user.role === "instructor" &&
+    parsed.data.specialty_subject_id !== undefined
+  ) {
+    const rawSubjectId = parsed.data.specialty_subject_id;
+    if (!rawSubjectId) {
+      updateSet.specialty_subject_id = null;
+    } else {
+      const subjectError = await validateSubjectExists(
+        rawSubjectId,
+        "Môn chuyên môn",
+      );
+      if (subjectError) {
+        return NextResponse.json(
+          { success: false, error: subjectError },
+          { status: 400 },
+        );
+      }
+      updateSet.specialty_subject_id = new mongoose.Types.ObjectId(rawSubjectId);
+    }
+  }
+
   const updatedUser = await User.findByIdAndUpdate(
     user.id,
     {
-      $set: {
-        name: parsed.data.name,
-        phone_number: parsed.data.phone_number,
-        school_name: parsed.data.school_name,
-        date_of_birth: parsed.data.date_of_birth
-          ? new Date(`${parsed.data.date_of_birth}T00:00:00.000Z`)
-          : null,
-      },
+      $set: updateSet,
     },
     { new: true, runValidators: true }
-  ).select("name email phone_number date_of_birth school_name role");
+  ).select("name email phone_number date_of_birth school_name specialty_subject_id role");
 
   if (!updatedUser) {
     return NextResponse.json(
@@ -97,6 +125,9 @@ export async function PUT(request: Request) {
       school_name: updatedUser.school_name ?? "",
       date_of_birth: updatedUser.date_of_birth
         ? updatedUser.date_of_birth.toISOString().slice(0, 10)
+        : "",
+      specialty_subject_id: updatedUser.specialty_subject_id
+        ? String(updatedUser.specialty_subject_id)
         : "",
       role: updatedUser.role,
     },

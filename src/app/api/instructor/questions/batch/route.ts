@@ -1,6 +1,7 @@
 import { connectDB } from "@/lib/db";
 import { Question } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
+import { validateTopicAndSubjectExists } from "@/lib/subject-validation";
 import { NextResponse } from "next/server";
 
 interface IncomingQuestion {
@@ -35,9 +36,19 @@ export async function POST(request: Request) {
       );
     }
 
-    if (!topic_id) {
+    if (!topic_id || typeof topic_id !== "string") {
       return NextResponse.json(
         { success: false, message: "Vui lòng chọn chủ đề cho các câu hỏi cần lưu" },
+        { status: 400 }
+      );
+    }
+
+    await connectDB();
+
+    const topicError = await validateTopicAndSubjectExists(topic_id);
+    if (topicError) {
+      return NextResponse.json(
+        { success: false, message: topicError },
         { status: 400 }
       );
     }
@@ -95,8 +106,6 @@ export async function POST(request: Request) {
         })),
       });
     }
-
-    await connectDB();
 
     const createdQuestions = await Question.insertMany(validatedDocs);
 

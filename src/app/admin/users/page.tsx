@@ -8,7 +8,11 @@ import Link from "next/link";
 
 export const dynamic = "force-dynamic";
 
-export default async function AdminUsersPage() {
+export default async function AdminUsersPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ search?: string }>;
+}) {
   const user = await getCurrentUser();
 
   if (!user) {
@@ -18,6 +22,9 @@ export default async function AdminUsersPage() {
   if (user.role !== "admin") {
     redirect("/unauthorized");
   }
+
+  const resolvedSearchParams = await searchParams;
+  const initialSearch = resolvedSearchParams.search?.trim() || "";
 
   await connectDB();
   const rawUsers = await User.find({})
@@ -58,7 +65,11 @@ export default async function AdminUsersPage() {
       </div>
 
       {/* Users Manager Client Component */}
-      <UsersManager initialUsers={serializedUsers} currentAdminId={user.id} />
+      <UsersManager
+        initialUsers={serializedUsers}
+        currentAdminId={user.id}
+        initialSearch={initialSearch}
+      />
     </RoleDashboardShell>
   );
 }

@@ -9,6 +9,7 @@ export interface IUser extends Document {
   date_of_birth?: Date | null;
   school_name?: string;
   avatar_url?: string;
+  specialty_subject_id?: mongoose.Types.ObjectId | null;
   role: "admin" | "instructor" | "student";
   status: "active" | "disabled";
   is_active: boolean;
@@ -58,6 +59,12 @@ const UserSchema = new Schema<IUser>(
       type: String,
       trim: true,
       default: "",
+    },
+    specialty_subject_id: {
+      type: Schema.Types.ObjectId,
+      ref: "Subject",
+      default: null,
+      index: true,
     },
     role: {
       type: String,

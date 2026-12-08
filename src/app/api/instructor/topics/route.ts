@@ -1,6 +1,7 @@
 import { connectDB } from "@/lib/db";
 import { Topic, Subject } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
+import mongoose from "mongoose";
 import { NextResponse } from "next/server";
 
 /**
@@ -25,9 +26,9 @@ export async function POST(request: Request) {
     const body = await request.json();
     const { subject_id, parent_id = null, topic_name, description, level } = body;
 
-    if (!subject_id || typeof subject_id !== "string") {
+    if (!subject_id || typeof subject_id !== "string" || !mongoose.Types.ObjectId.isValid(subject_id.trim())) {
       return NextResponse.json(
-        { success: false, message: "Vui lòng chọn môn học cho chuyên đề này" },
+        { success: false, message: "ID môn học không hợp lệ" },
         { status: 400 }
       );
     }
@@ -42,7 +43,7 @@ export async function POST(request: Request) {
     await connectDB();
 
     // Kiểm tra môn học có tồn tại và chưa bị khóa
-    const subjectExists = await Subject.findById(subject_id);
+    const subjectExists = await Subject.findById(subject_id.trim());
     if (!subjectExists) {
       return NextResponse.json(
         { success: false, message: "Không tìm thấy môn học tương ứng" },
@@ -60,6 +61,12 @@ export async function POST(request: Request) {
     let computedLevel = Number(level) || 1;
 
     if (parent_id && typeof parent_id === "string" && parent_id.trim()) {
+      if (!mongoose.Types.ObjectId.isValid(parent_id.trim())) {
+        return NextResponse.json(
+          { success: false, message: "ID chủ đề cha không hợp lệ" },
+          { status: 400 }
+        );
+      }
       const parentTopic = await Topic.findById(parent_id.trim());
       if (!parentTopic) {
         return NextResponse.json(

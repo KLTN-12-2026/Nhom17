@@ -1,6 +1,8 @@
 import { connectDB } from "@/lib/db";
 import { Question, Topic, Subject } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
+import { validateTopicAndSubjectExists } from "@/lib/subject-validation";
+import mongoose from "mongoose";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -34,10 +36,15 @@ export async function GET(request: Request) {
   const subjectId = searchParams.get("subject_id");
   const difficulty = searchParams.get("difficulty");
   const isAi = searchParams.get("is_ai_generated");
+  const authorId = searchParams.get("author_id");
   const search = searchParams.get("search");
 
   // Xây dựng query filter
   const filter: Record<string, unknown> = {};
+
+  if (authorId && mongoose.Types.ObjectId.isValid(authorId)) {
+    filter.created_by = authorId;
+  }
 
   if (difficulty && ["easy", "medium", "hard"].includes(difficulty)) {
     filter.difficulty_level = difficulty;
@@ -131,6 +138,14 @@ export async function POST(request: Request) {
     }
 
     await connectDB();
+
+    const topicError = await validateTopicAndSubjectExists(validatedData.topic_id);
+    if (topicError) {
+      return NextResponse.json(
+        { success: false, message: topicError },
+        { status: 400 }
+      );
+    }
 
     const newQuestion = await Question.create({
       ...validatedData,

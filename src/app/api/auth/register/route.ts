@@ -2,8 +2,10 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { NextResponse } from "next/server";
+import mongoose from "mongoose";
 import { z } from "zod";
 import { connectDB } from "@/lib/db";
+import { validateSubjectExists } from "@/lib/subject-validation";
 import { registerSchema } from "@/lib/validations/auth";
 import { EmailVerificationOtp } from "@/models/EmailVerificationOtp";
 import { User } from "@/models/User";
@@ -46,6 +48,16 @@ export async function POST(request: Request) {
     }
 
     await connectDB();
+
+    if (data.role === "instructor" && data.specialtySubjectId) {
+      const subjectError = await validateSubjectExists(
+        data.specialtySubjectId,
+        "Môn chuyên môn",
+      );
+      if (subjectError) {
+        return NextResponse.json({ message: subjectError }, { status: 400 });
+      }
+    }
 
     const existingUser = await User.findOne({ email: data.email }).select("_id").lean();
     if (existingUser) {
@@ -121,6 +133,10 @@ export async function POST(request: Request) {
       email: data.email,
       password: hashedPassword,
       role: data.role,
+      specialty_subject_id:
+        data.role === "instructor" && data.specialtySubjectId
+          ? new mongoose.Types.ObjectId(data.specialtySubjectId)
+          : null,
       status: "active",
       is_active: true,
       email_verified_at: now,

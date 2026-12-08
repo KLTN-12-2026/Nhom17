@@ -5,6 +5,9 @@ import { signIn } from "next-auth/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
+import SubjectCombobox, {
+  type SubjectComboboxOption,
+} from "@/components/subjects/subject-combobox";
 import { saveRegistrationPrefill } from "@/lib/auth-prefill";
 
 export default function RegisterForm() {
@@ -19,6 +22,8 @@ export default function RegisterForm() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [role, setRole] = useState<"student" | "instructor">("student");
   const [teacherSecretCode, setTeacherSecretCode] = useState("");
+  const [specialtySubjectId, setSpecialtySubjectId] = useState("");
+  const [subjects, setSubjects] = useState<SubjectComboboxOption[]>([]);
   const [message, setMessage] = useState("");
   const [isSuccess, setIsSuccess] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -34,6 +39,24 @@ export default function RegisterForm() {
     return () => clearTimeout(timer);
   }, [cooldown]);
 
+  useEffect(() => {
+    if (role !== "instructor" || subjects.length > 0) return;
+    let cancelled = false;
+    fetch("/api/subjects")
+      .then((res) => res.json())
+      .then((data) => {
+        if (!cancelled && data.success && Array.isArray(data.subjects)) {
+          setSubjects(data.subjects);
+        }
+      })
+      .catch(() => {
+        // Bỏ qua lỗi tải danh sách môn chuyên môn
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [role, subjects.length]);
+
   function buildBasePayload() {
     return {
       name: name.trim(),
@@ -42,6 +65,8 @@ export default function RegisterForm() {
       role,
       teacherSecretCode:
         role === "instructor" ? teacherSecretCode.trim() : undefined,
+      specialtySubjectId:
+        role === "instructor" ? specialtySubjectId : undefined,
     };
   }
 
@@ -341,6 +366,27 @@ export default function RegisterForm() {
               <p className="mt-1.5 text-[11px] text-blue-700/80 dark:text-blue-400 leading-relaxed">
                 Lưu ý bảo mật: Nhập mã xác minh do ban quản trị trung tâm cấp để kích hoạt quyền Giảng viên.
               </p>
+
+              {subjects.length > 0 && (
+                <div className="mt-3 pt-3 border-t border-blue-200/70 dark:border-blue-800/70">
+                  <label className="block text-xs font-bold uppercase tracking-wider text-blue-900 dark:text-blue-300 mb-1.5">
+                    Đăng ký chuyên môn (Môn học giảng dạy)
+                  </label>
+                  <SubjectCombobox
+                    subjects={subjects}
+                    value={specialtySubjectId}
+                    onChange={(nextId) => {
+                      setSpecialtySubjectId(nextId);
+                      if (message) setMessage("");
+                    }}
+                    placeholder="Chọn môn chuyên môn giảng dạy (tùy chọn)..."
+                    searchPlaceholder="Tìm kiếm môn chuyên môn..."
+                    allowClear
+                    clearLabel="Không chọn chuyên môn"
+                    ariaLabel="Chọn môn chuyên môn giảng dạy"
+                  />
+                </div>
+              )}
             </div>
           )}
         </div>

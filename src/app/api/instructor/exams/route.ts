@@ -1,6 +1,10 @@
 import { connectDB } from "@/lib/db";
 import { Exam } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
+import {
+  validateSubjectExists,
+  validateSubjectIdsExist,
+} from "@/lib/subject-validation";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import mongoose from "mongoose";
@@ -119,11 +123,22 @@ export async function POST(request: Request) {
     const body = await request.json();
     const parsed = createExamSchema.parse(body);
 
-    if (!mongoose.Types.ObjectId.isValid(parsed.subject_id)) {
+    const subjectError = await validateSubjectExists(parsed.subject_id, "Ngân hàng môn học");
+    if (subjectError) {
       return NextResponse.json(
-        { success: false, message: "ID ngân hàng môn học không hợp lệ" },
+        { success: false, message: subjectError },
         { status: 400 },
       );
+    }
+
+    if (parsed.subject_ids && parsed.subject_ids.length > 0) {
+      const subjectIdsError = await validateSubjectIdsExist(parsed.subject_ids);
+      if (subjectIdsError) {
+        return NextResponse.json(
+          { success: false, message: subjectIdsError },
+          { status: 400 },
+        );
+      }
     }
 
     // Chuẩn bị danh sách câu hỏi

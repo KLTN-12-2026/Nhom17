@@ -17,15 +17,20 @@ export interface ManagedUser {
 interface UsersManagerProps {
   initialUsers: ManagedUser[];
   currentAdminId: string;
+  initialSearch?: string;
 }
 
-export default function UsersManager({ initialUsers, currentAdminId }: UsersManagerProps) {
+export default function UsersManager({
+  initialUsers,
+  currentAdminId,
+  initialSearch = "",
+}: UsersManagerProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
   // Danh sách và bộ lọc
   const users = initialUsers;
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(initialSearch);
   const [roleFilter, setRoleFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
 

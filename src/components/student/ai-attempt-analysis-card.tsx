@@ -144,7 +144,7 @@ export default function AiAttemptAnalysisCard({
               Bạn muốn biết mình đang mạnh và yếu ở chuyên đề nào?
             </h4>
             <p className="text-xs text-slate-500 max-w-md mx-auto mt-1">
-              AI sẽ quét toàn bộ câu trả lời, so khớp với cây kiến thức chương trình THPT và đề xuất lộ trình khắc phục nhanh nhất.
+              AI sẽ quét toàn bộ câu trả lời, so khớp với chương trình học THPT và đề xuất lộ trình khắc phục nhanh nhất.
             </p>
           </div>
           <button

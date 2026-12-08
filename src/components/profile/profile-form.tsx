@@ -2,6 +2,9 @@
 
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
+import SubjectCombobox, {
+  type SubjectComboboxOption,
+} from "@/components/subjects/subject-combobox";
 import {
   isValidOptionalPhoneNumber,
   normalizePhoneNumber,
@@ -14,6 +17,8 @@ interface ProfileFormProps {
   phoneNumber: string;
   schoolName: string;
   dateOfBirth: string;
+  specialtySubjectId?: string;
+  subjects?: SubjectComboboxOption[];
   role: "student" | "instructor" | "admin";
   startDate: string;
 }
@@ -28,6 +33,7 @@ interface ProfileResponse {
     phone_number: string;
     school_name: string;
     date_of_birth: string;
+    specialty_subject_id?: string;
   };
 }
 
@@ -61,6 +67,8 @@ export default function ProfileForm({
   phoneNumber: initialPhoneNumber,
   schoolName: initialSchoolName,
   dateOfBirth: initialDateOfBirth,
+  specialtySubjectId: initialSpecialtySubjectId = "",
+  subjects = [],
   role,
   startDate,
 }: ProfileFormProps) {
@@ -69,6 +77,9 @@ export default function ProfileForm({
   const [phoneNumber, setPhoneNumber] = useState(initialPhoneNumber);
   const [schoolName, setSchoolName] = useState(initialSchoolName);
   const [dateOfBirth, setDateOfBirth] = useState(initialDateOfBirth);
+  const [specialtySubjectId, setSpecialtySubjectId] = useState(
+    initialSpecialtySubjectId,
+  );
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -94,6 +105,9 @@ export default function ProfileForm({
           phone_number: normalizePhoneNumber(phoneNumber),
           school_name: schoolName,
           date_of_birth: dateOfBirth,
+          ...(role === "instructor"
+            ? { specialty_subject_id: specialtySubjectId }
+            : {}),
         }),
       });
 
@@ -112,6 +126,9 @@ export default function ProfileForm({
       setPhoneNumber(result.profile.phone_number);
       setSchoolName(result.profile.school_name);
       setDateOfBirth(result.profile.date_of_birth);
+      if (result.profile.specialty_subject_id !== undefined) {
+        setSpecialtySubjectId(result.profile.specialty_subject_id);
+      }
       setSuccess(result.message ?? "Thông tin cá nhân đã được cập nhật.");
       router.refresh();
     } catch (saveError) {
@@ -281,6 +298,24 @@ export default function ProfileForm({
                 className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 hover:border-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:hover:border-slate-600"
               />
             </label>
+
+            {role === "instructor" && subjects.length > 0 && (
+              <div className="block">
+                <span className="mb-2 block text-sm font-semibold text-slate-700 dark:text-slate-300">
+                  Môn chuyên môn giảng dạy
+                </span>
+                <SubjectCombobox
+                  subjects={subjects}
+                  value={specialtySubjectId}
+                  onChange={setSpecialtySubjectId}
+                  placeholder="Chọn môn chuyên môn..."
+                  searchPlaceholder="Tìm kiếm môn học..."
+                  allowClear
+                  clearLabel="Chưa đăng ký chuyên môn"
+                  ariaLabel="Môn chuyên môn giảng dạy"
+                />
+              </div>
+            )}
           </div>
 
           {error && (

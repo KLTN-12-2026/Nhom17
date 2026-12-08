@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo } from "react";
 import Link from "next/link";
+import SubjectCombobox from "@/components/subjects/subject-combobox";
 
 export interface KnowledgeUser {
   id: string;
@@ -124,7 +125,6 @@ export default function KnowledgeTreeManager({
   );
 
   // Search & filters
-  const [subjectSearch, setSubjectSearch] = useState("");
   const [topicSearch, setTopicSearch] = useState("");
   const [collapsedNodes, setCollapsedNodes] = useState<Record<string, boolean>>({});
 
@@ -224,16 +224,12 @@ export default function KnowledgeTreeManager({
     return "Giảng viên";
   }
 
-  // Filtered subjects
-  const filteredSubjects = useMemo(() => {
-    const q = subjectSearch.trim().toLowerCase();
-    if (!q) return subjects;
-    return subjects.filter(
-      (s) =>
-        s.subject_name.toLowerCase().includes(q) ||
-        (s.description && s.description.toLowerCase().includes(q))
-    );
-  }, [subjects, subjectSearch]);
+  function getCreatorSearchKey(
+    createdBy?: { _id: string; name?: string; email?: string } | string | null
+  ): string {
+    if (!createdBy || typeof createdBy !== "object") return "";
+    return createdBy.email || createdBy.name || "";
+  }
 
   // Selected subject object
   const selectedSubject = useMemo(
@@ -728,6 +724,15 @@ export default function KnowledgeTreeManager({
 
               {/* Action Buttons */}
               <div className="flex items-center gap-1">
+                {selectedSubject && (
+                  <Link
+                    href={`/instructor/questions?subjectId=${selectedSubject._id}&topicId=${node._id}`}
+                    title="Mở danh sách câu hỏi thuộc chương này"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition"
+                  >
+                    <span>Câu hỏi</span>
+                  </Link>
+                )}
                 {isAdminView ? (
                   <LockToggleButton
                     isLocked={isNodeLocked}
@@ -917,6 +922,15 @@ export default function KnowledgeTreeManager({
 
             {/* Actions */}
             <div className="flex items-center gap-0.5 opacity-90 group-hover:opacity-100 transition">
+              {selectedSubject && (
+                <Link
+                  href={`/instructor/questions?subjectId=${selectedSubject._id}&topicId=${node._id}`}
+                  title="Mở danh sách câu hỏi thuộc chuyên đề này"
+                  className="px-2 py-0.5 mr-1 rounded text-[11px] font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition"
+                >
+                  Câu hỏi
+                </Link>
+              )}
               {isAdminView ? (
                 <LockToggleButton
                   isLocked={isNodeLocked}
@@ -1099,7 +1113,7 @@ export default function KnowledgeTreeManager({
             <div className="mt-2 text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">
               {kpiStats.totalQuestions}
             </div>
-            <p className="mt-1 text-xs text-slate-500">Gắn kết chặt chẽ vào cây bài học</p>
+            <p className="mt-1 text-xs text-slate-500">Gắn kết chặt chẽ vào chương trình học</p>
           </div>
 
           <div className="p-4 sm:p-5">
@@ -1117,7 +1131,7 @@ export default function KnowledgeTreeManager({
         </div>
       )}
 
-      {/* 2. SUBJECT MANAGEMENT BAR (COMBOBOX) */}
+      {/* 2. SUBJECT MANAGEMENT BAR (SEARCHABLE COMBOBOX) */}
       <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-3.5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
@@ -1131,97 +1145,45 @@ export default function KnowledgeTreeManager({
             </div>
             {!isAdminView && (
               <p className="text-xs text-slate-500 mt-0.5">
-                Chọn môn học từ danh sách xổ xuống để xem và điều hành chương trình học
+                Tìm kiếm và chọn môn học từ combobox để xem và điều hành chương trình học
               </p>
             )}
           </div>
 
-          <div className="flex items-center gap-2.5">
-            {/* Search Subject to filter combobox options */}
-            <div className="relative w-48 sm:w-60">
-              <input
-                type="text"
-                value={subjectSearch}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setSubjectSearch(val);
-                  const q = val.trim().toLowerCase();
-                  const nextList = q
-                    ? subjects.filter(
-                        (s) =>
-                          s.subject_name.toLowerCase().includes(q) ||
-                          (s.description && s.description.toLowerCase().includes(q))
-                      )
-                    : subjects;
-                  if (nextList.length > 0 && !nextList.some((s) => s._id === selectedSubjectId)) {
-                    setSelectedSubjectId(nextList[0]._id);
-                  }
-                }}
-                placeholder="Lọc nhanh tên môn học..."
-                className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-200 outline-none focus:border-slate-400 dark:focus:border-slate-600 transition"
-              />
-              <svg
-                className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+          {!isAdminView && (
+            <button
+              type="button"
+              onClick={openCreateSubjectModal}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 text-xs font-medium transition cursor-pointer shrink-0 self-start sm:self-auto"
+            >
+              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v16m8-8H4" />
               </svg>
-            </div>
-
-            {!isAdminView && (
-              <button
-                type="button"
-                onClick={openCreateSubjectModal}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 text-xs font-medium transition cursor-pointer shrink-0"
-              >
-                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v16m8-8H4" />
-                </svg>
-                <span>Thêm Môn Mới</span>
-              </button>
-            )}
-          </div>
+              <span>Thêm Môn Mới</span>
+            </button>
+          )}
         </div>
 
-        {/* Subject Dropdown Combobox */}
-        {filteredSubjects.length === 0 ? (
+        {/* Searchable Subject Combobox */}
+        {subjects.length === 0 ? (
           <div className="text-center py-5 px-4 rounded-lg border border-dashed border-slate-200 dark:border-slate-800">
             <p className="text-xs text-slate-500">
-              Không tìm thấy môn học nào phù hợp với từ khóa &ldquo;{subjectSearch}&rdquo;.
+              Chưa có môn học nào trong hệ thống.
             </p>
           </div>
         ) : (
           <div className="space-y-2.5">
             <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
-              <div className="relative flex-1">
-                <select
-                  aria-label="Chọn môn học"
-                  value={
-                    filteredSubjects.some((s) => s._id === selectedSubjectId)
-                      ? selectedSubjectId
-                      : filteredSubjects[0]?._id || ""
-                  }
-                  onChange={(e) => setSelectedSubjectId(e.target.value)}
-                  className="w-full appearance-none rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/80 pl-3.5 pr-10 py-2.5 text-sm font-semibold text-slate-900 dark:text-white outline-none focus:border-slate-900 dark:focus:border-slate-400 focus:ring-2 focus:ring-slate-900/10 transition cursor-pointer"
-                >
-                  {filteredSubjects.map((sub) => (
-                    <option key={sub._id} value={sub._id}>
-                      {sub.subject_name} ({sub.topicCount || 0} chủ đề · {sub.questionCount || 0} câu)
-                      {sub.is_locked ? " [Đã khóa]" : ""}
-                    </option>
-                  ))}
-                </select>
-                <svg
-                  className="pointer-events-none w-4 h-4 text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-                </svg>
-              </div>
+              <SubjectCombobox
+                subjects={subjects}
+                value={selectedSubjectId}
+                onChange={(nextId) => setSelectedSubjectId(nextId)}
+                placeholder="Chọn môn học..."
+                searchPlaceholder="Tìm kiếm tên môn học..."
+                showMetaCounts
+                ariaLabel="Chọn môn học"
+                className="flex-1"
+              />
 
               {selectedSubject && (
                 <div className="flex items-center gap-2 shrink-0">
@@ -1291,6 +1253,13 @@ export default function KnowledgeTreeManager({
                   </span>
                   <span>•</span>
                   <span>{selectedSubject.questionCount || 0} câu hỏi</span>
+                  <span>•</span>
+                  <Link
+                    href={`/instructor/questions?subjectId=${selectedSubject._id}`}
+                    className="font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+                  >
+                    Xem câu hỏi môn này →
+                  </Link>
                   {!isAdminView && selectedSubject.description && (
                     <>
                       <span>•</span>
@@ -1298,11 +1267,22 @@ export default function KnowledgeTreeManager({
                     </>
                   )}
                 </div>
-                {!isAdminView && (
-                  <span className="text-[11px] text-slate-400">
-                    Người tạo: {getCreatorLabel(selectedSubject.created_by)}
-                  </span>
-                )}
+                <span className="text-[11px] text-slate-400">
+                  Tác giả:{" "}
+                  {isAdminView && getCreatorSearchKey(selectedSubject.created_by) ? (
+                    <Link
+                      href={`/admin/users?search=${encodeURIComponent(getCreatorSearchKey(selectedSubject.created_by))}`}
+                      title="Đi tới hồ sơ tác giả để quản lý / khóa tài khoản"
+                      className="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+                    >
+                      {getCreatorLabel(selectedSubject.created_by)}
+                    </Link>
+                  ) : (
+                    <span className="font-medium text-slate-600 dark:text-slate-300">
+                      {getCreatorLabel(selectedSubject.created_by)}
+                    </span>
+                  )}
+                </span>
               </div>
             )}
           </div>
@@ -1327,7 +1307,7 @@ export default function KnowledgeTreeManager({
               Chưa chọn môn học nào
             </h3>
             <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-              Hãy chọn một môn học ở danh mục phía trên hoặc tạo môn học mới để bắt đầu quản lý cây chủ đề kiến thức.
+              Hãy chọn một môn học ở danh mục phía trên hoặc tạo môn học mới để bắt đầu quản lý chương trình học.
             </p>
           </div>
         ) : (
@@ -1641,7 +1621,7 @@ export default function KnowledgeTreeManager({
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                  Vị trí trong cây kiến thức
+                  Vị trí trong chương trình học
                 </label>
                 <select
                   value={topicParentIdInput}

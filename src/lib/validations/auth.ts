@@ -26,6 +26,7 @@ export const sendRegisterOtpSchema = z.object({
     password: z.string().min(8, "Mật khẩu phải có ít nhất 8 ký tự"),
     role: z.enum(["student", "instructor"]),
     teacherSecretCode: z.string().optional(),
+    specialtySubjectId: z.string().trim().optional().default(""),
 });
 
 export const registerSchema = sendRegisterOtpSchema.extend({

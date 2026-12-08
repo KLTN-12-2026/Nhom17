@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { connectDB } from "@/lib/db";
 import { sendRegistrationOtpEmail } from "@/lib/email";
+import { validateSubjectExists } from "@/lib/subject-validation";
 import { sendRegisterOtpSchema } from "@/lib/validations/auth";
 import { EmailVerificationOtp } from "@/models/EmailVerificationOtp";
 import { User } from "@/models/User";
@@ -46,6 +47,16 @@ export async function POST(request: Request) {
     }
 
     await connectDB();
+
+    if (data.role === "instructor" && data.specialtySubjectId) {
+      const subjectError = await validateSubjectExists(
+        data.specialtySubjectId,
+        "Môn chuyên môn",
+      );
+      if (subjectError) {
+        return NextResponse.json({ message: subjectError }, { status: 400 });
+      }
+    }
 
     const existingUser = await User.findOne({ email: data.email }).select("_id").lean();
     if (existingUser) {
