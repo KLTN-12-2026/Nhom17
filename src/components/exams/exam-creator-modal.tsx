@@ -1058,6 +1058,18 @@ function ExamCreatorContent({
       return;
     }
 
+    if (maxScore < 1 || maxScore > 10) {
+      setFormError("Thang điểm tối đa phải nằm trong khoảng từ 1 đến 10 điểm");
+      setActiveTab("config");
+      return;
+    }
+
+    if (passScore < 0 || passScore > 10) {
+      setFormError("Điểm đạt chuẩn phải nằm trong khoảng từ 0 đến 10 điểm");
+      setActiveTab("config");
+      return;
+    }
+
     if (passScore > maxScore) {
       setFormError(`Điểm đạt chuẩn (${passScore}) không được lớn hơn thang điểm tối đa (${maxScore})`);
       setActiveTab("config");
@@ -1314,17 +1326,22 @@ function ExamCreatorContent({
                     type="number"
                     step={0.5}
                     min={1}
+                    max={10}
                     value={maxScore}
                     onChange={(e) => {
-                      const val = parseFloat(e.target.value) || 10;
+                      const raw = parseFloat(e.target.value);
+                      const val = Number.isNaN(raw) ? 10 : Math.min(10, Math.max(1, raw));
                       setMaxScore(val);
+                      if (passScore > val) {
+                        setPassScore(val);
+                      }
                       if (autoDistributeScores && examQuestions.length > 0) {
                         setExamQuestions((prev) => distributeScores(prev, val));
                       }
                     }}
                     className="w-full text-xs px-3.5 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-bold text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
                   />
-                  <span className="text-[11px] text-slate-400 mt-1 block">Mặc định: thang 10 điểm</span>
+                  <span className="text-[11px] text-slate-400 mt-1 block">Mặc định: thang 10 điểm (tối đa 10đ)</span>
                 </div>
 
                 <div>
@@ -1335,9 +1352,15 @@ function ExamCreatorContent({
                     type="number"
                     step={0.5}
                     min={0}
-                    max={maxScore}
+                    max={Math.min(10, maxScore)}
                     value={passScore}
-                    onChange={(e) => setPassScore(parseFloat(e.target.value) || 5)}
+                    onChange={(e) => {
+                      const raw = parseFloat(e.target.value);
+                      const val = Number.isNaN(raw)
+                        ? 5
+                        : Math.min(10, maxScore, Math.max(0, raw));
+                      setPassScore(val);
+                    }}
                     className="w-full text-xs px-3.5 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-bold text-emerald-600 dark:text-emerald-400 focus:outline-none focus:border-slate-400"
                   />
                   <span className="text-[11px] text-slate-400 mt-1 block">Mặc định: 5.0 điểm (Đạt)</span>
