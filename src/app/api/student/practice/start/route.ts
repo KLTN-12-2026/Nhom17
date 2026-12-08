@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
-import { Topic, Question, ExamAttempt } from "@/models";
+import { Topic, Question, ExamAttempt, Roadmap } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
 import {
   buildStudentQuestionAccessOrClause,
   expandTopicDescendants,
   getStudentQuestionAccessContext,
 } from "@/lib/question-access";
+import { getRoadmapContents } from "@/lib/roadmaps";
 import mongoose from "mongoose";
 
 /**
@@ -32,10 +33,21 @@ export async function POST(request: Request) {
       content_id,
     } = body;
 
-    if (!topic_id || typeof topic_id !== "string") {
+    if (typeof topic_id !== "string" || !mongoose.Types.ObjectId.isValid(topic_id)) {
       return NextResponse.json(
         { success: false, message: "Vui lòng chọn dạng bài hoặc chuyên đề ôn tập" },
         { status: 400 }
+      );
+    }
+
+    const fromRoadmap = roadmap_id !== undefined || content_id !== undefined;
+    if (fromRoadmap && (
+      typeof roadmap_id !== "string" || !mongoose.Types.ObjectId.isValid(roadmap_id) ||
+      typeof content_id !== "string" || !mongoose.Types.ObjectId.isValid(content_id)
+    )) {
+      return NextResponse.json(
+        { success: false, message: "Thông tin bài tự luyện trong lộ trình không hợp lệ." },
+        { status: 400 },
       );
     }
 
@@ -57,6 +69,26 @@ export async function POST(request: Request) {
       [String(topic._id)],
       allSubjectTopics,
     );
+
+    if (fromRoadmap) {
+      const roadmap = await Roadmap.findOne({
+        _id: roadmap_id,
+        subject_id: topic.subject_id,
+        is_published: true,
+      }).select("contents stages").lean();
+      const content = roadmap && getRoadmapContents(roadmap).find(
+        (item) => String(item._id) === content_id && item.content_type === "practice",
+      );
+      if (
+        !content?.topic_id ||
+        !expandTopicDescendants([String(content.topic_id)], allSubjectTopics).has(topic_id)
+      ) {
+        return NextResponse.json(
+          { success: false, message: "Không tìm thấy bài tự luyện phù hợp trong lộ trình." },
+          { status: 404 },
+        );
+      }
+    }
 
     const targetTopicIds: mongoose.Types.ObjectId[] = Array.from(
       branchTopicIds
@@ -82,6 +114,18 @@ export async function POST(request: Request) {
         user.id,
         String(topic.subject_id),
       );
+      if (fromRoadmap && !accessContext.unlockedTopicRoadmaps.get(topic_id)?.some(
+        (roadmap) => roadmap._id === roadmap_id,
+      )) {
+        return NextResponse.json(
+          {
+            success: false,
+            requires_roadmap: true,
+            message: "Vui lòng mua hoặc tham gia lộ trình để mở bài tự luyện này.",
+          },
+          { status: 403 },
+        );
+      }
       matchQuery.$or = buildStudentQuestionAccessOrClause(accessContext);
     }
 
