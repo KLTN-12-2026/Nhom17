@@ -3,6 +3,10 @@ import mongoose from "mongoose";
 import { z } from "zod";
 import { connectDB } from "@/lib/db";
 import { checkApiAuthorization } from "@/lib/auth-guards";
+import {
+  assertInstructorCanAccessExam,
+  getApprovedSubjectIdsForUser,
+} from "@/lib/specialization-guard";
 import { Exam, ExamAttempt, ExamRoom } from "@/models";
 import { finalizeAllExpiredRooms } from "@/lib/exam-grading";
 
@@ -62,18 +66,41 @@ export async function GET(request: Request) {
       .populate({
         path: "exam_id",
         select:
-          "title duration_minutes total_questions max_score pass_score subject_id",
+          "title duration_minutes total_questions max_score pass_score subject_id subject_ids",
         populate: {
           path: "subject_id",
-          select: "subject_name code",
+          select: "subject_name code is_locked",
         },
       })
       .populate("teacher_id", "name email")
       .sort({ createdAt: -1 })
       .lean();
 
+    let visibleRooms = rooms;
+    if (user.role === "instructor") {
+      const approved = await getApprovedSubjectIdsForUser(user);
+      visibleRooms =
+        approved && approved.ids.length > 0
+          ? rooms.filter((room) => {
+              const examObj = room.exam_id as
+                | { subject_id?: { _id?: unknown } | unknown; subject_ids?: unknown[] }
+                | null;
+              if (!examObj) return false;
+              const sId =
+                examObj.subject_id &&
+                typeof examObj.subject_id === "object" &&
+                "_id" in examObj.subject_id
+                  ? String((examObj.subject_id as { _id: unknown })._id)
+                  : examObj.subject_id
+                    ? String(examObj.subject_id)
+                    : "";
+              return Boolean(sId && approved.idSet.has(sId));
+            })
+          : [];
+    }
+
     // Lấy số bài đã nộp cho mỗi phòng
-    const roomIds = rooms.map((r) => r._id);
+    const roomIds = visibleRooms.map((r) => r._id);
     const submittedCounts = await ExamAttempt.aggregate([
       {
         $match: {
@@ -89,7 +116,7 @@ export async function GET(request: Request) {
       submittedMap.set(String(item._id), item.count);
     }
 
-    const formattedRooms = rooms.map((room) => ({
+    const formattedRooms = visibleRooms.map((room) => ({
       ...room,
       _id: String(room._id),
       candidates_count: Array.isArray(room.candidates)
@@ -99,9 +126,11 @@ export async function GET(request: Request) {
     }));
 
     const allRoomsForStats =
-      statusFilter && statusFilter !== "all"
-        ? await ExamRoom.find(teacherFilter).select("status").lean()
-        : rooms;
+      user.role === "instructor"
+        ? visibleRooms
+        : statusFilter && statusFilter !== "all"
+          ? await ExamRoom.find(teacherFilter).select("status").lean()
+          : visibleRooms;
 
     const stats = {
       total: allRoomsForStats.length,
@@ -165,6 +194,11 @@ export async function POST(request: Request) {
         { status: 403 }
       );
     }
+
+    const specError = await assertInstructorCanAccessExam(user, exam, {
+      mode: "write",
+    });
+    if (specError) return specError;
 
     if (!exam.is_published) {
       return NextResponse.json(
@@ -242,7 +276,7 @@ export async function POST(request: Request) {
           "title duration_minutes total_questions max_score pass_score subject_id",
         populate: {
           path: "subject_id",
-          select: "subject_name code",
+          select: "subject_name code is_locked",
         },
       })
       .populate("teacher_id", "name email")
@@ -273,4 +307,3 @@ export async function POST(request: Request) {
     );
   }
 }
-

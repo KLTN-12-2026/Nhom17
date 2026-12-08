@@ -1,6 +1,7 @@
 import { connectDB } from "@/lib/db";
 import { Exam, ExamRoom } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
+import { assertInstructorCanAccessExam } from "@/lib/specialization-guard";
 import { NextResponse } from "next/server";
 import mongoose from "mongoose";
 
@@ -30,6 +31,11 @@ export async function PATCH(
     if (user.role !== "admin" && String(exam.created_by) !== user.id) {
       return NextResponse.json({ success: false, message: "Bạn không có quyền thay đổi trạng thái đề thi này" }, { status: 403 });
     }
+
+    const specError = await assertInstructorCanAccessExam(user, exam, {
+      mode: "write",
+    });
+    if (specError) return specError;
 
     const body = await request.json().catch(() => ({}));
     const newStatus = typeof body.is_published === "boolean" ? body.is_published : !exam.is_published;

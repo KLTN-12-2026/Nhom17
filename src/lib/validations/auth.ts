@@ -1,5 +1,9 @@
 import z from "zod";
 
+export function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 export const PHONE_NUMBER_ERROR_MESSAGE =
   "Số điện thoại không hợp lệ (gồm 10–11 chữ số, bắt đầu bằng 0 hoặc +84).";
 
@@ -72,4 +76,6 @@ export const adminUpdateUserSchema = z.object({
   password: z.string().min(6, "Mật khẩu mới tối thiểu 6 ký tự").optional().or(z.literal("")),
   role: z.enum(["admin", "instructor", "student"]).optional(),
   status: z.enum(["active", "disabled"]).optional(),
+  action: z.enum(["restore"]).optional(),
+  unlock: z.boolean().optional(),
 });

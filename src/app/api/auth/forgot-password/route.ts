@@ -44,6 +44,8 @@ export async function POST(request: Request) {
   const user = await User.findOne({
     email: parsed.data.email,
     status: { $ne: "disabled" },
+    is_active: { $ne: false },
+    is_deleted: { $ne: true },
   }).select("_id email");
 
   if (!user) {

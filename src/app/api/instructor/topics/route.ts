@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
 import { Topic, Subject } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
+import { assertInstructorCanAccessSubjects } from "@/lib/specialization-guard";
 import { NextResponse } from "next/server";
 
 /**
@@ -10,9 +11,9 @@ import { NextResponse } from "next/server";
  */
 export async function POST(request: Request) {
   const { user, errorResponse } = await checkApiAuthorization(["instructor", "admin"]);
-  if (errorResponse) return errorResponse;
+  if (errorResponse || !user) return errorResponse;
 
-  if (user?.role === "admin") {
+  if (user.role === "admin") {
     return NextResponse.json(
       {
         success: false,
@@ -41,6 +42,11 @@ export async function POST(request: Request) {
     }
 
     await connectDB();
+
+    const specError = await assertInstructorCanAccessSubjects(user, [subject_id], {
+      mode: "write",
+    });
+    if (specError) return specError;
 
     // Kiểm tra môn học có tồn tại và chưa bị khóa
     const subjectExists = await Subject.findById(subject_id);

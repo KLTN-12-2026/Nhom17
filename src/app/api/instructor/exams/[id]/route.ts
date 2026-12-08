@@ -1,6 +1,12 @@
 import { connectDB } from "@/lib/db";
 import { Exam, ExamAttempt, ExamRoom } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
+import {
+  assertInstructorCanAccessExam,
+  assertInstructorCanAccessQuestions,
+  assertInstructorCanAccessSubjects,
+  getApprovedSubjectIdsForUser,
+} from "@/lib/specialization-guard";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import mongoose from "mongoose";
@@ -72,6 +78,11 @@ export async function GET(
       return NextResponse.json({ success: false, message: "Bạn không có quyền truy cập đề thi này" }, { status: 403 });
     }
 
+    const specError = await assertInstructorCanAccessExam(user, exam, {
+      mode: "write",
+    });
+    if (specError) return specError;
+
     // Đếm số lượt thi đã thực hiện trên đề này
     const attemptCount = await ExamAttempt.countDocuments({ exam_id: id });
 
@@ -113,8 +124,38 @@ export async function PUT(
       return NextResponse.json({ success: false, message: "Bạn không có quyền chỉnh sửa đề thi này" }, { status: 403 });
     }
 
+    const approved = await getApprovedSubjectIdsForUser(user);
+    const currentExamSpecError = await assertInstructorCanAccessExam(
+      user,
+      existingExam,
+      { mode: "write", approved },
+    );
+    if (currentExamSpecError) return currentExamSpecError;
+
     const body = await request.json();
     const parsed = updateExamSchema.parse(body);
+
+    const targetSubjectIds = [
+      ...(parsed.subject_id ? [parsed.subject_id] : []),
+      ...(parsed.subject_ids || []),
+    ];
+    if (targetSubjectIds.length > 0) {
+      const targetSubjectError = await assertInstructorCanAccessSubjects(
+        user,
+        targetSubjectIds,
+        { mode: "write", approved },
+      );
+      if (targetSubjectError) return targetSubjectError;
+    }
+
+    if (parsed.questions && parsed.questions.length > 0) {
+      const questionSpecError = await assertInstructorCanAccessQuestions(
+        user,
+        parsed.questions.map((q) => q.question_id),
+        { mode: "write", approved },
+      );
+      if (questionSpecError) return questionSpecError;
+    }
 
     // Chặn sửa cấu trúc / ẩn đề thi nếu đang có phòng thi ở trạng thái waiting hoặc in_progress
     const hasOpenRoom = await ExamRoom.exists({
@@ -229,6 +270,11 @@ export async function DELETE(
     if (user.role !== "admin" && String(exam.created_by) !== user.id) {
       return NextResponse.json({ success: false, message: "Bạn không có quyền xóa đề thi này" }, { status: 403 });
     }
+
+    const specError = await assertInstructorCanAccessExam(user, exam, {
+      mode: "write",
+    });
+    if (specError) return specError;
 
     // Kiểm tra xem đề thi có đang được mở phòng thi trực tuyến không
     const hasOpenRoom = await ExamRoom.exists({

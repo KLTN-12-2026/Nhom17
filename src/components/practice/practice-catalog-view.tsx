@@ -19,12 +19,23 @@ interface DifficultyBreakdown {
   hard: number;
 }
 
+interface LinkedRoadmapInfo {
+  _id: string;
+  title: string;
+  price: number;
+}
+
 interface SubtopicItem {
   _id: string;
   topic_name: string;
   description: string;
   level: number;
   question_count: number;
+  public_count?: number;
+  unlocked_roadmap_count?: number;
+  locked_roadmap_count?: number;
+  linked_roadmaps?: LinkedRoadmapInfo[];
+  unlocked_roadmaps?: LinkedRoadmapInfo[];
   difficulty_breakdown: DifficultyBreakdown;
   progress: SubtopicProgress;
 }
@@ -35,6 +46,7 @@ interface ChapterItem {
   description: string;
   level: number;
   total_questions: number;
+  locked_questions?: number;
   subtopics: SubtopicItem[];
   progress: {
     attempts_count: number;
@@ -51,19 +63,28 @@ interface SubjectItem {
 interface PracticeCatalogViewProps {
   initialTopicId?: string;
   initialSubjectId?: string;
+  initialRoadmapId?: string;
+  initialContentId?: string;
 }
 
 export default function PracticeCatalogView({
   initialTopicId = "",
   initialSubjectId = "",
+  initialRoadmapId = "",
+  initialContentId = "",
 }: PracticeCatalogViewProps) {
   const router = useRouter();
 
   const [subjects, setSubjects] = useState<SubjectItem[]>([]);
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>("");
   const [chapters, setChapters] = useState<ChapterItem[]>([]);
-  const [stats, setStats] = useState<{ totalQuestions: number; totalPracticedAttempts: number }>({
+  const [stats, setStats] = useState<{
+    totalQuestions: number;
+    totalLockedQuestions?: number;
+    totalPracticedAttempts: number;
+  }>({
     totalQuestions: 0,
+    totalLockedQuestions: 0,
     totalPracticedAttempts: 0,
   });
   const [loading, setLoading] = useState<boolean>(true);
@@ -222,6 +243,11 @@ export default function PracticeCatalogView({
           topic_id: modalTopic._id,
           question_count: modalQuestionCount,
           difficulty: modalDifficulty,
+          ...(initialRoadmapId &&
+          initialContentId &&
+          (!initialTopicId || modalTopic._id === initialTopicId)
+            ? { roadmap_id: initialRoadmapId, content_id: initialContentId }
+            : {}),
         }),
       });
 
@@ -302,6 +328,21 @@ export default function PracticeCatalogView({
           </div>
         </div>
       </div>
+
+      {initialRoadmapId && initialContentId && (
+        <div className="rounded-2xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800/70 px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs text-indigo-900 dark:text-indigo-200">
+            <span className="font-bold">🎯 Đang mở bài tự luyện từ Lộ trình học:</span>{" "}
+            Sau khi nộp bài, hệ thống sẽ tự động đánh dấu hoàn thành chặng ôn luyện này trong lộ trình của bạn.
+          </div>
+          <Link
+            href={`/student/roadmaps/${initialRoadmapId}`}
+            className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 font-bold text-xs hover:bg-indigo-100/60 transition"
+          >
+            ← Quay lại Lộ trình
+          </Link>
+        </div>
+      )}
 
       {/* 2. Bộ Lọc Môn Học & Tìm Kiếm */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5 shadow-xs space-y-4">
@@ -447,6 +488,11 @@ export default function PracticeCatalogView({
                         <span className="text-xs text-indigo-600 dark:text-indigo-300 font-semibold bg-indigo-50 dark:bg-indigo-950/50 px-2 py-0.5 rounded-full">
                           Kho {chapter.total_questions} câu
                         </span>
+                        {(chapter.locked_questions ?? 0) > 0 && (
+                          <span className="text-xs text-amber-700 dark:text-amber-300 font-semibold bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/60 px-2 py-0.5 rounded-full">
+                            🔒 +{chapter.locked_questions} câu Lộ trình
+                          </span>
+                        )}
                       </div>
                       <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white mt-1 truncate">
                         {chapter.topic_name}
@@ -485,6 +531,13 @@ export default function PracticeCatalogView({
                         {chapter.subtopics.map((sub, subIdx) => {
                           const { progress, question_count } = sub;
                           const hasQuestions = question_count > 0;
+                          const publicCount = sub.public_count ?? question_count;
+                          const unlockedRoadmapCount =
+                            sub.unlocked_roadmap_count ?? 0;
+                          const lockedRoadmapCount = sub.locked_roadmap_count ?? 0;
+                          const primaryLockedRoadmap = sub.linked_roadmaps?.[0];
+                          const primaryUnlockedRoadmap =
+                            sub.unlocked_roadmaps?.[0];
 
                           return (
                             <div
@@ -532,6 +585,21 @@ export default function PracticeCatalogView({
                                   <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-semibold text-slate-600 dark:text-slate-300">
                                     Kho {question_count} câu
                                   </span>
+                                  {unlockedRoadmapCount > 0 && publicCount > 0 && (
+                                    <span className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-semibold border border-emerald-200 dark:border-emerald-800/50">
+                                      🔓 +{unlockedRoadmapCount} Lộ trình
+                                    </span>
+                                  )}
+                                  {unlockedRoadmapCount > 0 && publicCount === 0 && (
+                                    <span className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-semibold border border-emerald-200 dark:border-emerald-800/50">
+                                      🔓 Đã mở khóa Lộ trình
+                                    </span>
+                                  )}
+                                  {lockedRoadmapCount > 0 && (
+                                    <span className="px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60 font-semibold">
+                                      🔒 +{lockedRoadmapCount} chuyên sâu
+                                    </span>
+                                  )}
                                   {sub.difficulty_breakdown.easy > 0 && (
                                     <span className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 font-medium">
                                       {sub.difficulty_breakdown.easy} nhận biết
@@ -548,29 +616,72 @@ export default function PracticeCatalogView({
                                     </span>
                                   )}
                                 </div>
+                                {unlockedRoadmapCount > 0 && primaryUnlockedRoadmap && (
+                                  <p className="mt-2 text-[11px] text-emerald-600 dark:text-emerald-400 font-medium truncate">
+                                    ✓ Mở khóa từ lộ trình: {primaryUnlockedRoadmap.title}
+                                  </p>
+                                )}
                               </div>
 
                               {/* Nút hành động */}
-                              <div className="mt-5 pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between">
+                              <div className="mt-5 pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2 flex-wrap">
                                 <span className="text-[11px] text-slate-400">
                                   {progress.attempts_count > 0
                                     ? `Đã luyện ${progress.attempts_count} lượt`
                                     : "Sẵn sàng tự luyện"}
                                 </span>
 
-                                {hasQuestions ? (
-                                  <button
-                                    onClick={() => openStartModal(sub)}
-                                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white text-xs font-bold shadow-md shadow-indigo-600/20 transition cursor-pointer"
-                                  >
-                                    <span>Luyện Dạng Này</span>
-                                    <span>→</span>
-                                  </button>
-                                ) : (
-                                  <span className="text-xs text-slate-400 font-medium italic">
-                                    Kho câu hỏi đang cập nhật
-                                  </span>
-                                )}
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  {hasQuestions ? (
+                                    <>
+                                      {lockedRoadmapCount > 0 && (
+                                        <Link
+                                          href={
+                                            primaryLockedRoadmap
+                                              ? `/student/roadmaps/${primaryLockedRoadmap._id}`
+                                              : "/student/roadmaps"
+                                          }
+                                          title={
+                                            primaryLockedRoadmap
+                                              ? `Mở khóa qua lộ trình: ${primaryLockedRoadmap.title}`
+                                              : "Xem các lộ trình mở khóa"
+                                          }
+                                          className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800 text-[11px] font-bold transition"
+                                        >
+                                          <span>🔓 Mở thêm (+{lockedRoadmapCount})</span>
+                                        </Link>
+                                      )}
+                                      <button
+                                        onClick={() => openStartModal(sub)}
+                                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white text-xs font-bold shadow-md shadow-indigo-600/20 transition cursor-pointer"
+                                      >
+                                        <span>Luyện Dạng Này</span>
+                                        <span>→</span>
+                                      </button>
+                                    </>
+                                  ) : lockedRoadmapCount > 0 ? (
+                                    <Link
+                                      href={
+                                        primaryLockedRoadmap
+                                          ? `/student/roadmaps/${primaryLockedRoadmap._id}`
+                                          : "/student/roadmaps"
+                                      }
+                                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-md shadow-amber-600/20 transition"
+                                    >
+                                      <span>🔒</span>
+                                      <span>
+                                        {primaryLockedRoadmap
+                                          ? `Mở khóa: ${primaryLockedRoadmap.title}`
+                                          : `Mở khóa ${lockedRoadmapCount} câu qua Lộ trình`}
+                                      </span>
+                                      <span>→</span>
+                                    </Link>
+                                  ) : (
+                                    <span className="text-xs text-slate-400 font-medium italic">
+                                      Kho câu hỏi đang cập nhật
+                                    </span>
+                                  )}
+                                </div>
                               </div>
                             </div>
                           );
@@ -707,8 +818,19 @@ export default function PracticeCatalogView({
             </div>
 
             {startError && (
-              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
-                {startError}
+              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 space-y-2">
+                <p>{startError}</p>
+                {modalTopic.linked_roadmaps?.[0] && (
+                  <Link
+                    href={`/student/roadmaps/${modalTopic.linked_roadmaps[0]._id}`}
+                    className="inline-flex items-center gap-1 font-bold text-indigo-700 dark:text-indigo-300 hover:underline"
+                  >
+                    <span>
+                      Xem Lộ trình mở khóa ({modalTopic.linked_roadmaps[0].title})
+                    </span>
+                    <span>→</span>
+                  </Link>
+                )}
               </div>
             )}
 

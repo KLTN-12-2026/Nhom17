@@ -1,6 +1,10 @@
 import { connectDB } from "@/lib/db";
 import { Exam, Question } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
+import {
+  assertInstructorCanAccessTopic,
+  getApprovedSubjectIdsForUser,
+} from "@/lib/specialization-guard";
 import { NextResponse } from "next/server";
 import mongoose from "mongoose";
 
@@ -14,7 +18,7 @@ interface RouteParams {
  */
 export async function PUT(request: Request, context: RouteParams) {
   const { user, errorResponse } = await checkApiAuthorization(["instructor", "admin"]);
-  if (errorResponse) return errorResponse;
+  if (errorResponse || !user) return errorResponse;
 
   const { id } = await context.params;
   if (!mongoose.Types.ObjectId.isValid(id)) {
@@ -26,7 +30,16 @@ export async function PUT(request: Request, context: RouteParams) {
 
   try {
     const body = await request.json();
-    const { topic_id, content, difficulty_level, status, is_ai_generated, explanation, options } = body;
+    const {
+      topic_id,
+      content,
+      difficulty_level,
+      status,
+      is_ai_generated,
+      access_scope,
+      explanation,
+      options,
+    } = body;
 
     if (!content || typeof content !== "string" || !content.trim()) {
       return NextResponse.json(
@@ -71,14 +84,31 @@ export async function PUT(request: Request, context: RouteParams) {
     }
 
     if (
-      user?.role !== "admin" &&
+      user.role !== "admin" &&
       existingQuestion.created_by &&
-      existingQuestion.created_by.toString() !== user?.id
+      existingQuestion.created_by.toString() !== user.id
     ) {
       return NextResponse.json(
         { success: false, message: "Bạn không có quyền chỉnh sửa câu hỏi này vì nó được tạo bởi giáo viên khác." },
         { status: 403 }
       );
+    }
+
+    const approved = await getApprovedSubjectIdsForUser(user);
+    const currentSpecError = await assertInstructorCanAccessTopic(
+      user,
+      String(existingQuestion.topic_id),
+      { mode: "write", approved },
+    );
+    if (currentSpecError) return currentSpecError;
+
+    if (topic_id && String(topic_id) !== String(existingQuestion.topic_id)) {
+      const targetSpecError = await assertInstructorCanAccessTopic(
+        user,
+        String(topic_id),
+        { mode: "write", approved },
+      );
+      if (targetSpecError) return targetSpecError;
     }
 
     const updateData: Record<string, unknown> = {
@@ -104,6 +134,10 @@ export async function PUT(request: Request, context: RouteParams) {
       updateData.is_ai_generated = is_ai_generated;
     }
 
+    if (access_scope === "public" || access_scope === "roadmap_only") {
+      updateData.access_scope = access_scope;
+    }
+
     const updatedQuestion = await Question.findByIdAndUpdate(id, updateData, { new: true })
       .populate("topic_id", "topic_name subject_id")
       .populate("created_by", "name email");
@@ -123,12 +157,78 @@ export async function PUT(request: Request, context: RouteParams) {
 }
 
 /**
+ * PATCH /api/instructor/questions/[id]
+ * Đổi nhanh phạm vi hiển thị (public | roadmap_only) của một câu hỏi
+ */
+export async function PATCH(request: Request, context: RouteParams) {
+  const { user, errorResponse } = await checkApiAuthorization(["instructor", "admin"]);
+  if (errorResponse || !user) return errorResponse;
+
+  const { id } = await context.params;
+  try {
+    const body = await request.json();
+    const scope = body?.access_scope;
+    if (scope !== "public" && scope !== "roadmap_only") {
+      return NextResponse.json(
+        { success: false, message: "Phạm vi hiển thị không hợp lệ." },
+        { status: 400 }
+      );
+    }
+
+    await connectDB();
+    const question = await Question.findById(id);
+    if (!question) {
+      return NextResponse.json(
+        { success: false, message: "Không tìm thấy câu hỏi." },
+        { status: 404 }
+      );
+    }
+
+    if (
+      user.role !== "admin" &&
+      question.created_by &&
+      question.created_by.toString() !== user.id
+    ) {
+      return NextResponse.json(
+        { success: false, message: "Bạn không có quyền chỉnh sửa câu hỏi này." },
+        { status: 403 }
+      );
+    }
+
+    const specError = await assertInstructorCanAccessTopic(
+      user,
+      String(question.topic_id),
+      { mode: "write" },
+    );
+    if (specError) return specError;
+
+    question.access_scope = scope;
+    await question.save();
+
+    return NextResponse.json({
+      success: true,
+      access_scope: question.access_scope,
+      message:
+        scope === "roadmap_only"
+          ? "Đã chuyển sang Độc quyền Lộ trình."
+          : "Đã chuyển sang Công khai (Tự luyện Demo).",
+    });
+  } catch (error) {
+    console.error("Lỗi đổi phạm vi câu hỏi:", error);
+    return NextResponse.json(
+      { success: false, message: "Không thể cập nhật phạm vi câu hỏi." },
+      { status: 500 }
+    );
+  }
+}
+
+/**
  * DELETE /api/instructor/questions/[id]
  * Xóa một câu hỏi khỏi ngân hàng câu hỏi kèm kiểm tra quyền sở hữu
  */
 export async function DELETE(request: Request, context: RouteParams) {
   const { user, errorResponse } = await checkApiAuthorization(["instructor", "admin"]);
-  if (errorResponse) return errorResponse;
+  if (errorResponse || !user) return errorResponse;
 
   const { id } = await context.params;
   if (!mongoose.Types.ObjectId.isValid(id)) {
@@ -150,15 +250,22 @@ export async function DELETE(request: Request, context: RouteParams) {
     }
 
     if (
-      user?.role !== "admin" &&
+      user.role !== "admin" &&
       question.created_by &&
-      question.created_by.toString() !== user?.id
+      question.created_by.toString() !== user.id
     ) {
       return NextResponse.json(
         { success: false, message: "Bạn không có quyền xóa câu hỏi này vì nó được tạo bởi giáo viên khác." },
         { status: 403 }
       );
     }
+
+    const specError = await assertInstructorCanAccessTopic(
+      user,
+      String(question.topic_id),
+      { mode: "write" },
+    );
+    if (specError) return specError;
 
     const usedInExamsCount = await Exam.countDocuments({
       "questions.question_id": id,
@@ -187,4 +294,3 @@ export async function DELETE(request: Request, context: RouteParams) {
     );
   }
 }
-

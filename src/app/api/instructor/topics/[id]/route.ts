@@ -1,6 +1,7 @@
 import { connectDB } from "@/lib/db";
 import { Subject, Topic, Question } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
+import { assertInstructorCanAccessSubjects } from "@/lib/specialization-guard";
 import { NextResponse } from "next/server";
 
 interface RouteParams {
@@ -43,9 +44,9 @@ async function getDescendantTopicIds(rootTopicId: string, subjectId: string): Pr
  */
 export async function PUT(request: Request, context: RouteParams) {
   const { user, errorResponse } = await checkApiAuthorization(["instructor", "admin"]);
-  if (errorResponse) return errorResponse;
+  if (errorResponse || !user) return errorResponse;
 
-  if (user?.role === "admin") {
+  if (user.role === "admin") {
     return NextResponse.json(
       {
         success: false,
@@ -77,6 +78,13 @@ export async function PUT(request: Request, context: RouteParams) {
         { status: 404 }
       );
     }
+
+    const specError = await assertInstructorCanAccessSubjects(
+      user,
+      [String(topic.subject_id)],
+      { mode: "write" },
+    );
+    if (specError) return specError;
 
     const parentSubject = await Subject.findById(topic.subject_id).select("is_locked").lean();
     if (topic.is_locked || parentSubject?.is_locked) {
@@ -203,9 +211,9 @@ export async function PUT(request: Request, context: RouteParams) {
  */
 export async function DELETE(request: Request, context: RouteParams) {
   const { user, errorResponse } = await checkApiAuthorization(["instructor", "admin"]);
-  if (errorResponse) return errorResponse;
+  if (errorResponse || !user) return errorResponse;
 
-  if (user?.role === "admin") {
+  if (user.role === "admin") {
     return NextResponse.json(
       {
         success: false,
@@ -227,6 +235,13 @@ export async function DELETE(request: Request, context: RouteParams) {
         { status: 404 }
       );
     }
+
+    const specError = await assertInstructorCanAccessSubjects(
+      user,
+      [String(topic.subject_id)],
+      { mode: "write" },
+    );
+    if (specError) return specError;
 
     const parentSubject = await Subject.findById(topic.subject_id).select("is_locked").lean();
     if (topic.is_locked || parentSubject?.is_locked) {

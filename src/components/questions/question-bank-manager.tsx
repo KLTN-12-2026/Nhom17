@@ -41,14 +41,18 @@ interface QuestionItem {
   difficulty_level: "easy" | "medium" | "hard";
   status?: "public" | "private";
   is_ai_generated: boolean;
+  access_scope?: "public" | "roadmap_only";
   explanation?: string;
   options: Option[];
   topic_id?: TopicInfo;
-  created_by?: {
-    _id?: string;
-    name?: string;
-    email?: string;
-  };
+  created_by?:
+    | {
+        _id?: string;
+        name?: string;
+        email?: string;
+      }
+    | string
+    | null;
   createdAt: string;
 }
 
@@ -57,6 +61,7 @@ interface SubjectItem {
   subject_name: string;
   code?: string;
   description?: string;
+  is_locked?: boolean;
   created_by?: string | { _id: string; name?: string; email?: string } | null;
   topicCount?: number;
   questionCount?: number;
@@ -118,6 +123,9 @@ export default function QuestionBankManager({
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedDifficulty, setSelectedDifficulty] = useState<string>("all");
   const [selectedSource, setSelectedSource] = useState<string>("all");
+  const [selectedScope, setSelectedScope] = useState<string>("all");
+  const [selectedQuestionIds, setSelectedQuestionIds] = useState<string[]>([]);
+  const [isUpdatingScope, setIsUpdatingScope] = useState(false);
   const [selectedStatus, setSelectedStatus] = useState<string>("all");
   const [selectedAuthorId, setSelectedAuthorId] = useState<string>(
     initialAuthorId || "all",
@@ -132,12 +140,13 @@ export default function QuestionBankManager({
 
   // Reset trang về 1 khi đổi bộ lọc hoặc chuyên đề (theo khuyến nghị React, điều chỉnh state trong render thay vì useEffect)
   const [prevFilterKey, setPrevFilterKey] = useState<string>(
-    `${selectedTopic}_${selectedDifficulty}_${selectedSource}_${selectedStatus}_${selectedAuthorId}_${searchQuery}`
+    `${selectedTopic}_${selectedDifficulty}_${selectedSource}_${selectedScope}_${selectedStatus}_${selectedAuthorId}_${searchQuery}`
   );
-  const currentFilterKey = `${selectedTopic}_${selectedDifficulty}_${selectedSource}_${selectedStatus}_${selectedAuthorId}_${searchQuery}`;
+  const currentFilterKey = `${selectedTopic}_${selectedDifficulty}_${selectedSource}_${selectedScope}_${selectedStatus}_${selectedAuthorId}_${searchQuery}`;
   if (prevFilterKey !== currentFilterKey) {
     setPrevFilterKey(currentFilterKey);
     setCurrentPage(1);
+    setSelectedQuestionIds([]);
   }
 
   // Expanded explanations
@@ -147,11 +156,6 @@ export default function QuestionBankManager({
   const [deletingQuestionId, setDeletingQuestionId] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteQuestionError, setDeleteQuestionError] = useState("");
-
-  // Delete subject modal state
-  const [deletingSubject, setDeletingSubject] = useState<SubjectItem | null>(null);
-  const [isDeletingSubject, setIsDeletingSubject] = useState(false);
-  const [deleteSubjectError, setDeleteSubjectError] = useState("");
 
   // Delete topic modal state
   const [deletingTopic, setDeletingTopic] = useState<TopicItem | null>(null);
@@ -169,8 +173,9 @@ export default function QuestionBankManager({
   const [editFormError, setEditFormError] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTopicId, setEditTopicId] = useState("");
-  const [editContent, setEditContent] = useState("");
   const [editDifficulty, setEditDifficulty] = useState<"easy" | "medium" | "hard">("medium");
+  const [editAccessScope, setEditAccessScope] = useState<"public" | "roadmap_only">("public");
+  const [editContent, setEditContent] = useState("");
   const [editStatus, setEditStatus] = useState<"public" | "private">("public");
   const [editExplanation, setEditExplanation] = useState("");
   const [editOptions, setEditOptions] = useState<Option[]>([
@@ -263,7 +268,8 @@ export default function QuestionBankManager({
       if (selectedSource === "ai") params.set("is_ai_generated", "true");
       if (selectedSource === "manual") params.set("is_ai_generated", "false");
       if (selectedAuthorId !== "all") params.set("author_id", selectedAuthorId);
-      if (searchQuery.trim()) params.set("q", searchQuery.trim());
+      if (selectedScope !== "all") params.set("access_scope", selectedScope);
+      if (searchQuery.trim()) params.set("search", searchQuery.trim());
 
       const res = await fetch(`/api/instructor/questions?${params.toString()}`);
       const data = await res.json();
@@ -273,7 +279,11 @@ export default function QuestionBankManager({
         if (selectedAuthorId === "all") {
           const map = new Map<string, string>();
           for (const item of list) {
-            if (item.created_by?._id) {
+            if (
+              typeof item.created_by === "object" &&
+              item.created_by !== null &&
+              item.created_by._id
+            ) {
               map.set(
                 String(item.created_by._id),
                 item.created_by.name || item.created_by.email || "Giáo viên",
@@ -305,7 +315,8 @@ export default function QuestionBankManager({
     if (selectedSource === "ai") params.set("is_ai_generated", "true");
     if (selectedSource === "manual") params.set("is_ai_generated", "false");
     if (selectedAuthorId !== "all") params.set("author_id", selectedAuthorId);
-    if (searchQuery.trim()) params.set("q", searchQuery.trim());
+    if (selectedScope !== "all") params.set("access_scope", selectedScope);
+    if (searchQuery.trim()) params.set("search", searchQuery.trim());
 
     fetch(`/api/instructor/questions?${params.toString()}`)
       .then((res) => res.json())
@@ -316,7 +327,11 @@ export default function QuestionBankManager({
           if (selectedAuthorId === "all") {
             const map = new Map<string, string>();
             for (const item of list) {
-              if (item.created_by?._id) {
+              if (
+                typeof item.created_by === "object" &&
+                item.created_by !== null &&
+                item.created_by._id
+              ) {
                 map.set(
                   String(item.created_by._id),
                   item.created_by.name || item.created_by.email || "Giáo viên",
@@ -342,7 +357,7 @@ export default function QuestionBankManager({
       ignore = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewLevel, selectedTopic, selectedDifficulty, selectedSource, selectedStatus, selectedAuthorId]);
+  }, [viewLevel, selectedTopic, selectedDifficulty, selectedSource, selectedScope, selectedStatus, selectedAuthorId]);
 
   // Topics belonging to current selected subject
   const currentSubjectTopics = useMemo(() => {
@@ -463,16 +478,14 @@ export default function QuestionBankManager({
     return { totalSubjects, totalTopics, totalQuestions };
   }, [subjects, topics]);
 
+  const isSelectedSubjectLocked = Boolean(
+    currentUser?.role !== "admin" && selectedSubject?.is_locked,
+  );
+
   // Permission helpers
-  function canManageSubject(subject: SubjectItem): boolean {
+  function canManageSubject(): boolean {
     if (!currentUser) return false;
-    if (currentUser.role === "admin") return true;
-    if (!subject.created_by) return false;
-    const creatorId =
-      typeof subject.created_by === "string"
-        ? subject.created_by
-        : subject.created_by._id;
-    return creatorId === currentUser.id;
+    return currentUser.role === "admin";
   }
 
   function canManageTopic(topic: TopicItem): boolean {
@@ -541,34 +554,6 @@ export default function QuestionBankManager({
     }
   }
 
-  // Confirm delete subject
-  async function handleConfirmDeleteSubject() {
-    if (!deletingSubject) return;
-    setIsDeletingSubject(true);
-    setDeleteSubjectError("");
-
-    try {
-      const res = await fetch(`/api/instructor/subjects/${deletingSubject._id}`, {
-        method: "DELETE",
-      });
-      const data = await res.json();
-      if (data.success) {
-        setSubjects((prev) => prev.filter((s) => s._id !== deletingSubject._id));
-        setTopics((prev) => prev.filter((t) => String(t.subject_id) !== String(deletingSubject._id)));
-        setDeletingSubject(null);
-        if (selectedSubject?._id === deletingSubject._id) {
-          handleBackToSubjects();
-        }
-      } else {
-        setDeleteSubjectError(data.message || "Không thể xóa môn học này.");
-      }
-    } catch {
-      setDeleteSubjectError("Lỗi kết nối khi xóa môn học.");
-    } finally {
-      setIsDeletingSubject(false);
-    }
-  }
-
   // Confirm delete topic
   async function handleConfirmDeleteTopic() {
     if (!deletingTopic) return;
@@ -606,6 +591,9 @@ export default function QuestionBankManager({
     setEditTopicId(resolvedTopicId);
     setEditContent(q.content);
     setEditDifficulty(q.difficulty_level);
+    setEditAccessScope(
+      q.access_scope === "roadmap_only" ? "roadmap_only" : "public",
+    );
     setEditStatus(q.status === "private" ? "private" : "public");
     setEditExplanation(q.explanation || "");
     setEditOptions(
@@ -652,6 +640,7 @@ export default function QuestionBankManager({
           topic_id: editTopicId,
           content: editContent.trim(),
           difficulty_level: editDifficulty,
+          access_scope: editAccessScope,
           status: editStatus,
           explanation: editExplanation.trim(),
           options: editOptions,
@@ -672,6 +661,62 @@ export default function QuestionBankManager({
       setEditFormError("Lỗi kết nối máy chủ khi lưu câu hỏi.");
     } finally {
       setIsEditSubmitting(false);
+    }
+  }
+
+  // Quick scope toggle for 1 question
+  async function handleToggleQuestionScope(q: QuestionItem) {
+    const nextScope: "public" | "roadmap_only" =
+      q.access_scope === "roadmap_only" ? "public" : "roadmap_only";
+    setIsUpdatingScope(true);
+    try {
+      const res = await fetch(`/api/instructor/questions/${q._id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ access_scope: nextScope }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setQuestions((prev) =>
+          prev.map((item) =>
+            item._id === q._id ? { ...item, access_scope: nextScope } : item,
+          ),
+        );
+      }
+    } catch (err) {
+      console.error("Lỗi đổi phạm vi câu hỏi:", err);
+    } finally {
+      setIsUpdatingScope(false);
+    }
+  }
+
+  // Bulk scope toggle for selected questions
+  async function handleBulkScopeUpdate(nextScope: "public" | "roadmap_only") {
+    if (selectedQuestionIds.length === 0) return;
+    setIsUpdatingScope(true);
+    try {
+      const res = await fetch("/api/instructor/questions/bulk-scope", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          question_ids: selectedQuestionIds,
+          access_scope: nextScope,
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        const idSet = new Set(selectedQuestionIds);
+        setQuestions((prev) =>
+          prev.map((item) =>
+            idSet.has(item._id) ? { ...item, access_scope: nextScope } : item,
+          ),
+        );
+        setSelectedQuestionIds([]);
+      }
+    } catch (err) {
+      console.error("Lỗi cập nhật phạm vi hàng loạt:", err);
+    } finally {
+      setIsUpdatingScope(false);
     }
   }
 
@@ -730,7 +775,7 @@ export default function QuestionBankManager({
           )}
         </nav>
 
-        {viewLevel === "topics" && selectedSubject && (
+        {viewLevel === "topics" && selectedSubject && !isSelectedSubjectLocked && (
           <button
             type="button"
             onClick={() => {
@@ -824,7 +869,29 @@ export default function QuestionBankManager({
                 </Link>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {subjects.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center space-y-2.5">
+                  <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                    {currentUser?.role === "instructor"
+                      ? "Bạn chưa có chuyên môn nào được phê duyệt"
+                      : "Chưa có môn học nào trong hệ thống"}
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+                    {currentUser?.role === "instructor"
+                      ? "Bạn chỉ có thể xem và thêm câu hỏi cho các môn đã được Admin phê duyệt chuyên môn."
+                      : "Vui lòng tạo môn học ở mục Chương trình học để bắt đầu."}
+                  </p>
+                  {currentUser?.role === "instructor" && (
+                    <Link
+                      href="/instructor/profile#chuyen-mon-giao-vien"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition"
+                    >
+                      Đăng ký chuyên môn ngay →
+                    </Link>
+                  )}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {subjects.map((sub, sIdx) => {
                   return (
                     <div
@@ -839,32 +906,21 @@ export default function QuestionBankManager({
                             {sub.code || `MÔN-${sIdx + 1}`}
                           </span>
                           <div className="flex items-center gap-1.5">
+                            {sub.is_locked && (
+                              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60">
+                                Đã khóa
+                              </span>
+                            )}
                             {sub.created_by && (
                               <span
                                 className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${
-                                  canManageSubject(sub)
+                                  canManageSubject()
                                     ? "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
                                     : "bg-slate-50 dark:bg-slate-850 text-slate-400"
                                 }`}
                               >
-                                {canManageSubject(sub) ? "Của tôi" : "Hệ thống"}
+                                {canManageSubject() ? "Của tôi" : "Hệ thống"}
                               </span>
-                            )}
-                            {canManageSubject(sub) && (
-                              <button
-                                type="button"
-                                title="Xóa môn học này"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setDeletingSubject(sub);
-                                  setDeleteSubjectError("");
-                                }}
-                                className="w-6 h-6 flex items-center justify-center rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
-                              >
-                                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                                </svg>
-                              </button>
                             )}
                           </div>
                         </div>
@@ -890,7 +946,8 @@ export default function QuestionBankManager({
                     </div>
                   );
                 })}
-              </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -922,22 +979,16 @@ export default function QuestionBankManager({
                   <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                     {currentSubjectTopics.length} chuyên đề
                   </span>
-                  {canManageSubject(selectedSubject) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDeletingSubject(selectedSubject);
-                        setDeleteSubjectError("");
-                      }}
-                      className="text-xs font-medium text-slate-400 hover:text-rose-600 transition cursor-pointer ml-1"
-                      title="Xóa môn học này"
-                    >
-                      Xóa môn
-                    </button>
+                  {selectedSubject.is_locked && (
+                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60">
+                      Môn đã khóa
+                    </span>
                   )}
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Chọn chuyên đề để xem danh sách câu hỏi hoặc sử dụng AI để tự động tạo câu hỏi trắc nghiệm
+                  {isSelectedSubjectLocked
+                    ? "Môn học này đã bị Quản trị viên khóa. Bạn chỉ có thể xem dữ liệu cũ."
+                    : "Chọn chuyên đề để xem danh sách câu hỏi hoặc sử dụng AI để tự động tạo câu hỏi trắc nghiệm"}
                 </p>
               </div>
             </div>
@@ -961,12 +1012,14 @@ export default function QuestionBankManager({
               <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
                 Chưa có gói chuyên đề nào trong môn này.
               </p>
-              <Link
-                href={currentUser?.role === "admin" ? "/admin/subjects" : "/instructor/subjects"}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white dark:bg-white dark:text-slate-900 text-xs font-medium hover:opacity-90 transition cursor-pointer"
-              >
-                <span>+</span> Thêm chuyên đề trong Chương Trình Học
-              </Link>
+              {!isSelectedSubjectLocked && (
+                <Link
+                  href={currentUser?.role === "admin" ? "/admin/subjects" : "/instructor/subjects"}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white dark:bg-white dark:text-slate-900 text-xs font-medium hover:opacity-90 transition cursor-pointer"
+                >
+                  <span>+</span> Thêm chuyên đề trong Chương Trình Học
+                </Link>
+              )}
             </div>
           ) : (
             <div className="space-y-3">
@@ -1034,17 +1087,19 @@ export default function QuestionBankManager({
                           className="flex flex-wrap items-center gap-2 self-end sm:self-center shrink-0"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <button
-                            type="button"
-                            onClick={() => handleOpenAddModal(node._id, "ai")}
-                            className="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition cursor-pointer flex items-center gap-1.5"
-                            title={`AI tự động sinh câu hỏi theo bài "${node.topic_name}"`}
-                          >
-                            <svg className="w-3.5 h-3.5 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M13 10V3L4 14h7v7l9-11h-7z" />
-                            </svg>
-                            <span>AI Sinh Đề</span>
-                          </button>
+                          {!isSelectedSubjectLocked && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenAddModal(node._id, "ai")}
+                              className="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition cursor-pointer flex items-center gap-1.5"
+                              title={`AI tự động sinh câu hỏi theo bài "${node.topic_name}"`}
+                            >
+                              <svg className="w-3.5 h-3.5 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                              </svg>
+                              <span>AI Sinh Đề</span>
+                            </button>
+                          )}
 
                           <button
                             type="button"
@@ -1055,7 +1110,7 @@ export default function QuestionBankManager({
                             <span>→</span>
                           </button>
 
-                          {canManageTopic(node) && (
+                          {!isSelectedSubjectLocked && canManageTopic(node) && (
                             <button
                               type="button"
                               title="Xóa chuyên đề này"
@@ -1143,30 +1198,32 @@ export default function QuestionBankManager({
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => handleOpenAddModal(selectedTopic._id, "ai")}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-900 text-white dark:bg-white dark:text-slate-900 hover:opacity-90 transition cursor-pointer"
-                title="Dùng AI tự động sinh câu hỏi theo bài này"
-              >
-                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M13 10V3L4 14h7v7l9-11h-7z" />
-                </svg>
-                <span>AI Sinh Đề</span>
-              </button>
+            {!isSelectedSubjectLocked && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleOpenAddModal(selectedTopic._id, "ai")}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-900 text-white dark:bg-white dark:text-slate-900 hover:opacity-90 transition cursor-pointer"
+                  title="Dùng AI tự động sinh câu hỏi theo bài này"
+                >
+                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                  </svg>
+                  <span>AI Sinh Đề</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => handleOpenAddModal(selectedTopic._id, "manual")}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition cursor-pointer"
-              >
-                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
-                </svg>
-                <span>Soạn / Nạp Tệp</span>
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={() => handleOpenAddModal(selectedTopic._id, "manual")}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition cursor-pointer"
+                >
+                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
+                  </svg>
+                  <span>Soạn / Nạp Tệp</span>
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Search & Filter Toolbar */}
@@ -1212,6 +1269,15 @@ export default function QuestionBankManager({
               </select>
 
               <select
+                value={selectedScope}
+                onChange={(e) => setSelectedScope(e.target.value)}
+                className="text-xs py-1.5 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:outline-none"
+              >
+                <option value="all">Tất cả phạm vi</option>
+                <option value="public">Công khai (Demo / Tự luyện)</option>
+                <option value="roadmap_only">Độc quyền Lộ trình</option>
+              </select>
+              <select
                 value={selectedStatus}
                 onChange={(e) => setSelectedStatus(e.target.value)}
                 className="text-xs py-1.5 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:outline-none"
@@ -1237,6 +1303,63 @@ export default function QuestionBankManager({
             </div>
           </div>
 
+          {questions.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/70 px-3.5 py-2 text-xs">
+              <div className="flex items-center gap-2.5">
+                <label className="flex items-center gap-1.5 cursor-pointer select-none font-medium text-slate-700 dark:text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={
+                      questions
+                        .slice((currentPage - 1) * pageSize, currentPage * pageSize)
+                        .length > 0 &&
+                      questions
+                        .slice((currentPage - 1) * pageSize, currentPage * pageSize)
+                        .every((item) => selectedQuestionIds.includes(item._id))
+                    }
+                    onChange={(e) => {
+                      const pageIds = questions
+                        .slice((currentPage - 1) * pageSize, currentPage * pageSize)
+                        .map((item) => item._id);
+                      if (e.target.checked) {
+                        setSelectedQuestionIds((prev) =>
+                          Array.from(new Set([...prev, ...pageIds])),
+                        );
+                      } else {
+                        const pageSet = new Set(pageIds);
+                        setSelectedQuestionIds((prev) =>
+                          prev.filter((id) => !pageSet.has(id)),
+                        );
+                      }
+                    }}
+                    className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                  />
+                  <span>Chọn tất cả trang này ({selectedQuestionIds.length} đã chọn)</span>
+                </label>
+              </div>
+              {selectedQuestionIds.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isUpdatingScope}
+                    onClick={() => void handleBulkScopeUpdate("public")}
+                    className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
+                  >
+                    Đặt Công khai ({selectedQuestionIds.length})
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isUpdatingScope}
+                    onClick={() => void handleBulkScopeUpdate("roadmap_only")}
+                    className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50 cursor-pointer"
+                  >
+                    🔒 Khóa vào Lộ trình ({selectedQuestionIds.length})
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* List of Questions */}
           {isLoadingQuestions ? (
             <div className="py-20 text-center border border-slate-200/80 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-900">
@@ -1248,25 +1371,27 @@ export default function QuestionBankManager({
               <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
                 Chuyên đề này chưa có câu hỏi nào thỏa mãn bộ lọc.
               </p>
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleOpenAddModal(selectedTopic._id, "ai")}
-                  className="px-3 py-1.5 bg-slate-900 text-white dark:bg-white dark:text-slate-900 text-xs font-medium rounded-lg hover:opacity-90 transition cursor-pointer flex items-center gap-1.5"
-                >
-                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M13 10V3L4 14h7v7l9-11h-7z" />
-                  </svg>
-                  <span>AI Sinh Đề Tự Động</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleOpenAddModal(selectedTopic._id, "manual")}
-                  className="px-3 py-1.5 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium rounded-lg hover:bg-slate-50 transition cursor-pointer"
-                >
-                  + Soạn Thủ Công / Nạp Tệp
-                </button>
-              </div>
+              {!isSelectedSubjectLocked && (
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenAddModal(selectedTopic._id, "ai")}
+                    className="px-3 py-1.5 bg-slate-900 text-white dark:bg-white dark:text-slate-900 text-xs font-medium rounded-lg hover:opacity-90 transition cursor-pointer flex items-center gap-1.5"
+                  >
+                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                    </svg>
+                    <span>AI Sinh Đề Tự Động</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenAddModal(selectedTopic._id, "manual")}
+                    className="px-3 py-1.5 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium rounded-lg hover:bg-slate-50 transition cursor-pointer"
+                  >
+                    + Soạn Thủ Công / Nạp Tệp
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <div className="space-y-4">
@@ -1283,7 +1408,20 @@ export default function QuestionBankManager({
                     >
                       {/* Header */}
                       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-100 dark:border-slate-800">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={selectedQuestionIds.includes(q._id)}
+                            onChange={(e) => {
+                              setSelectedQuestionIds((prev) =>
+                                e.target.checked
+                                  ? [...prev, q._id]
+                                  : prev.filter((id) => id !== q._id),
+                              );
+                            }}
+                            aria-label={`Chọn câu ${globalIdx}`}
+                            className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                          />
                           <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                             Câu {globalIdx}
                           </span>
@@ -1326,13 +1464,28 @@ export default function QuestionBankManager({
                             🌐 Công khai (Cho tự luyện)
                           </span>
                         )}
+                        {q.access_scope === "roadmap_only" ? (
+                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60">
+                            🔒 Độc quyền Lộ trình
+                          </span>
+                        ) : (
+                          <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-emerald-50/70 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300 border border-emerald-200/50 dark:border-emerald-800/50">
+                            Công khai (Demo)
+                          </span>
+                        )}
 
                         {(() => {
-                          const authorId = q.created_by?._id
-                            ? String(q.created_by._id)
-                            : "";
+                          const authorObj =
+                            typeof q.created_by === "object" && q.created_by !== null
+                              ? q.created_by
+                              : null;
+                          const authorId = authorObj?._id
+                            ? String(authorObj._id)
+                            : typeof q.created_by === "string"
+                              ? q.created_by
+                              : "";
                           const authorName =
-                            q.created_by?.name || q.created_by?.email || "";
+                            authorObj?.name || authorObj?.email || "";
                           if (!authorName) return null;
 
                           if (currentUser?.role === "admin" && authorId) {
@@ -1355,29 +1508,40 @@ export default function QuestionBankManager({
                         })()}
                       </div>
 
-                      {/* Action buttons: Edit & Delete */}
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEdit(q)}
-                          className="px-2.5 py-1 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md text-xs font-medium transition cursor-pointer flex items-center gap-1"
-                        >
-                          <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                          </svg>
-                          <span>Sửa</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDeletingQuestionId(q._id)}
-                          className="px-2.5 py-1 text-slate-600 dark:text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-md text-xs font-medium transition cursor-pointer flex items-center gap-1"
-                        >
-                          <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                          </svg>
-                          <span>Xóa</span>
-                        </button>
-                      </div>
+                      {/* Action buttons: Scope toggle, Edit & Delete */}
+                      {!isSelectedSubjectLocked && (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={isUpdatingScope}
+                            onClick={() => void handleToggleQuestionScope(q)}
+                            className="px-2 py-1 text-slate-600 dark:text-slate-400 hover:text-indigo-700 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 rounded-md text-[11px] font-medium transition cursor-pointer disabled:opacity-50"
+                            title="Chuyển đổi giữa Công khai và Độc quyền Lộ trình"
+                          >
+                            {q.access_scope === "roadmap_only" ? "Mở công khai" : "🔒 Khóa lộ trình"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEdit(q)}
+                            className="px-2.5 py-1 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md text-xs font-medium transition cursor-pointer flex items-center gap-1"
+                          >
+                            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                            </svg>
+                            <span>Sửa</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeletingQuestionId(q._id)}
+                            className="px-2.5 py-1 text-slate-600 dark:text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-md text-xs font-medium transition cursor-pointer flex items-center gap-1"
+                          >
+                            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                            </svg>
+                            <span>Xóa</span>
+                          </button>
+                        </div>
+                      )}
                     </div>
 
                     {/* Question Content */}
@@ -1606,7 +1770,7 @@ export default function QuestionBankManager({
                 </div>
               )}
 
-              {/* Topic, Difficulty & Status */}
+              {/* Topic, Difficulty, Status & Access Scope */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
@@ -1651,6 +1815,23 @@ export default function QuestionBankManager({
 
                 <div>
                   <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Phạm Vi Hiển Thị
+                  </label>
+                  <select
+                    value={editAccessScope}
+                    onChange={(e) =>
+                      setEditAccessScope(
+                        e.target.value as "public" | "roadmap_only",
+                      )
+                    }
+                    className="w-full text-xs py-2 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
+                  >
+                    <option value="public">Công khai (Demo / Tự luyện)</option>
+                    <option value="roadmap_only">🔒 Độc quyền Lộ trình</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
                     Trạng Thái Sử Dụng
                   </label>
                   <select
@@ -1858,75 +2039,6 @@ export default function QuestionBankManager({
               >
                 {isDeleting ? "Đang xóa..." : "Xác Nhận Xóa"}
               </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* MODAL 4: XÁC NHẬN XÓA MÔN HỌC */}
-      {/* ========================================================================= */}
-      {deletingSubject && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full max-w-md rounded-xl shadow-xl overflow-hidden p-5 space-y-4">
-            <div className="w-10 h-10 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-600 flex items-center justify-center mx-auto">
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-              </svg>
-            </div>
-
-            <div className="text-center">
-              <h3 className="font-semibold text-base text-slate-900 dark:text-white">
-                Xóa Môn Học
-              </h3>
-              <p className="text-xs text-slate-500 mt-1">
-                Môn học: <span className="font-medium text-slate-800 dark:text-slate-200">{deletingSubject.subject_name}</span>
-              </p>
-            </div>
-
-            {deleteSubjectError && (
-              <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-700 text-xs leading-relaxed">
-                {deleteSubjectError}
-              </div>
-            )}
-
-            {(deletingSubject.questionCount || 0) > 0 ? (
-              <div className="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 rounded-lg space-y-1">
-                <p className="text-xs font-medium text-amber-800 dark:text-amber-300">
-                  Không thể xóa môn học đang chứa câu hỏi
-                </p>
-                <p className="text-xs text-amber-700 dark:text-amber-400 leading-relaxed">
-                  Môn học này hiện đang chứa <strong>{deletingSubject.questionCount} câu hỏi</strong> trong {deletingSubject.topicCount || 0} chuyên đề. Vui lòng xóa hoặc chuyển toàn bộ câu hỏi trước khi xóa môn học.
-                </p>
-              </div>
-            ) : (
-              <p className="text-xs text-slate-500 dark:text-slate-400 text-center leading-relaxed">
-                Môn học này hiện không chứa câu hỏi nào. Bạn có chắc chắn muốn xóa môn học này không?
-              </p>
-            )}
-
-            <div className="flex gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setDeletingSubject(null);
-                  setDeleteSubjectError("");
-                }}
-                className="flex-1 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 rounded-lg cursor-pointer"
-              >
-                {(deletingSubject.questionCount || 0) > 0 ? "Đã hiểu & Đóng" : "Hủy bỏ"}
-              </button>
-
-              {(deletingSubject.questionCount || 0) === 0 && (
-                <button
-                  type="button"
-                  onClick={handleConfirmDeleteSubject}
-                  disabled={isDeletingSubject}
-                  className="flex-1 py-2 text-xs font-medium text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-50 rounded-lg cursor-pointer"
-                >
-                  {isDeletingSubject ? "Đang xóa..." : "Xác Nhận Xóa"}
-                </button>
-              )}
             </div>
           </div>
         </div>
