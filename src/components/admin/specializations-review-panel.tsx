@@ -4,6 +4,11 @@ import React, { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { getAdminUserProfileHref } from "@/lib/admin-links";
+import {
+  specializationEvidenceHref,
+  specializationEvidenceLabels,
+  type SpecializationEvidenceKind,
+} from "@/lib/specialization-evidence";
 
 export interface AdminSpecializationRequestItem {
   _id: string;
@@ -21,6 +26,7 @@ export interface AdminSpecializationRequestItem {
   submitted_at: string;
   reviewed_at: string | null;
   reviewed_by_name: string | null;
+  evidence_kind?: SpecializationEvidenceKind;
 }
 
 interface SpecializationsReviewPanelProps {
@@ -331,6 +337,16 @@ export default function SpecializationsReviewPanel({
                       )}
                       <td className="py-3.5 px-4 font-semibold text-slate-900 dark:text-white">
                         {item.subject_name}
+                        {item.evidence_kind && (
+                          <a
+                            href={specializationEvidenceHref(item._id)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="mt-1 block text-xs text-indigo-700 underline dark:text-indigo-300"
+                          >
+                            Xem minh chứng · {specializationEvidenceLabels[item.evidence_kind]}
+                          </a>
+                        )}
                       </td>
                       <td className="py-3.5 px-4 whitespace-nowrap">
                         <span

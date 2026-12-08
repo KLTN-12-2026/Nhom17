@@ -1,6 +1,13 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef } from "react";
+import {
+  specializationEvidenceHref,
+  specializationEvidenceKinds,
+  specializationEvidenceLabels,
+  specializationEvidenceMaxBytes,
+  type SpecializationEvidenceKind,
+} from "@/lib/specialization-evidence";
 import type {
   InstructorSpecializationsPayload,
   SerializedSubjectOption,
@@ -45,10 +52,16 @@ export default function TeacherSpecializationSection({
     SerializedTeacherSpecialization[]
   >(initialData.registrations);
   const [selectedSubjectIds, setSelectedSubjectIds] = useState<string[]>([]);
+  const [evidenceFile, setEvidenceFile] = useState<File | null>(null);
+  const [evidenceKind, setEvidenceKind] = useState<SpecializationEvidenceKind | "">("");
+  const evidenceInput = useRef<HTMLInputElement>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+
+  const evidenceFileInvalid = evidenceFile !== null &&
+    (evidenceFile.size === 0 || evidenceFile.size > specializationEvidenceMaxBytes);
 
   const registrationBySubject = useMemo(() => {
     return new Map(registrations.map((item) => [item.subject_id, item]));
@@ -90,13 +103,20 @@ export default function TeacherSpecializationSection({
       setError("Vui lòng chọn ít nhất một môn học trước khi gửi đăng ký.");
       return;
     }
+    if (!evidenceFile || evidenceFileInvalid || !evidenceKind) {
+      setError("Vui lòng chọn tệp minh chứng hợp lệ và loại giấy tờ.");
+      return;
+    }
 
     setIsSubmitting(true);
     try {
+      const form = new FormData();
+      for (const id of selectedSubjectIds) form.append("subject_ids", id);
+      form.set("evidence", evidenceFile);
+      form.set("evidence_kind", evidenceKind);
       const response = await fetch("/api/instructor/specializations", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ subject_ids: selectedSubjectIds }),
+        body: form,
       });
 
       const result = (await response.json()) as {
@@ -121,6 +141,9 @@ export default function TeacherSpecializationSection({
         });
       }
       setSelectedSubjectIds([]);
+      setEvidenceFile(null);
+      setEvidenceKind("");
+      if (evidenceInput.current) evidenceInput.current.value = "";
       setSuccess(
         result.message ??
           "Đã gửi đăng ký chuyên môn. Vui lòng chờ Admin phê duyệt.",
@@ -336,6 +359,43 @@ export default function TeacherSpecializationSection({
           })}
         </div>
 
+        <div className="grid gap-3 rounded-xl border border-slate-200 p-4 dark:border-slate-800 sm:grid-cols-2">
+          <label className="space-y-1 text-sm font-medium text-slate-700 dark:text-slate-200">
+            <span className="block">Minh chứng chuyên môn (bắt buộc)</span>
+            <input
+              ref={evidenceInput}
+              type="file"
+              accept=".pdf,.jpg,.jpeg,.png,.webp"
+              required
+              aria-invalid={evidenceFileInvalid}
+              disabled={isSubmitting}
+              onChange={(event) => setEvidenceFile(event.target.files?.[0] ?? null)}
+              className="block w-full text-xs"
+            />
+            <span className="block text-xs font-normal text-slate-500">PDF hoặc ảnh, tối đa 3 MB. Tệp được gắn với các môn đang chọn.</span>
+            {evidenceFileInvalid && (
+              <span role="alert" className="block text-xs text-rose-700 dark:text-rose-300">
+                Minh chứng phải có nội dung và dung lượng tối đa 3 MB.
+              </span>
+            )}
+          </label>
+          <label className="space-y-1 text-sm font-medium text-slate-700 dark:text-slate-200">
+            <span className="block">Loại giấy tờ (bắt buộc)</span>
+            <select
+              value={evidenceKind}
+              required
+              disabled={isSubmitting}
+              onChange={(event) => setEvidenceKind(event.target.value as SpecializationEvidenceKind | "")}
+              className="w-full rounded-lg border border-slate-300 p-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+            >
+              <option value="" disabled>Chọn loại giấy tờ</option>
+              {specializationEvidenceKinds.map((kind) => (
+                <option key={kind} value={kind}>{specializationEvidenceLabels[kind]}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+
         {error && (
           <p
             role="alert"
@@ -356,7 +416,7 @@ export default function TeacherSpecializationSection({
         <div className="flex justify-end">
           <button
             type="button"
-            disabled={isSubmitting || selectedSubjectIds.length === 0}
+            disabled={isSubmitting || selectedSubjectIds.length === 0 || !evidenceFile || evidenceFileInvalid || !evidenceKind}
             onClick={handleSubmitRegistrations}
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm shadow-indigo-600/20 transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
           >
@@ -397,6 +457,16 @@ export default function TeacherSpecializationSection({
                     >
                       <td className="px-4 py-3 font-semibold text-slate-900 dark:text-white">
                         {reg.subject_name}
+                        {reg.evidence_kind && (
+                          <a
+                            href={specializationEvidenceHref(reg._id)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="mt-1 block text-xs text-indigo-700 underline dark:text-indigo-300"
+                          >
+                            Xem minh chứng · {specializationEvidenceLabels[reg.evidence_kind]}
+                          </a>
+                        )}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         <span

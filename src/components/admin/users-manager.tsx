@@ -18,6 +18,7 @@ export interface ManagedUser {
   locked_at?: string | null;
   specializations?: string[];
   createdAt?: string | Date;
+  updatedAt?: string;
 }
 
 interface UsersManagerProps {
@@ -27,9 +28,11 @@ interface UsersManagerProps {
   currentAdminId: string;
 }
 
+const emptyUsers: ManagedUser[] = [];
+
 export default function UsersManager({
   initialUsers,
-  initialTrashUsers = [],
+  initialTrashUsers = emptyUsers,
   initialTab = "users",
   currentAdminId,
 }: UsersManagerProps) {
@@ -40,8 +43,34 @@ export default function UsersManager({
   const [activeTab, setActiveTab] = useState<"users" | "trash">(initialTab);
 
   // Danh sách và bộ lọc
-  const users = initialUsers;
-  const trashUsers = initialTrashUsers;
+  const [lastServerLists, setLastServerLists] = useState({ initialUsers, initialTrashUsers });
+  const [confirmedMoves, setConfirmedMoves] = useState<Record<string, ManagedUser>>({});
+  if (lastServerLists.initialUsers !== initialUsers || lastServerLists.initialTrashUsers !== initialTrashUsers) {
+    setLastServerLists({ initialUsers, initialTrashUsers });
+    const serverUsers = new Map([...initialUsers, ...initialTrashUsers].map((user) => [user._id, user]));
+    setConfirmedMoves((moves) => Object.fromEntries(
+      Object.entries(moves).filter(([id, moved]) => {
+        const user = serverUsers.get(id);
+        if (user?.updatedAt && moved.updatedAt && user.updatedAt >= moved.updatedAt) return false;
+        return !user || user.is_deleted !== moved.is_deleted || user.status !== moved.status ||
+          user.deleted_at !== moved.deleted_at || user.locked_at !== moved.locked_at;
+      }),
+    ));
+  }
+
+  const { users, trashUsers } = useMemo(() => {
+    const moves = Object.values(confirmedMoves);
+    return {
+      users: [
+        ...moves.filter((user) => !user.is_deleted),
+        ...initialUsers.filter((user) => !confirmedMoves[user._id]),
+      ],
+      trashUsers: [
+        ...moves.filter((user) => user.is_deleted),
+        ...initialTrashUsers.filter((user) => !confirmedMoves[user._id]),
+      ],
+    };
+  }, [confirmedMoves, initialUsers, initialTrashUsers]);
   const [searchQuery, setSearchQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -80,6 +109,7 @@ export default function UsersManager({
   const [deletingUser, setDeletingUser] = useState<ManagedUser | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   // Hiển thị Toast tự tắt sau 3.5 giây
   const showToast = (type: "success" | "error", message: string) => {
@@ -143,7 +173,11 @@ export default function UsersManager({
       if (!res.ok || !data.success) {
         throw new Error(data.error || "Không thể khôi phục tài khoản");
       }
+      if (data.user?._id !== u._id || data.user.is_deleted !== false) {
+        throw new Error("Máy chủ chưa xác nhận khôi phục tài khoản.");
+      }
 
+      setConfirmedMoves((moves) => ({ ...moves, [u._id]: { ...u, ...data.user } }));
       showToast("success", data.message || `Đã khôi phục tài khoản [${u.name}]!`);
       startTransition(() => {
         router.refresh();
@@ -295,6 +329,7 @@ export default function UsersManager({
     }
 
     setDeleteLoading(true);
+    setDeleteError("");
 
     try {
       const res = await fetch(`/api/admin/users/${deletingUser._id}`, {
@@ -305,7 +340,16 @@ export default function UsersManager({
       if (!res.ok || !data.success) {
         throw new Error(data.error || "Không thể chuyển tài khoản vào thùng rác");
       }
+      if (data.user?._id !== deletingUser._id || data.user.is_deleted !== true) {
+        throw new Error("Máy chủ chưa xác nhận chuyển tài khoản vào thùng rác.");
+      }
 
+      setConfirmedMoves((moves) => ({
+        ...moves,
+        [deletingUser._id]: { ...deletingUser, ...data.user },
+      }));
+      setTrashSearchQuery("");
+      setActiveTab("trash");
       showToast("success", data.message || `Đã chuyển tài khoản [${deletingUser.name}] vào thùng rác!`);
       setDeletingUser(null);
 
@@ -313,7 +357,7 @@ export default function UsersManager({
         router.refresh();
       });
     } catch (err: unknown) {
-      showToast("error", err instanceof Error ? err.message : "Lỗi khi chuyển vào thùng rác");
+      setDeleteError(err instanceof Error ? err.message : "Lỗi khi chuyển vào thùng rác");
     } finally {
       setDeleteLoading(false);
     }
@@ -417,7 +461,9 @@ export default function UsersManager({
                   {filteredTrashUsers.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="py-12 text-center text-slate-400">
-                        Thùng rác hiện đang trống.
+                        {trashSearchQuery.trim()
+                          ? "Không tìm thấy tài khoản phù hợp trong thùng rác."
+                          : "Thùng rác hiện đang trống."}
                       </td>
                     </tr>
                   ) : (
@@ -785,6 +831,7 @@ export default function UsersManager({
                                 : "border-slate-200/80 dark:border-slate-700/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
                             }`}
                             title="Thao tác"
+                            aria-expanded={openMenuId === u._id}
                           >
                             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 5v.01M12 12v.01M12 19v.01M12 6a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2z" />
@@ -919,6 +966,7 @@ export default function UsersManager({
                                       type="button"
                                       onClick={() => {
                                         setOpenMenuId(null);
+                                        setDeleteError("");
                                         setDeletingUser(u);
                                       }}
                                       className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer text-left"
@@ -1242,10 +1290,17 @@ export default function UsersManager({
               <span>{deletingUser.email}</span>) sẽ bị chuyển vào thùng rác và khóa quyền truy cập ngay lập tức. ID và dữ liệu câu hỏi, lịch sử bài thi vẫn được giữ nguyên và có thể khôi phục lại.
             </p>
 
+            {deleteError && (
+              <p role="alert" className="mb-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-800 dark:bg-rose-950/50 dark:text-rose-200">
+                {deleteError}
+              </p>
+            )}
+
             <div className="flex items-center justify-center gap-3">
               <button
                 type="button"
                 onClick={() => setDeletingUser(null)}
+                disabled={deleteLoading}
                 className="flex-1 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 cursor-pointer"
               >
                 Hủy

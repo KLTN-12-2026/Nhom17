@@ -46,6 +46,7 @@ interface ChapterItem {
   total_questions: number;
   locked_questions?: number;
   subtopics: SubtopicItem[];
+  practice_topic?: SubtopicItem | null;
   progress: {
     attempts_count: number;
     highest_score: number;
@@ -76,6 +77,7 @@ export default function PracticeCatalogView({
   const [subjects, setSubjects] = useState<SubjectItem[]>([]);
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>("");
   const [chapters, setChapters] = useState<ChapterItem[]>([]);
+  const [requestedTopic, setRequestedTopic] = useState<SubtopicItem | null>(null);
   const [stats, setStats] = useState<{
     totalQuestions: number;
     totalLockedQuestions?: number;
@@ -119,6 +121,8 @@ export default function PracticeCatalogView({
           setSelectedSubjectId(data.selected_subject_id || "");
           setChapters(loadedChapters);
           setStats(data.stats || { totalQuestions: 0, totalPracticedAttempts: 0 });
+          const target = (data.requested_topic ?? null) as SubtopicItem | null;
+          setRequestedTopic(target);
 
           // Nếu có initialTopicId từ lộ trình hoặc AI gợi ý -> tự động bung chương và mở modal ôn đúng chuyên đề đó
           if (initialTopicId) {
@@ -129,21 +133,13 @@ export default function PracticeCatalogView({
                   (subtopic) => subtopic._id === initialTopicId,
                 ),
             );
-            const matchedSubtopic = matchedChapter?.subtopics.find(
-              (subtopic) => subtopic._id === initialTopicId,
-            );
-
             setExpandedChapterIds(
               matchedChapter ? new Set([matchedChapter._id]) : new Set(),
             );
 
-            if (matchedSubtopic && matchedSubtopic.question_count > 0) {
-              setModalTopic(matchedSubtopic);
-              setModalQuestionCount(
-                matchedSubtopic.question_count < 10
-                  ? matchedSubtopic.question_count
-                  : 10,
-              );
+            if (target && target.question_count > 0) {
+              setModalTopic(target);
+              setModalQuestionCount(Math.min(target.question_count, 10));
               setModalDifficulty("all");
               setStartError("");
             } else {
@@ -332,15 +328,37 @@ export default function PracticeCatalogView({
       {initialRoadmapId && initialContentId && (
         <div className="rounded-2xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800/70 px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="text-xs text-indigo-900 dark:text-indigo-200">
-            <span className="font-bold">🎯 Đang mở bài tự luyện từ Lộ trình học:</span>{" "}
-            Sau khi nộp bài, hệ thống sẽ tự động đánh dấu hoàn thành chặng ôn luyện này trong lộ trình của bạn.
+            <span className="font-bold">
+              {requestedTopic?.topic_name || "Bài tự luyện trong lộ trình"}
+            </span>
+            {requestedTopic && (
+              <p className="mt-1">
+                {requestedTopic.question_count > 0
+                  ? `${requestedTopic.question_count} câu có thể luyện. Nộp bài để ghi nhận tiến độ lộ trình.`
+                  : "Chủ đề này chưa có câu hỏi bạn có thể luyện."}
+              </p>
+            )}
+            {!requestedTopic && !loading && (
+              <p className="mt-1">Không tìm thấy chủ đề của bài tự luyện.</p>
+            )}
           </div>
-          <Link
-            href={`/student/roadmaps/${initialRoadmapId}`}
-            className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 font-bold text-xs hover:bg-indigo-100/60 transition"
-          >
-            ← Quay lại Lộ trình
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href={`/student/roadmaps/${initialRoadmapId}`}
+              className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 font-bold text-xs hover:bg-indigo-100/60 transition"
+            >
+              ← Quay lại lộ trình
+            </Link>
+            {requestedTopic && requestedTopic.question_count > 0 && (
+              <button
+                type="button"
+                onClick={() => openStartModal(requestedTopic)}
+                className="rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-indigo-700"
+              >
+                Làm bài tự luyện
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -530,9 +548,21 @@ export default function PracticeCatalogView({
                 {isExpanded && (
                   <div className="p-5 sm:p-6 pt-0 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/40 dark:bg-slate-900/40">
                     {chapter.subtopics.length === 0 ? (
-                      <div className="py-6 text-center text-xs text-slate-400">
-                        Chưa có dạng bài chi tiết nào trong chuyên đề này.
-                      </div>
+                      chapter.practice_topic && chapter.practice_topic.question_count > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (chapter.practice_topic) openStartModal(chapter.practice_topic);
+                          }}
+                          className="mt-4 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700"
+                        >
+                          Luyện chuyên đề ({chapter.practice_topic.question_count} câu)
+                        </button>
+                      ) : (
+                        <div className="py-6 text-center text-xs text-slate-500">
+                          Chuyên đề này chưa có câu hỏi bạn có thể luyện.
+                        </div>
+                      )
                     ) : (
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
                         {chapter.subtopics.map((sub, subIdx) => {

@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { Subject } from "@/models/Subject";
+import type { SpecializationEvidenceKind } from "@/lib/specialization-evidence";
 import {
   TeacherSpecialization,
   type SpecializationStatus,
@@ -61,6 +62,7 @@ export interface SerializedTeacherSpecialization {
   submitted_at: string;
   reviewed_at: string | null;
   reviewed_by_name: string | null;
+  evidence_kind?: SpecializationEvidenceKind;
 }
 
 export interface InstructorSpecializationsPayload {
@@ -192,6 +194,7 @@ export async function getInstructorSpecializationsPayload(
         ? new Date(row.reviewed_at).toISOString()
         : null,
       reviewed_by_name: reviewerObj?.name || null,
+      evidence_kind: row.evidence?.kind,
     });
 
     if (status === "approved" && subjectInfo) {

@@ -510,7 +510,7 @@ export default function StudentRoadmapDetail({
                             }
                             className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-900 dark:text-indigo-300 dark:hover:bg-indigo-950/40"
                           >
-                            Đến khu tự luyện
+                            Làm bài tự luyện
                           </Link>
                         )}
                         {content.content_type === "lesson" &&

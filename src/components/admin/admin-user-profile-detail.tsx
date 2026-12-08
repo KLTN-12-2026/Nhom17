@@ -211,10 +211,11 @@ export default function AdminUserProfileDetail({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <Link
-            href="/admin/users"
+            href={user.is_deleted ? "/admin/users?tab=trash" : "/admin/users"}
+            prefetch={false}
             className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-slate-900 dark:hover:text-slate-200 transition"
           >
-            ← Quay lại Quản lý tài khoản
+            {user.is_deleted ? "← Mở thùng rác" : "← Quay lại Quản lý tài khoản"}
           </Link>
           {isPending && (
             <span className="text-xs font-medium text-indigo-500 animate-pulse">
