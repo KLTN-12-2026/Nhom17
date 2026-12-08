@@ -81,6 +81,7 @@ export default async function AdminUserDetailPage({ params }: PageProps) {
     submitted_at: reg.submitted_at,
     reviewed_at: reg.reviewed_at,
     reviewed_by_name: reg.reviewed_by_name,
+    evidence_kind: reg.evidence_kind,
   }));
 
   return (

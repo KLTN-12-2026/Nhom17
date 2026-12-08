@@ -3,6 +3,14 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { checkApiAuthorization } from "@/lib/auth-guards";
 import { connectDB } from "@/lib/db";
+import {
+  detectSpecializationEvidenceFormat,
+  discardUnlinkedSpecializationEvidence,
+  isSpecializationEvidenceStorageConfigured,
+  uploadSpecializationEvidence,
+  type SpecializationEvidenceFile,
+} from "@/lib/cloudinary-specialization-evidence";
+import { specializationEvidenceKinds, specializationEvidenceMaxBytes } from "@/lib/specialization-evidence";
 import { getInstructorSpecializationsPayload } from "@/lib/specializations";
 import { Subject } from "@/models/Subject";
 import { TeacherSpecialization } from "@/models/TeacherSpecialization";
@@ -45,17 +53,31 @@ export async function POST(request: Request) {
     return errorResponse;
   }
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
+  if (!request.headers.get("content-type")?.startsWith("multipart/form-data")) {
     return NextResponse.json(
-      { success: false, error: "Dữ liệu gửi lên không phải JSON hợp lệ." },
+      { success: false, error: "Vui lòng đính kèm tệp minh chứng để gửi đăng ký chuyên môn." },
       { status: 400 },
     );
   }
 
-  const parsed = registerSpecializationSchema.safeParse(body);
+  if (Number(request.headers.get("content-length")) > specializationEvidenceMaxBytes + 64 * 1024) {
+    return NextResponse.json(
+      { success: false, error: "Minh chứng phải có dung lượng tối đa 3 MB." },
+      { status: 413 },
+    );
+  }
+
+  let form: FormData;
+  try {
+    form = await request.formData();
+  } catch {
+    return NextResponse.json(
+      { success: false, error: "Dữ liệu đăng ký gửi lên không hợp lệ." },
+      { status: 400 },
+    );
+  }
+
+  const parsed = registerSpecializationSchema.safeParse({ subject_ids: form.getAll("subject_ids") });
   if (!parsed.success) {
     return NextResponse.json(
       {
@@ -75,6 +97,29 @@ export async function POST(request: Request) {
   if (invalidId) {
     return NextResponse.json(
       { success: false, error: "Mã môn học không hợp lệ." },
+      { status: 400 },
+    );
+  }
+
+  const evidenceFile = form.get("evidence");
+  if (!(evidenceFile instanceof File)) {
+    return NextResponse.json(
+      { success: false, error: "Vui lòng đính kèm tệp minh chứng để gửi đăng ký chuyên môn." },
+      { status: 400 },
+    );
+  }
+  if (evidenceFile.size === 0 || evidenceFile.size > specializationEvidenceMaxBytes) {
+    return NextResponse.json(
+      { success: false, error: "Minh chứng phải có dung lượng từ 1 byte đến 3 MB." },
+      { status: 413 },
+    );
+  }
+  const kind = z.enum(specializationEvidenceKinds).safeParse(form.get("evidence_kind"));
+  const bytes = Buffer.from(await evidenceFile.arrayBuffer());
+  const format = detectSpecializationEvidenceFormat(bytes);
+  if (!kind.success || !format) {
+    return NextResponse.json(
+      { success: false, error: "Chọn loại giấy tờ và tệp PDF, JPG, PNG hoặc WebP hợp lệ." },
       { status: 400 },
     );
   }
@@ -113,6 +158,33 @@ export async function POST(request: Request) {
   }
 
   const userObjId = new mongoose.Types.ObjectId(user.id);
+  const unavailable = await TeacherSpecialization.countDocuments({
+    user_id: userObjId,
+    subject_id: { $in: subjectObjectIds },
+    status: { $ne: "rejected" },
+  });
+  if (unavailable === subjectObjectIds.length) {
+    return NextResponse.json(
+      { success: false, error: "Các môn bạn chọn đã được công nhận hoặc đang chờ duyệt." },
+      { status: 400 },
+    );
+  }
+  if (!isSpecializationEvidenceStorageConfigured()) {
+    return NextResponse.json(
+      { success: false, error: "Máy chủ chưa cấu hình kho minh chứng Cloudinary." },
+      { status: 503 },
+    );
+  }
+  let evidence: SpecializationEvidenceFile;
+  try {
+    evidence = await uploadSpecializationEvidence(bytes, kind.data, format);
+  } catch {
+    return NextResponse.json(
+      { success: false, error: "Không thể tải minh chứng lên Cloudinary. Vui lòng thử lại." },
+      { status: 502 },
+    );
+  }
+
   const now = new Date();
   let createdOrResubmittedCount = 0;
 
@@ -124,6 +196,7 @@ export async function POST(request: Request) {
       submitted_at: now,
       reviewed_by: null,
       reviewed_at: null,
+      evidence,
     };
     const resubmitted = await TeacherSpecialization.updateOne(
       { ...registration, status: "rejected" },
@@ -142,6 +215,7 @@ export async function POST(request: Request) {
   }
 
   if (createdOrResubmittedCount === 0) {
+    await discardUnlinkedSpecializationEvidence(evidence);
     return NextResponse.json(
       {
         success: false,

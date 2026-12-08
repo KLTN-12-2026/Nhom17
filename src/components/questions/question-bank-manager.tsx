@@ -638,6 +638,7 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
 
   // Open Unified Add / Import / AI Modal
   function handleOpenAddModal(targetTopicId?: string, defaultTab: "manual" | "file" | "ai" = "manual") {
+    void reloadMetadata();
     const defaultTopic = targetTopicId || selectedTopic?._id || topics[0]?._id || "";
     setTargetCreationTopicId(defaultTopic);
     setAddModalTab(defaultTab);
@@ -781,7 +782,7 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
                   href={currentUser?.role === "admin" ? "/admin/subjects" : "/instructor/subjects"}
                   className="text-xs font-medium text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition"
                 >
-                  Quản lý cây chủ đề →
+                  Quản lý chương trình học →
                 </Link>
               </div>
 
@@ -914,7 +915,7 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
                 href={currentUser?.role === "admin" ? "/admin/subjects" : "/instructor/subjects"}
                 className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition"
               >
-                Quản lý cây chủ đề
+                Quản lý chương trình học
               </Link>
             </div>
           </div>
@@ -1632,6 +1633,7 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
           currentSubjectId={selectedSubject?._id}
           defaultTopicId={targetCreationTopicId}
           defaultTab={addModalTab}
+          showSpecializationLink={currentUser?.role === "instructor"}
           onSuccess={() => {
             if (viewLevel === "questions") {
               reloadQuestionsList();

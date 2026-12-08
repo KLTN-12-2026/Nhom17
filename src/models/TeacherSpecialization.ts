@@ -1,4 +1,6 @@
 import mongoose, { models, Schema, Document } from "mongoose";
+import type { SpecializationEvidenceFile } from "@/lib/cloudinary-specialization-evidence";
+import { specializationEvidenceKinds } from "@/lib/specialization-evidence";
 
 export type SpecializationStatus = "pending" | "approved" | "rejected";
 
@@ -10,6 +12,7 @@ export interface ITeacherSpecialization extends Document {
   submitted_at: Date;
   reviewed_by?: mongoose.Types.ObjectId | null;
   reviewed_at?: Date | null;
+  evidence?: SpecializationEvidenceFile;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -53,6 +56,18 @@ const TeacherSpecializationSchema = new Schema<ITeacherSpecialization>(
       type: Date,
       default: null,
     },
+    evidence: {
+      type: new Schema<SpecializationEvidenceFile>(
+        {
+          kind: { type: String, enum: specializationEvidenceKinds, required: true },
+          public_id: { type: String, required: true },
+          resource_type: { type: String, enum: ["image"], required: true },
+          format: { type: String, enum: ["pdf", "jpg", "png", "webp"], required: true },
+        },
+        { _id: false },
+      ),
+      default: undefined,
+    },
   },
   {
     timestamps: true,
@@ -64,6 +79,16 @@ TeacherSpecializationSchema.index(
   { unique: true },
 );
 TeacherSpecializationSchema.index({ user_id: 1, status: 1 });
+
+// A model cached before a development reload would silently drop evidence from updates.
+const cachedSpecializationModel = models.TeacherSpecialization;
+if (
+  process.env.NODE_ENV === "development" &&
+  cachedSpecializationModel &&
+  !cachedSpecializationModel.schema.path("evidence")
+) {
+  mongoose.deleteModel("TeacherSpecialization");
+}
 
 export const TeacherSpecialization =
   models.TeacherSpecialization ||

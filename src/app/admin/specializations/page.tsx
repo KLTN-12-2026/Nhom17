@@ -71,6 +71,7 @@ export default async function AdminSpecializationsPage() {
           ? new Date(row.reviewed_at).toISOString()
           : null,
         reviewed_by_name: reviewer?.name || null,
+        evidence_kind: row.evidence?.kind,
       };
     })
     .filter((item) => !item.teacher_is_deleted);

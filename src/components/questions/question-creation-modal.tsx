@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useMemo } from "react";
+import Link from "next/link";
 import {
   parseQuestionsFromText,
   parseQuestionsFromExcel,
@@ -46,6 +47,7 @@ interface QuestionCreationModalProps {
   currentSubjectId?: string;
   defaultTopicId?: string;
   defaultTab?: "manual" | "file" | "ai";
+  showSpecializationLink?: boolean;
   onSuccess: () => void;
 }
 
@@ -57,16 +59,21 @@ export default function QuestionCreationModal({
   currentSubjectId,
   defaultTopicId = "",
   defaultTab = "manual",
+  showSpecializationLink = false,
   onSuccess,
 }: QuestionCreationModalProps) {
   const [activeTab, setActiveTab] = useState<"manual" | "file" | "ai">(defaultTab);
 
   // 1. Xác định môn học đang chọn (Ưu tiên: currentSubjectId -> môn chứa defaultTopicId -> môn đầu tiên)
   const [activeSubjectId, setActiveSubjectId] = useState<string>(() => {
-    if (currentSubjectId) return String(currentSubjectId);
+    if (currentSubjectId && subjects.some((subject) => String(subject._id) === String(currentSubjectId))) {
+      return String(currentSubjectId);
+    }
     if (defaultTopicId) {
       const found = topics.find((t) => String(t._id) === String(defaultTopicId));
-      if (found) return String(found.subject_id);
+      if (found && subjects.some((subject) => String(subject._id) === String(found.subject_id))) {
+        return String(found.subject_id);
+      }
     }
     return subjects[0]?._id ? String(subjects[0]._id) : "";
   });
@@ -151,6 +158,7 @@ export default function QuestionCreationModal({
 
   // Bộ chuyển đổi Môn học
   const handleSubjectChange = (newSubId: string) => {
+    if (newSubId === activeSubjectId) return;
     setActiveSubjectId(newSubId);
     const subTopics = topics.filter((t) => String(t.subject_id) === String(newSubId));
     const idSet = new Set(subTopics.map((t) => String(t._id)));
@@ -158,7 +166,7 @@ export default function QuestionCreationModal({
     const newRootId = firstRoot?._id || "";
     setSelectedRootId(newRootId);
     const firstChild = subTopics.find((t) => String(t.parent_id) === String(newRootId));
-    setSelectedTopicId(firstChild?._id || newRootId);
+    handleLessonChange(firstChild?._id || newRootId);
   };
 
   // Bộ chuyển đổi Chương lớn
@@ -167,15 +175,19 @@ export default function QuestionCreationModal({
     const kids = childrenMap.get(String(newRootId)) || [];
     kids.sort((a, b) => a.topic_name.localeCompare(b.topic_name, "vi"));
     if (kids.length > 0) {
-      setSelectedTopicId(kids[0]._id);
+      handleLessonChange(kids[0]._id);
     } else {
-      setSelectedTopicId(newRootId);
+      handleLessonChange(newRootId);
     }
   };
 
   // Bộ chuyển đổi Bài học cụ thể
   const handleLessonChange = (newTopicId: string) => {
+    if (newTopicId === selectedTopicId) return;
     setSelectedTopicId(newTopicId);
+    setAiGeneratedQuestions([]);
+    setAiStep("input");
+    setAiError("");
   };
 
   // =========================================================================
@@ -591,6 +603,8 @@ export default function QuestionCreationModal({
     }
   };
 
+  const isChangingTargetDisabled = manualSubmitting || isSavingImport || isAiGenerating || isAiSaving;
+
   if (!isOpen) return null;
 
   return (
@@ -618,24 +632,30 @@ export default function QuestionCreationModal({
         {/* Target Topic Selection Bar (Phân tầng liên hoàn: Môn -> Chương -> Bài) */}
         <div className="px-4 sm:px-5 py-2.5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 flex flex-wrap items-center gap-3 shrink-0 text-xs">
           {/* 1. Môn học */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            <span className="font-semibold text-slate-600 dark:text-slate-400">Môn:</span>
-            {subjects.length > 1 ? (
+          <div className="space-y-1">
+            <label className="flex items-center gap-1.5 font-semibold text-slate-600 dark:text-slate-400">
+              Môn học
               <select
                 value={activeSubjectId}
                 onChange={(e) => handleSubjectChange(e.target.value)}
-                className="text-xs py-1 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-semibold focus:outline-none focus:border-slate-400 cursor-pointer shadow-2xs"
+                disabled={subjects.length < 2 || isChangingTargetDisabled}
+                className="min-w-36 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:disabled:bg-slate-900"
               >
+                {subjects.length === 0 && <option value="">Chưa có môn học</option>}
                 {subjects.map((sub) => (
                   <option key={sub._id} value={sub._id}>
                     {sub.subject_name}
                   </option>
                 ))}
               </select>
-            ) : (
-              <span className="font-semibold text-slate-900 dark:text-white px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
-                {subjects.find((s) => String(s._id) === String(activeSubjectId))?.subject_name || "Môn học"}
-              </span>
+            </label>
+            {showSpecializationLink && (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {subjects.length === 1 ? "Bạn có 1 môn đã được duyệt." : "Danh sách chỉ hiện môn đã được duyệt."}{" "}
+                <Link href="/instructor/profile#chuyen-mon-giao-vien" className="underline">
+                  Xem chuyên môn
+                </Link>
+              </p>
             )}
           </div>
 
@@ -647,6 +667,7 @@ export default function QuestionCreationModal({
             <select
               value={selectedRootId}
               onChange={(e) => handleChapterChange(e.target.value)}
+              disabled={rootChapters.length === 0 || isChangingTargetDisabled}
               className="w-full text-xs py-1 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-medium focus:outline-none focus:border-slate-400 cursor-pointer shadow-2xs truncate"
             >
               {rootChapters.length > 0 ? (
@@ -670,8 +691,10 @@ export default function QuestionCreationModal({
                 <select
                   value={selectedTopicId}
                   onChange={(e) => handleLessonChange(e.target.value)}
+                  disabled={isChangingTargetDisabled}
                   className="w-full text-xs py-1 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-medium focus:outline-none focus:border-slate-400 cursor-pointer shadow-2xs truncate"
                 >
+                  <option value={selectedRootId}>Cả chương</option>
                   {currentChapterLessons.map((lesson) => (
                     <option key={lesson._id} value={lesson._id}>
                       {lesson.label}

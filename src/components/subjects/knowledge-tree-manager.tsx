@@ -1297,7 +1297,7 @@ export default function KnowledgeTreeManager({
               Chưa chọn môn học nào
             </h3>
             <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-              Hãy chọn một môn học ở danh mục phía trên hoặc tạo môn học mới để bắt đầu quản lý cây chủ đề kiến thức.
+              Hãy chọn một môn học ở danh mục phía trên hoặc tạo môn học mới để bắt đầu quản lý chương trình học kiến thức.
             </p>
           </div>
         ) : (

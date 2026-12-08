@@ -30,7 +30,7 @@ export default async function AdminUsersPage({ searchParams }: AdminUsersPagePro
   await connectDB();
   const rawUsers = await User.find({})
     .select(
-      "name email phone_number role status is_active is_deleted deleted_at locked_at createdAt",
+      "name email phone_number role status is_active is_deleted deleted_at locked_at createdAt updatedAt",
     )
     .sort({ createdAt: -1 })
     .lean();
@@ -57,6 +57,7 @@ export default async function AdminUsersPage({ searchParams }: AdminUsersPagePro
       locked_at: u.locked_at ? new Date(u.locked_at).toISOString() : null,
       specializations: [...new Set(specs.map(({ subject_name }) => subject_name))],
       createdAt: u.createdAt ? new Date(u.createdAt).toISOString() : undefined,
+      updatedAt: u.updatedAt ? new Date(u.updatedAt).toISOString() : undefined,
     };
 
     if (item.is_deleted) {
