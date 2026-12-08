@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useMemo } from "react";
+import Link from "next/link";
 import {
   parseQuestionsFromText,
   parseQuestionsFromExcel,
@@ -46,6 +47,7 @@ interface QuestionCreationModalProps {
   currentSubjectId?: string;
   defaultTopicId?: string;
   defaultTab?: "manual" | "file" | "ai";
+  showSpecializationLink?: boolean;
   onSuccess: () => void;
 }
 
@@ -57,16 +59,21 @@ export default function QuestionCreationModal({
   currentSubjectId,
   defaultTopicId = "",
   defaultTab = "manual",
+  showSpecializationLink = false,
   onSuccess,
 }: QuestionCreationModalProps) {
   const [activeTab, setActiveTab] = useState<"manual" | "file" | "ai">(defaultTab);
 
   // 1. Xác định môn học đang chọn (Ưu tiên: currentSubjectId -> môn chứa defaultTopicId -> môn đầu tiên)
   const [activeSubjectId, setActiveSubjectId] = useState<string>(() => {
-    if (currentSubjectId) return String(currentSubjectId);
+    if (currentSubjectId && subjects.some((subject) => String(subject._id) === String(currentSubjectId))) {
+      return String(currentSubjectId);
+    }
     if (defaultTopicId) {
       const found = topics.find((t) => String(t._id) === String(defaultTopicId));
-      if (found) return String(found.subject_id);
+      if (found && subjects.some((subject) => String(subject._id) === String(found.subject_id))) {
+        return String(found.subject_id);
+      }
     }
     return subjects[0]?._id ? String(subjects[0]._id) : "";
   });
@@ -151,6 +158,7 @@ export default function QuestionCreationModal({
 
   // Bộ chuyển đổi Môn học
   const handleSubjectChange = (newSubId: string) => {
+    if (newSubId === activeSubjectId) return;
     setActiveSubjectId(newSubId);
     const subTopics = topics.filter((t) => String(t.subject_id) === String(newSubId));
     const idSet = new Set(subTopics.map((t) => String(t._id)));
@@ -158,7 +166,7 @@ export default function QuestionCreationModal({
     const newRootId = firstRoot?._id || "";
     setSelectedRootId(newRootId);
     const firstChild = subTopics.find((t) => String(t.parent_id) === String(newRootId));
-    setSelectedTopicId(firstChild?._id || newRootId);
+    handleLessonChange(firstChild?._id || newRootId);
   };
 
   // Bộ chuyển đổi Chương lớn
@@ -167,15 +175,19 @@ export default function QuestionCreationModal({
     const kids = childrenMap.get(String(newRootId)) || [];
     kids.sort((a, b) => a.topic_name.localeCompare(b.topic_name, "vi"));
     if (kids.length > 0) {
-      setSelectedTopicId(kids[0]._id);
+      handleLessonChange(kids[0]._id);
     } else {
-      setSelectedTopicId(newRootId);
+      handleLessonChange(newRootId);
     }
   };
 
   // Bộ chuyển đổi Bài học cụ thể
   const handleLessonChange = (newTopicId: string) => {
+    if (newTopicId === selectedTopicId) return;
     setSelectedTopicId(newTopicId);
+    setAiGeneratedQuestions([]);
+    setAiStep("input");
+    setAiError("");
   };
 
   // =========================================================================
@@ -183,6 +195,8 @@ export default function QuestionCreationModal({
   // =========================================================================
   const [manualContent, setManualContent] = useState("");
   const [manualDifficulty, setManualDifficulty] = useState<"easy" | "medium" | "hard">("medium");
+  const [accessScope, setAccessScope] = useState<"public" | "roadmap_only">("public");
+  const [manualStatus, setManualStatus] = useState<"public" | "private">("public");
   const [manualExplanation, setManualExplanation] = useState("");
   const [manualOptions, setManualOptions] = useState<Option[]>([
     { option_label: "A", content: "", is_correct: true },
@@ -241,8 +255,10 @@ export default function QuestionCreationModal({
           topic_id: selectedTopicId,
           content: manualContent.trim(),
           difficulty_level: manualDifficulty,
+          status: manualStatus,
           explanation: manualExplanation.trim(),
           is_ai_generated: false,
+          access_scope: accessScope,
           options: manualOptions,
         }),
       });
@@ -276,6 +292,7 @@ export default function QuestionCreationModal({
   const [importPastedText, setImportPastedText] = useState("");
   const [isParsingFile, setIsParsingFile] = useState(false);
   const [parsedQuestions, setParsedQuestions] = useState<ParsedQuestion[]>([]);
+  const [importStatus, setImportStatus] = useState<"public" | "private">("public");
   const [importError, setImportError] = useState("");
   const [isSavingImport, setIsSavingImport] = useState(false);
 
@@ -392,9 +409,12 @@ export default function QuestionCreationModal({
         body: JSON.stringify({
           topic_id: selectedTopicId,
           is_ai_generated: false,
+          access_scope: accessScope,
+          status: importStatus,
           questions: validSelected.map((q) => ({
             content: q.content,
             difficulty_level: q.difficulty_level,
+            status: q.status || importStatus,
             explanation: q.explanation,
             options: q.options,
           })),
@@ -435,6 +455,7 @@ export default function QuestionCreationModal({
   const [aiError, setAiError] = useState("");
   const [aiStep, setAiStep] = useState<"input" | "preview">("input");
   const [aiGeneratedQuestions, setAiGeneratedQuestions] = useState<GeneratedPreviewQuestion[]>([]);
+  const [aiStatus, setAiStatus] = useState<"public" | "private">("public");
   const [isAiSaving, setIsAiSaving] = useState(false);
 
   const handleAiDocUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -552,9 +573,12 @@ export default function QuestionCreationModal({
         body: JSON.stringify({
           topic_id: selectedTopicId,
           is_ai_generated: true,
+          access_scope: accessScope,
+          status: aiStatus,
           questions: selectedList.map((q) => ({
             content: q.content,
             difficulty_level: q.difficulty_level,
+            status: aiStatus,
             explanation: q.explanation,
             options: q.options,
           })),
@@ -578,6 +602,8 @@ export default function QuestionCreationModal({
       setIsAiSaving(false);
     }
   };
+
+  const isChangingTargetDisabled = manualSubmitting || isSavingImport || isAiGenerating || isAiSaving;
 
   if (!isOpen) return null;
 
@@ -606,24 +632,30 @@ export default function QuestionCreationModal({
         {/* Target Topic Selection Bar (Phân tầng liên hoàn: Môn -> Chương -> Bài) */}
         <div className="px-4 sm:px-5 py-2.5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 flex flex-wrap items-center gap-3 shrink-0 text-xs">
           {/* 1. Môn học */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            <span className="font-semibold text-slate-600 dark:text-slate-400">Môn:</span>
-            {subjects.length > 1 ? (
+          <div className="space-y-1">
+            <label className="flex items-center gap-1.5 font-semibold text-slate-600 dark:text-slate-400">
+              Môn học
               <select
                 value={activeSubjectId}
                 onChange={(e) => handleSubjectChange(e.target.value)}
-                className="text-xs py-1 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-semibold focus:outline-none focus:border-slate-400 cursor-pointer shadow-2xs"
+                disabled={subjects.length < 2 || isChangingTargetDisabled}
+                className="min-w-36 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:disabled:bg-slate-900"
               >
+                {subjects.length === 0 && <option value="">Chưa có môn học</option>}
                 {subjects.map((sub) => (
                   <option key={sub._id} value={sub._id}>
                     {sub.subject_name}
                   </option>
                 ))}
               </select>
-            ) : (
-              <span className="font-semibold text-slate-900 dark:text-white px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
-                {subjects.find((s) => String(s._id) === String(activeSubjectId))?.subject_name || "Môn học"}
-              </span>
+            </label>
+            {showSpecializationLink && (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {subjects.length === 1 ? "Bạn có 1 môn đã được duyệt." : "Danh sách chỉ hiện môn đã được duyệt."}{" "}
+                <Link href="/instructor/profile#chuyen-mon-giao-vien" className="underline">
+                  Xem chuyên môn
+                </Link>
+              </p>
             )}
           </div>
 
@@ -635,6 +667,7 @@ export default function QuestionCreationModal({
             <select
               value={selectedRootId}
               onChange={(e) => handleChapterChange(e.target.value)}
+              disabled={rootChapters.length === 0 || isChangingTargetDisabled}
               className="w-full text-xs py-1 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-medium focus:outline-none focus:border-slate-400 cursor-pointer shadow-2xs truncate"
             >
               {rootChapters.length > 0 ? (
@@ -658,8 +691,10 @@ export default function QuestionCreationModal({
                 <select
                   value={selectedTopicId}
                   onChange={(e) => handleLessonChange(e.target.value)}
+                  disabled={isChangingTargetDisabled}
                   className="w-full text-xs py-1 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-medium focus:outline-none focus:border-slate-400 cursor-pointer shadow-2xs truncate"
                 >
+                  <option value={selectedRootId}>Cả chương</option>
                   {currentChapterLessons.map((lesson) => (
                     <option key={lesson._id} value={lesson._id}>
                       {lesson.label}
@@ -670,8 +705,20 @@ export default function QuestionCreationModal({
             </>
           )}
 
-          <div className="text-[11px] text-slate-400 shrink-0 ml-auto hidden xl:inline">
-            Câu hỏi sẽ được gắn vào chuyên đề này
+          <div className="flex items-center gap-1.5 ml-auto">
+            <span className="font-medium text-slate-600 dark:text-slate-400 shrink-0">
+              Hiển thị:
+            </span>
+            <select
+              value={accessScope}
+              onChange={(e) =>
+                setAccessScope(e.target.value as "public" | "roadmap_only")
+              }
+              className="text-xs py-1 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-semibold focus:outline-none cursor-pointer shadow-2xs"
+            >
+              <option value="public">Công khai (Demo / Tự luyện miễn phí)</option>
+              <option value="roadmap_only">Độc quyền Lộ trình (Mở khi mua)</option>
+            </select>
           </div>
         </div>
 
@@ -762,6 +809,17 @@ export default function QuestionCreationModal({
                       <option value="easy">Dễ (Nhận biết)</option>
                       <option value="medium">Trung bình (Thông hiểu)</option>
                       <option value="hard">Khó (Vận dụng cao)</option>
+                    </select>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-xs">
+                    <span className="text-slate-500">Trạng thái:</span>
+                    <select
+                      value={manualStatus}
+                      onChange={(e) => setManualStatus(e.target.value as "public" | "private")}
+                      className="py-1 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                    >
+                      <option value="public">Công khai (Tự luyện)</option>
+                      <option value="private">Riêng tư (Chỉ tạo đề)</option>
                     </select>
                   </div>
                 </div>
@@ -1007,7 +1065,22 @@ export default function QuestionCreationModal({
                       {parsedQuestions.filter((q) => q.isValid).length} câu - Đã chọn:{" "}
                       {parsedQuestions.filter((q) => q.selected && q.isValid).length} câu)
                     </span>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={importStatus}
+                        onChange={(e) => {
+                          const nextStatus = e.target.value as "public" | "private";
+                          setImportStatus(nextStatus);
+                          setParsedQuestions((prev) =>
+                            prev.map((q) => ({ ...q, status: nextStatus }))
+                          );
+                        }}
+                        className="px-2.5 py-1 text-xs bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded border border-slate-200 dark:border-slate-600 font-medium cursor-pointer"
+                        title="Trạng thái áp dụng cho các câu hỏi nạp vào kho"
+                      >
+                        <option value="public">Công khai (Tự luyện)</option>
+                        <option value="private">Riêng tư (Chỉ tạo đề)</option>
+                      </select>
                       <button
                         type="button"
                         onClick={() => toggleSelectAllParsed(true)}
@@ -1437,7 +1510,16 @@ export default function QuestionCreationModal({
                       AI đã tạo {aiGeneratedQuestions.length} câu hỏi. (Đã chọn{" "}
                       {aiGeneratedQuestions.filter((q) => q.selected).length} câu để lưu)
                     </span>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={aiStatus}
+                        onChange={(e) => setAiStatus(e.target.value as "public" | "private")}
+                        className="px-2.5 py-1 bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-lg border border-slate-200 dark:border-slate-600 font-medium cursor-pointer"
+                        title="Trạng thái lưu vào kho câu hỏi"
+                      >
+                        <option value="public">Công khai (Tự luyện)</option>
+                        <option value="private">Riêng tư (Chỉ tạo đề)</option>
+                      </select>
                       <button
                         type="button"
                         onClick={() => toggleSelectAllAi(true)}

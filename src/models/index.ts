@@ -5,6 +5,7 @@
 
 // Phân hệ 1: Người Dùng & Tài Khoản
 export * from "./User";
+export * from "./TeacherSpecialization";
 export * from "./PasswordResetToken";
 export * from "./EmailVerificationOtp";
 

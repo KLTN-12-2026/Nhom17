@@ -14,6 +14,7 @@ interface ExamOption {
   subject_id?: {
     _id: string;
     subject_name: string;
+    is_locked?: boolean;
   } | null;
 }
 
@@ -43,6 +44,7 @@ interface RoomItem {
     max_score: number;
     subject_id?: {
       subject_name: string;
+      is_locked?: boolean;
     } | null;
   } | null;
 }
@@ -152,19 +154,22 @@ export default function InstructorRoomsManager({
         setStudents(studentsData.students);
       }
       if (examsData.success && Array.isArray(examsData.exams)) {
-        setPublishedExams(examsData.exams);
+        const writableExams = (examsData.exams as ExamOption[]).filter(
+          (e) => !e.subject_id?.is_locked,
+        );
+        setPublishedExams(writableExams);
         if (initialExamId) {
-          const matched = examsData.exams.find(
+          const matched = writableExams.find(
             (e: ExamOption) => e._id === initialExamId
           );
           if (matched) {
             setSelectedExamId(matched._id);
             setCustomDuration(String(matched.duration_minutes));
           }
-        } else if (examsData.exams.length > 0) {
-          setSelectedExamId((prev) => prev || examsData.exams[0]._id);
+        } else if (writableExams.length > 0) {
+          setSelectedExamId((prev) => prev || writableExams[0]._id);
           setCustomDuration(
-            (prev) => prev || String(examsData.exams[0].duration_minutes)
+            (prev) => prev || String(writableExams[0].duration_minutes)
           );
         }
       }
@@ -192,19 +197,22 @@ export default function InstructorRoomsManager({
           setStudents(studentsData.students);
         }
         if (examsData.success && Array.isArray(examsData.exams)) {
-          setPublishedExams(examsData.exams);
+          const writableExams = (examsData.exams as ExamOption[]).filter(
+            (e) => !e.subject_id?.is_locked,
+          );
+          setPublishedExams(writableExams);
           if (initialExamId) {
-            const matched = examsData.exams.find(
+            const matched = writableExams.find(
               (e: ExamOption) => e._id === initialExamId
             );
             if (matched) {
               setSelectedExamId(matched._id);
               setCustomDuration(String(matched.duration_minutes));
             }
-          } else if (examsData.exams.length > 0) {
-            setSelectedExamId((prev) => prev || examsData.exams[0]._id);
+          } else if (writableExams.length > 0) {
+            setSelectedExamId((prev) => prev || writableExams[0]._id);
             setCustomDuration(
-              (prev) => prev || String(examsData.exams[0].duration_minutes)
+              (prev) => prev || String(writableExams[0].duration_minutes)
             );
           }
         }
@@ -642,11 +650,18 @@ export default function InstructorRoomsManager({
                     Đề thi: {exam?.title || "Đề thi đã bị xóa"}
                   </p>
 
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-2.5">
-                    {exam?.total_questions || 0} câu •{" "}
-                    {room.status === "waiting"
-                      ? `${durationMin} phút`
-                      : `${exam?.duration_minutes || durationMin} phút`}
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-2.5 flex items-center flex-wrap gap-1.5">
+                    <span>
+                      {exam?.total_questions || 0} câu •{" "}
+                      {room.status === "waiting"
+                        ? `${durationMin} phút`
+                        : `${exam?.duration_minutes || durationMin} phút`}
+                    </span>
+                    {exam?.subject_id?.is_locked && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60 text-[10px] font-semibold">
+                        Môn đã khóa
+                      </span>
+                    )}
                   </p>
 
                   <div className="mb-3 rounded-lg bg-slate-50/70 dark:bg-slate-800/30 border border-slate-100 dark:border-slate-800 px-3 py-2 text-[11px] text-slate-600 dark:text-slate-400 space-y-1">
@@ -758,7 +773,7 @@ export default function InstructorRoomsManager({
                     Chưa có đề thi nào ở trạng thái &ldquo;Đã xuất bản&rdquo;.
                   </p>
                   <p>
-                    Vui lòng vào mục Quản lý đề thi và bật xuất bản ít nhất 1 đề thi trước khi mở phòng.
+                    Vui lòng vào mục Quản lý đề thi và bật xuất bản ít nhất 1 đề thi thuộc chuyên môn đã được phê duyệt trước khi mở phòng.
                   </p>
                   <Link
                     href="/instructor/exams"

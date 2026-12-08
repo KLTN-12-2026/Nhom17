@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, ReactNode, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   isValidOptionalPhoneNumber,
@@ -16,6 +16,7 @@ interface ProfileFormProps {
   dateOfBirth: string;
   role: "student" | "instructor" | "admin";
   startDate: string;
+  extraSection?: ReactNode;
 }
 
 interface ProfileResponse {
@@ -63,6 +64,7 @@ export default function ProfileForm({
   dateOfBirth: initialDateOfBirth,
   role,
   startDate,
+  extraSection,
 }: ProfileFormProps) {
   const router = useRouter();
   const [name, setName] = useState(initialName);
@@ -86,15 +88,19 @@ export default function ProfileForm({
     setIsSaving(true);
 
     try {
+      const payload: Record<string, unknown> = {
+        name,
+        phone_number: normalizePhoneNumber(phoneNumber),
+        date_of_birth: dateOfBirth,
+      };
+      if (role !== "admin") {
+        payload.school_name = schoolName;
+      }
+
       const response = await fetch("/api/profile", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name,
-          phone_number: normalizePhoneNumber(phoneNumber),
-          school_name: schoolName,
-          date_of_birth: dateOfBirth,
-        }),
+        body: JSON.stringify(payload),
       });
 
       let result: ProfileResponse;
@@ -249,23 +255,25 @@ export default function ProfileForm({
               />
             </label>
 
-            <label className="block sm:col-span-2">
-              <span className="mb-2 block text-sm font-semibold text-slate-700 dark:text-slate-300">
-                Tên trường
-              </span>
-              <input
-                autoComplete="organization"
-                maxLength={150}
-                name="school_name"
-                onChange={(event) => setSchoolName(event.target.value)}
-                value={schoolName}
-                placeholder="Nhập tên trường"
-                type="text"
-                className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 hover:border-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:hover:border-slate-600"
-              />
-            </label>
+            {role !== "admin" && (
+              <label className="block sm:col-span-2">
+                <span className="mb-2 block text-sm font-semibold text-slate-700 dark:text-slate-300">
+                  Tên trường
+                </span>
+                <input
+                  autoComplete="organization"
+                  maxLength={150}
+                  name="school_name"
+                  onChange={(event) => setSchoolName(event.target.value)}
+                  value={schoolName}
+                  placeholder="Nhập tên trường"
+                  type="text"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 hover:border-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:hover:border-slate-600"
+                />
+              </label>
+            )}
 
-            <label className="block">
+            <label className={`block ${role === "admin" ? "sm:col-span-2" : ""}`}>
               <span className="mb-2 block text-sm font-semibold text-slate-700 dark:text-slate-300">
                 Số điện thoại
               </span>
@@ -384,6 +392,8 @@ export default function ProfileForm({
           </section>
         </aside>
       </div>
+
+      {extraSection}
     </div>
   );
 }

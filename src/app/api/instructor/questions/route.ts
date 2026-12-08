@@ -1,6 +1,11 @@
 import { connectDB } from "@/lib/db";
 import { Question, Topic, Subject } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
+import {
+  assertInstructorCanAccessSubjects,
+  assertInstructorCanAccessTopic,
+  getAllowedTopicIdsForInstructor,
+} from "@/lib/specialization-guard";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -14,7 +19,9 @@ const createQuestionSchema = z.object({
   topic_id: z.string().min(1, "Vui lòng chọn chủ đề"),
   content: z.string().trim().min(5, "Nội dung câu hỏi phải có ít nhất 5 ký tự"),
   difficulty_level: z.enum(["easy", "medium", "hard"]).default("medium"),
+  status: z.enum(["public", "private"]).default("public"),
   is_ai_generated: z.boolean().default(false),
+  access_scope: z.enum(["public", "roadmap_only"]).default("public"),
   explanation: z.string().trim().optional().default(""),
   options: z.array(optionSchema).length(4, "Mỗi câu hỏi bắt buộc phải có đúng 4 phương án lựa chọn (A, B, C, D)"),
 });
@@ -24,8 +31,8 @@ const createQuestionSchema = z.object({
  * Lấy danh sách câu hỏi kèm bộ lọc (chủ đề, môn học, độ khó, tìm kiếm từ khóa)
  */
 export async function GET(request: Request) {
-  const { errorResponse } = await checkApiAuthorization(["instructor", "admin"]);
-  if (errorResponse) return errorResponse;
+  const { user, errorResponse } = await checkApiAuthorization(["instructor", "admin"]);
+  if (errorResponse || !user) return errorResponse;
 
   await connectDB();
 
@@ -33,8 +40,10 @@ export async function GET(request: Request) {
   const topicId = searchParams.get("topic_id");
   const subjectId = searchParams.get("subject_id");
   const difficulty = searchParams.get("difficulty");
+  const status = searchParams.get("status");
   const isAi = searchParams.get("is_ai_generated");
-  const search = searchParams.get("search");
+  const accessScope = searchParams.get("access_scope");
+  const search = searchParams.get("search") || searchParams.get("q");
 
   // Xây dựng query filter
   const filter: Record<string, unknown> = {};
@@ -43,11 +52,26 @@ export async function GET(request: Request) {
     filter.difficulty_level = difficulty;
   }
 
+  if (status === "private") {
+    filter.status = "private";
+  } else if (status === "public") {
+    filter.status = { $ne: "private" };
+  }
+
   if (isAi !== null && isAi !== undefined && isAi !== "") {
     filter.is_ai_generated = isAi === "true";
   }
 
+  if (accessScope === "public") {
+    filter.access_scope = { $ne: "roadmap_only" };
+  } else if (accessScope === "roadmap_only") {
+    filter.access_scope = "roadmap_only";
+  }
+
   if (topicId) {
+    const specError = await assertInstructorCanAccessTopic(user, topicId);
+    if (specError) return specError;
+
     // Bao gồm cả các câu hỏi thuộc nhánh chuyên đề con của topicId (nếu topicId là Chương / chủ đề cha)
     const rootTopic = await Topic.findById(topicId).select("_id subject_id").lean();
     if (rootTopic) {
@@ -77,14 +101,30 @@ export async function GET(request: Request) {
       filter.topic_id = topicId;
     }
   } else if (subjectId) {
+    const specError = await assertInstructorCanAccessSubjects(user, [subjectId]);
+    if (specError) return specError;
+
     // Nếu lọc theo môn học, tìm tất cả topic thuộc môn học đó
     const topics = await Topic.find({ subject_id: subjectId }).select("_id").lean();
     const topicIds = topics.map((t) => t._id);
     filter.topic_id = { $in: topicIds };
+  } else if (user.role === "instructor") {
+    const allowedTopicIds = await getAllowedTopicIdsForInstructor(user);
+    if (allowedTopicIds && allowedTopicIds.length === 0) {
+      return NextResponse.json({
+        success: true,
+        total: 0,
+        questions: [],
+      });
+    }
+    if (allowedTopicIds) {
+      filter.topic_id = { $in: allowedTopicIds };
+    }
   }
 
   if (search && search.trim()) {
-    filter.content = { $regex: search.trim(), $options: "i" };
+    const escapedSearch = search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    filter.content = { $regex: escapedSearch, $options: "i" };
   }
 
   const questions = await Question.find(filter)
@@ -115,7 +155,7 @@ export async function GET(request: Request) {
  */
 export async function POST(request: Request) {
   const { user, errorResponse } = await checkApiAuthorization(["instructor", "admin"]);
-  if (errorResponse) return errorResponse;
+  if (errorResponse || !user) return errorResponse;
 
   try {
     const body = await request.json();
@@ -132,10 +172,19 @@ export async function POST(request: Request) {
 
     await connectDB();
 
+    const specError = await assertInstructorCanAccessTopic(
+      user,
+      validatedData.topic_id,
+      { mode: "write" },
+    );
+    if (specError) return specError;
+
     const newQuestion = await Question.create({
       ...validatedData,
       created_by: user?.id,
     });
+
+    await newQuestion.populate("created_by", "name email");
 
     return NextResponse.json(
       {

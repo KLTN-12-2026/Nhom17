@@ -1,14 +1,20 @@
 import { connectDB } from "@/lib/db";
 import { Question } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
+import {
+  assertInstructorCanAccessTopic,
+  getApprovedSubjectIdsForUser,
+} from "@/lib/specialization-guard";
 import { NextResponse } from "next/server";
 
 interface IncomingQuestion {
   content: string;
   difficulty_level: "easy" | "medium" | "hard";
+  status?: "public" | "private";
   explanation?: string;
   topic_id?: string;
   is_ai_generated?: boolean;
+  access_scope?: "public" | "roadmap_only";
   options: {
     option_label: string;
     content: string;
@@ -22,11 +28,17 @@ interface IncomingQuestion {
  */
 export async function POST(request: Request) {
   const { user, errorResponse } = await checkApiAuthorization(["instructor", "admin"]);
-  if (errorResponse) return errorResponse;
+  if (errorResponse || !user) return errorResponse;
 
   try {
     const body = await request.json();
-    const { questions, topic_id, is_ai_generated: batchIsAi } = body;
+    const {
+      questions,
+      topic_id,
+      is_ai_generated: batchIsAi,
+      status: batchStatus,
+      access_scope: batchAccessScope,
+    } = body;
 
     if (!questions || !Array.isArray(questions) || questions.length === 0) {
       return NextResponse.json(
@@ -81,12 +93,27 @@ export async function POST(request: Request) {
         ? q.is_ai_generated 
         : (typeof batchIsAi === "boolean" ? batchIsAi : false);
 
+      const resolvedScope =
+        q.access_scope === "roadmap_only" || q.access_scope === "public"
+          ? q.access_scope
+          : batchAccessScope === "roadmap_only"
+            ? "roadmap_only"
+            : "public";
+      const resolvedStatus =
+        q.status === "private" || q.status === "public"
+          ? q.status
+          : batchStatus === "private"
+            ? "private"
+            : "public";
+
       validatedDocs.push({
         topic_id: q.topic_id || topic_id,
         created_by: user?.id,
         content: q.content.trim(),
         difficulty_level: ["easy", "medium", "hard"].includes(q.difficulty_level) ? q.difficulty_level : "medium",
+        status: resolvedStatus,
         is_ai_generated: isAi,
+        access_scope: resolvedScope,
         explanation: q.explanation?.trim() || "",
         options: q.options.map((opt, idx) => ({
           option_label: opt.option_label || ["A", "B", "C", "D"][idx],
@@ -97,6 +124,18 @@ export async function POST(request: Request) {
     }
 
     await connectDB();
+
+    const uniqueTopicIds = Array.from(
+      new Set(validatedDocs.map((doc) => String(doc.topic_id)).filter(Boolean))
+    );
+    const approved = await getApprovedSubjectIdsForUser(user);
+    for (const tid of uniqueTopicIds) {
+      const specError = await assertInstructorCanAccessTopic(user, tid, {
+        mode: "write",
+        approved,
+      });
+      if (specError) return specError;
+    }
 
     const createdQuestions = await Question.insertMany(validatedDocs);
 

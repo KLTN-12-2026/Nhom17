@@ -12,6 +12,7 @@ export interface ParsedQuestion {
   selected: boolean;
   content: string;
   difficulty_level: "easy" | "medium" | "hard";
+  status?: "public" | "private";
   explanation: string;
   options: ParsedOption[];
   isValid: boolean;
@@ -89,9 +90,10 @@ export function detectDifficultyFromContent(content: string): "easy" | "medium" 
  * [Độ khó]: Dễ | Trung bình | Khó
  */
 export function parseQuestionsFromText(text: string): ParsedQuestion[] {
-  if (!text || !text.trim()) return [];
+  const cleanedText = (text || "").replace(/^\uFEFF/, "");
+  if (!cleanedText.trim()) return [];
 
-  const lines = text.split(/\r?\n/).map((l) => l.trim());
+  const lines = cleanedText.split(/\r?\n/).map((l) => l.trim());
   const parsedList: ParsedQuestion[] = [];
 
   let currentQuestion: Partial<ParsedQuestion> | null = null;
@@ -103,12 +105,14 @@ export function parseQuestionsFromText(text: string): ParsedQuestion[] {
   const questionStartRegex = /^(?:câu|bài|\d+)[\s.:/)]+/i;
   // Regex nhận diện phương án A, B, C, D (có thể có dấu * ở đầu chỉ đáp án đúng)
   const optionRegex = /^([*•]?)\s*([A-D])[\s.:/)]+\s*(.*)$/i;
-  // Regex nhận diện dòng Đáp án đúng riêng biệt: "Đáp án: A", "Đ/a: B", "Key: C"
-  const answerRegex = /^(?:đáp\s*án|đ\/a|key|ans|answer)[\s:]*([A-D])/i;
-  // Regex nhận diện Lời giải: "Lời giải:", "Giải thích:", "HDG:"
-  const explanationRegex = /^(?:lời\s*giải|giải\s*thích|hdg|hướng\s*dẫn\s*giải)[\s:]*(.*)$/i;
-  // Regex nhận diện Độ khó: "Độ khó: Dễ", "Mức độ: Thông hiểu"
-  const difficultyRegex = /^(?:độ\s*khó|mức\s*độ|level)[\s:]*(.*)$/i;
+  // Regex nhận diện dòng Đáp án đúng riêng biệt: "Đáp án: A", "Đáp án đúng: B", "[Đáp án]: B", "Đ/a: B", "Key: C"
+  const answerRegex = /^\[?(?:đáp\s*án(?:\s*đúng)?|đ\/a|key|ans|answer)\]?[\s:]*([A-D])/i;
+  // Regex nhận diện Lời giải: "Lời giải:", "[Lời giải]:", "Giải thích:", "HDG:"
+  const explanationRegex = /^\[?(?:lời\s*giải|giải\s*thích|hdg|hướng\s*dẫn\s*giải)\]?[\s:]*(.*)$/i;
+  // Regex nhận diện Độ khó: "Độ khó: Dễ", "[Độ khó]: Dễ", "Mức độ: Thông hiểu"
+  const difficultyRegex = /^\[?(?:độ\s*khó|mức\s*độ|level)\]?[\s:]*(.*)$/i;
+  // Regex nhận diện Trạng thái: "Trạng thái: Riêng tư", "Status: private"
+  const statusRegex = /^(?:\[?trạng\s*thái\]?|\[?status\]?)[\s:]*(.*)$/i;
 
   function finalizeCurrentQuestion() {
     if (!currentQuestion || !currentQuestion.content) return;
@@ -151,6 +155,7 @@ export function parseQuestionsFromText(text: string): ParsedQuestion[] {
       selected: errors.length === 0,
       content: currentQuestion.content,
       difficulty_level: resolvedDifficulty,
+      status: currentQuestion.status || "public",
       explanation: currentQuestion.explanation || "",
       options: finalOptions,
       isValid: errors.length === 0,
@@ -190,6 +195,18 @@ export function parseQuestionsFromText(text: string): ParsedQuestion[] {
       continue;
     }
 
+    // 3b. Kiểm tra dòng Trạng thái
+    const statusMatch = line.match(statusRegex);
+    if (statusMatch && currentQuestion) {
+      const statusRaw = (statusMatch[1] || "").trim().toLowerCase();
+      if (statusRaw.includes("riêng") || statusRaw.includes("private")) {
+        currentQuestion.status = "private";
+      } else {
+        currentQuestion.status = "public";
+      }
+      continue;
+    }
+
     // 4. Kiểm tra phương án lựa chọn A, B, C, D
     const optMatch = line.match(optionRegex);
     if (optMatch && currentQuestion) {
@@ -210,7 +227,8 @@ export function parseQuestionsFromText(text: string): ParsedQuestion[] {
       questionStartRegex.test(line) &&
       !line.match(optionRegex) &&
       !line.match(answerRegex) &&
-      !line.match(explanationRegex);
+      !line.match(explanationRegex) &&
+      !line.match(difficultyRegex);
 
     if (isNewQuestion) {
       finalizeCurrentQuestion();
@@ -307,6 +325,14 @@ export function parseQuestionsFromExcel(buffer: ArrayBuffer): ParsedQuestion[] {
         diff = detectDifficultyFromContent(content);
       }
 
+      const statusRaw = String(
+        row["Trạng thái"] || row["Status"] || row["status"] || ""
+      )
+        .trim()
+        .toLowerCase();
+      const parsedStatus: "public" | "private" =
+        statusRaw.includes("riêng") || statusRaw.includes("private") ? "private" : "public";
+
       const options: ParsedOption[] = [
         { option_label: "A", content: optA, is_correct: correctRaw === "A" },
         { option_label: "B", content: optB, is_correct: correctRaw === "B" },
@@ -327,6 +353,7 @@ export function parseQuestionsFromExcel(buffer: ArrayBuffer): ParsedQuestion[] {
         selected: errors.length === 0,
         content,
         difficulty_level: diff,
+        status: parsedStatus,
         explanation,
         options,
         isValid: errors.length === 0,

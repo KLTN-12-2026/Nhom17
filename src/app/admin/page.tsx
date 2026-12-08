@@ -44,10 +44,10 @@ export default async function AdminDashboardPage() {
     totalTopics,
     recentUsers,
   ] = await Promise.all([
-    User.countDocuments(),
-    User.countDocuments({ role: "student" }),
-    User.countDocuments({ role: "instructor" }),
-    User.countDocuments({ role: "admin" }),
+    User.countDocuments({ is_deleted: { $ne: true } }),
+    User.countDocuments({ role: "student", is_deleted: { $ne: true } }),
+    User.countDocuments({ role: "instructor", is_deleted: { $ne: true } }),
+    User.countDocuments({ role: "admin", is_deleted: { $ne: true } }),
     Question.countDocuments(),
     Exam.countDocuments(),
     Exam.countDocuments({ is_published: true }),
@@ -59,7 +59,7 @@ export default async function AdminDashboardPage() {
     ]),
     Subject.countDocuments(),
     Topic.countDocuments(),
-    User.find({})
+    User.find({ is_deleted: { $ne: true } })
       .select("name email role status createdAt")
       .sort({ createdAt: -1 })
       .limit(6)

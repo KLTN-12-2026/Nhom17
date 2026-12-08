@@ -1,19 +1,36 @@
+import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
 import { Subject, Topic, Question } from "@/models";
 import type { SubjectItem, TopicItem, TopicStats } from "@/components/subjects/knowledge-tree-manager";
 
-export async function getKnowledgeTreeData(): Promise<{
+export async function getKnowledgeTreeData(options?: {
+  allowedSubjectIds?: string[] | null;
+}): Promise<{
   subjects: SubjectItem[];
   topics: TopicItem[];
 }> {
   await connectDB();
 
+  const allowedIds = options?.allowedSubjectIds;
+  if (Array.isArray(allowedIds) && allowedIds.length === 0) {
+    return { subjects: [], topics: [] };
+  }
+
+  const subjectObjectIds = Array.isArray(allowedIds)
+    ? allowedIds
+        .filter((id) => mongoose.Types.ObjectId.isValid(id))
+        .map((id) => new mongoose.Types.ObjectId(id))
+    : null;
+
+  const subjectFilter = subjectObjectIds ? { _id: { $in: subjectObjectIds } } : {};
+  const topicFilter = subjectObjectIds ? { subject_id: { $in: subjectObjectIds } } : {};
+
   const [rawSubjects, rawTopics, questionCounts] = await Promise.all([
-    Subject.find({})
+    Subject.find(subjectFilter)
       .populate("created_by", "name email")
       .sort({ subject_name: 1 })
       .lean(),
-    Topic.find({})
+    Topic.find(topicFilter)
       .populate("created_by", "name email")
       .sort({ level: 1, topic_name: 1 })
       .lean(),
@@ -26,6 +43,8 @@ export async function getKnowledgeTreeData(): Promise<{
           medium: { $sum: { $cond: [{ $eq: ["$difficulty_level", "medium"] }, 1, 0] } },
           hard: { $sum: { $cond: [{ $eq: ["$difficulty_level", "hard"] }, 1, 0] } },
           aiCount: { $sum: { $cond: [{ $eq: ["$is_ai_generated", true] }, 1, 0] } },
+          publicCount: { $sum: { $cond: [{ $ne: ["$status", "private"] }, 1, 0] } },
+          privateCount: { $sum: { $cond: [{ $eq: ["$status", "private"] }, 1, 0] } },
         },
       },
     ]),
@@ -40,6 +59,8 @@ export async function getKnowledgeTreeData(): Promise<{
         medium: c.medium || 0,
         hard: c.hard || 0,
         aiCount: c.aiCount || 0,
+        publicCount: c.publicCount || 0,
+        privateCount: c.privateCount || 0,
       });
     }
   }
@@ -66,6 +87,8 @@ export async function getKnowledgeTreeData(): Promise<{
       medium: 0,
       hard: 0,
       aiCount: 0,
+      publicCount: 0,
+      privateCount: 0,
     };
     return {
       _id: String(t._id),
@@ -102,4 +125,3 @@ export async function getKnowledgeTreeData(): Promise<{
 
   return { subjects, topics };
 }
-

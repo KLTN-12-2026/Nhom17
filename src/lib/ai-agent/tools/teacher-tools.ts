@@ -264,12 +264,17 @@ export async function analyzeStudentPerformance(
   // Tìm học sinh
   let studentQuery: Record<string, unknown> = {};
   if (mongoose.Types.ObjectId.isValid(studentIdentifier)) {
-    studentQuery = { _id: new mongoose.Types.ObjectId(studentIdentifier) };
-  } else {
     studentQuery = {
+      _id: new mongoose.Types.ObjectId(studentIdentifier),
+      is_deleted: { $ne: true },
+    };
+  } else {
+    const escaped = studentIdentifier.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    studentQuery = {
+      is_deleted: { $ne: true },
       $or: [
         { email: studentIdentifier.trim().toLowerCase() },
-        { name: { $regex: studentIdentifier.trim(), $options: "i" } },
+        { name: { $regex: escaped, $options: "i" } },
       ],
     };
   }
