@@ -517,10 +517,18 @@ export async function POST(request: Request) {
 
     if (user.role === "instructor") {
       if (topicId) {
-        const specError = await assertInstructorCanAccessTopic(user, String(topicId));
+        const specError = await assertInstructorCanAccessTopic(
+          user,
+          String(topicId),
+          { mode: "write" },
+        );
         if (specError) return specError;
       } else if (subjectId) {
-        const specError = await assertInstructorCanAccessSubjects(user, [String(subjectId)]);
+        const specError = await assertInstructorCanAccessSubjects(
+          user,
+          [String(subjectId)],
+          { mode: "write" },
+        );
         if (specError) return specError;
       } else {
         return NextResponse.json(

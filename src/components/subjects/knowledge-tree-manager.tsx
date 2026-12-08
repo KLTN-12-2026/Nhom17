@@ -146,11 +146,6 @@ export default function KnowledgeTreeManager({
   const [subjectError, setSubjectError] = useState("");
   const [isSubjectSaving, setIsSubjectSaving] = useState(false);
 
-  // Delete Subject Modal
-  const [deletingSubject, setDeletingSubject] = useState<SubjectItem | null>(null);
-  const [deleteSubjectError, setDeleteSubjectError] = useState("");
-  const [isSubjectDeleting, setIsSubjectDeleting] = useState(false);
-
   // Topic Modal (Create / Edit)
   const [topicModalMode, setTopicModalMode] = useState<"create" | "edit" | null>(null);
   const [editingTopic, setEditingTopic] = useState<TopicItem | null>(null);
@@ -503,29 +498,6 @@ export default function KnowledgeTreeManager({
       setSubjectError("Lỗi kết nối máy chủ khi lưu môn học.");
     } finally {
       setIsSubjectSaving(false);
-    }
-  }
-
-  async function handleConfirmDeleteSubject() {
-    if (!deletingSubject) return;
-    setIsSubjectDeleting(true);
-    setDeleteSubjectError("");
-    try {
-      const res = await fetch(`/api/instructor/subjects/${deletingSubject._id}`, {
-        method: "DELETE",
-      });
-      const data = await res.json();
-      if (data.success) {
-        setDeletingSubject(null);
-        showToast("success", data.message || "Đã xóa môn học!");
-        await reloadData();
-      } else {
-        setDeleteSubjectError(data.message || "Không thể xóa môn học.");
-      }
-    } catch {
-      setDeleteSubjectError("Lỗi kết nối máy chủ khi xóa môn học.");
-    } finally {
-      setIsSubjectDeleting(false);
     }
   }
 
@@ -1271,25 +1243,6 @@ export default function KnowledgeTreeManager({
                             </svg>
                             <span>Sửa môn</span>
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDeletingSubject(selectedSubject);
-                              setDeleteSubjectError("");
-                            }}
-                            title="Xóa môn học"
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900/60 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
-                          >
-                            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                              <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                strokeWidth="2"
-                                d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                              />
-                            </svg>
-                            <span>Xóa môn</span>
-                          </button>
                         </>
                       )}
                     </div>
@@ -1568,55 +1521,6 @@ export default function KnowledgeTreeManager({
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL: DELETE SUBJECT (Admin only) */}
-      {isAdminView && deletingSubject && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 backdrop-blur-xs p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl max-w-md w-full p-5 sm:p-6 shadow-xl space-y-4">
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-              Xác Nhận Xóa Môn Học
-            </h3>
-            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              Bạn có chắc chắn muốn xóa môn học{" "}
-              <strong className="text-slate-900 dark:text-white">
-                &ldquo;{deletingSubject.subject_name}&rdquo;
-              </strong>{" "}
-              cùng các chủ đề rỗng bên trong không?
-            </p>
-
-            {(deletingSubject.questionCount || 0) > 0 && (
-              <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-xs text-amber-700 dark:text-amber-300">
-                Lưu ý: Môn học này đang chứa{" "}
-                <strong>{deletingSubject.questionCount} câu hỏi</strong>. Hệ thống sẽ chặn xóa để bảo vệ ngân hàng câu hỏi.
-              </div>
-            )}
-
-            {deleteSubjectError && (
-              <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs text-rose-600 dark:text-rose-300">
-                {deleteSubjectError}
-              </div>
-            )}
-
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-              <button
-                type="button"
-                onClick={() => setDeletingSubject(null)}
-                className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                Đóng
-              </button>
-              <button
-                type="button"
-                disabled={isSubjectDeleting}
-                onClick={handleConfirmDeleteSubject}
-                className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-medium transition cursor-pointer"
-              >
-                {isSubjectDeleting ? "Đang xóa..." : "Xác Nhận Xóa"}
-              </button>
-            </div>
           </div>
         </div>
       )}

@@ -42,7 +42,9 @@ export async function POST(request: Request) {
 
     await connectDB();
 
-    const specError = await assertInstructorCanAccessSubjects(user, [subject_id]);
+    const specError = await assertInstructorCanAccessSubjects(user, [subject_id], {
+      mode: "write",
+    });
     if (specError) return specError;
 
     // Kiểm tra môn học có tồn tại và chưa bị khóa

@@ -79,9 +79,11 @@ export async function PUT(request: Request, context: RouteParams) {
       );
     }
 
-    const specError = await assertInstructorCanAccessSubjects(user, [
-      String(topic.subject_id),
-    ]);
+    const specError = await assertInstructorCanAccessSubjects(
+      user,
+      [String(topic.subject_id)],
+      { mode: "write" },
+    );
     if (specError) return specError;
 
     const parentSubject = await Subject.findById(topic.subject_id).select("is_locked").lean();
@@ -234,9 +236,11 @@ export async function DELETE(request: Request, context: RouteParams) {
       );
     }
 
-    const specError = await assertInstructorCanAccessSubjects(user, [
-      String(topic.subject_id),
-    ]);
+    const specError = await assertInstructorCanAccessSubjects(
+      user,
+      [String(topic.subject_id)],
+      { mode: "write" },
+    );
     if (specError) return specError;
 
     const parentSubject = await Subject.findById(topic.subject_id).select("is_locked").lean();

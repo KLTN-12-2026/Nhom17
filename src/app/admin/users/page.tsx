@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth-guards";
 import RoleDashboardShell from "@/components/dashboard/role-dashboard-shell";
 import { connectDB } from "@/lib/db";
 import { User } from "@/models/User";
+import { TeacherSpecialization } from "@/models/TeacherSpecialization";
 import "@/models/Subject";
 import UsersManager, { ManagedUser } from "@/components/admin/users-manager";
 import Link from "next/link";
@@ -28,27 +29,40 @@ export default async function AdminUsersPage({ searchParams }: AdminUsersPagePro
   const initialTab = resolvedSearchParams.tab === "trash" ? "trash" : "users";
 
   await connectDB();
-  const rawUsers = await User.find({})
-    .select(
-      "name email phone_number role status is_active is_deleted deleted_at locked_at specializations createdAt",
-    )
-    .populate("specializations", "subject_name")
-    .sort({ createdAt: -1 })
-    .lean();
+  const [rawUsers, approvedSpecs] = await Promise.all([
+    User.find({})
+      .select(
+        "name email phone_number role status is_active is_deleted deleted_at locked_at createdAt",
+      )
+      .sort({ createdAt: -1 })
+      .lean(),
+    TeacherSpecialization.find({ status: "approved" })
+      .select("user_id subject_id")
+      .populate("subject_id", "subject_name")
+      .lean(),
+  ]);
+
+  const approvedSpecsByUser = new Map<string, string[]>();
+  for (const row of approvedSpecs) {
+    const uid = String(row.user_id);
+    const subj = row.subject_id as { subject_name?: string } | null | undefined;
+    const subjName =
+      subj && typeof subj === "object" && "subject_name" in subj && subj.subject_name
+        ? String(subj.subject_name)
+        : "";
+    if (!subjName) continue;
+    const current = approvedSpecsByUser.get(uid) || [];
+    if (!current.includes(subjName)) {
+      current.push(subjName);
+      approvedSpecsByUser.set(uid, current);
+    }
+  }
 
   const activeUsers: ManagedUser[] = [];
   const trashUsers: ManagedUser[] = [];
 
   for (const u of rawUsers) {
-    const specs = Array.isArray(u.specializations)
-      ? u.specializations
-          .map((s: unknown) =>
-            s && typeof s === "object" && "subject_name" in s
-              ? String((s as { subject_name?: string }).subject_name || "")
-              : "",
-          )
-          .filter(Boolean)
-      : [];
+    const specs = approvedSpecsByUser.get(String(u._id)) || [];
 
     const item: ManagedUser = {
       _id: String(u._id),

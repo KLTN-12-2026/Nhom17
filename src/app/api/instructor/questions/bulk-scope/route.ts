@@ -46,6 +46,7 @@ export async function PATCH(request: Request) {
     const specError = await assertInstructorCanAccessQuestions(
       user,
       questionIds as string[],
+      { mode: "write" },
     );
     if (specError) return specError;
 

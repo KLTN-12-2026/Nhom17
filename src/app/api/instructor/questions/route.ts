@@ -163,7 +163,11 @@ export async function POST(request: Request) {
 
     await connectDB();
 
-    const specError = await assertInstructorCanAccessTopic(user, validatedData.topic_id);
+    const specError = await assertInstructorCanAccessTopic(
+      user,
+      validatedData.topic_id,
+      { mode: "write" },
+    );
     if (specError) return specError;
 
     const newQuestion = await Question.create({

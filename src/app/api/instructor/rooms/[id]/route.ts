@@ -198,7 +198,9 @@ export async function PATCH(
       const roomExam = await Exam.findById(room.exam_id)
         .select("subject_id subject_ids")
         .lean();
-      const specError = await assertInstructorCanAccessExam(user, roomExam);
+      const specError = await assertInstructorCanAccessExam(user, roomExam, {
+        mode: action === "start" ? "write" : "read",
+      });
       if (specError) return specError;
     }
 
@@ -394,7 +396,9 @@ export async function DELETE(
       const roomExam = await Exam.findById(room.exam_id)
         .select("subject_id subject_ids")
         .lean();
-      const specError = await assertInstructorCanAccessExam(user, roomExam);
+      const specError = await assertInstructorCanAccessExam(user, roomExam, {
+        mode: "write",
+      });
       if (specError) return specError;
     }
 

@@ -4,7 +4,6 @@ import {
   TeacherSpecialization,
   type SpecializationStatus,
 } from "@/models/TeacherSpecialization";
-import { User } from "@/models/User";
 
 const DEFAULT_SUBJECTS = [
   {
@@ -88,32 +87,6 @@ export async function ensureDefaultSubjectsIfEmpty() {
       { upsert: true },
     );
   }
-}
-
-export async function syncUserApprovedSpecializations(
-  userId: string | mongoose.Types.ObjectId,
-): Promise<mongoose.Types.ObjectId[]> {
-  const userObjId =
-    typeof userId === "string"
-      ? new mongoose.Types.ObjectId(userId)
-      : userId;
-
-  const approvedRows = await TeacherSpecialization.find({
-    user_id: userObjId,
-    status: "approved",
-  })
-    .select("subject_id")
-    .lean();
-
-  const subjectIds = approvedRows
-    .map((row) => row.subject_id)
-    .filter((id): id is mongoose.Types.ObjectId => Boolean(id));
-
-  await User.findByIdAndUpdate(userObjId, {
-    $set: { specializations: subjectIds },
-  });
-
-  return subjectIds;
 }
 
 export async function getInstructorSpecializationsPayload(

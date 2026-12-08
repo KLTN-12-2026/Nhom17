@@ -14,6 +14,7 @@ interface ExamOption {
   subject_id?: {
     _id: string;
     subject_name: string;
+    is_locked?: boolean;
   } | null;
 }
 
@@ -34,6 +35,7 @@ interface RoomItem {
     max_score: number;
     subject_id?: {
       subject_name: string;
+      is_locked?: boolean;
     } | null;
   } | null;
 }
@@ -92,19 +94,22 @@ export default function InstructorRoomsManager({
         if (roomsData.stats) setStats(roomsData.stats);
       }
       if (examsData.success && Array.isArray(examsData.exams)) {
-        setPublishedExams(examsData.exams);
+        const writableExams = (examsData.exams as ExamOption[]).filter(
+          (e) => !e.subject_id?.is_locked,
+        );
+        setPublishedExams(writableExams);
         if (initialExamId) {
-          const matched = examsData.exams.find(
+          const matched = writableExams.find(
             (e: ExamOption) => e._id === initialExamId
           );
           if (matched) {
             setSelectedExamId(matched._id);
             setCustomDuration(String(matched.duration_minutes));
           }
-        } else if (examsData.exams.length > 0) {
-          setSelectedExamId((prev) => prev || examsData.exams[0]._id);
+        } else if (writableExams.length > 0) {
+          setSelectedExamId((prev) => prev || writableExams[0]._id);
           setCustomDuration(
-            (prev) => prev || String(examsData.exams[0].duration_minutes)
+            (prev) => prev || String(writableExams[0].duration_minutes)
           );
         }
       }
@@ -128,19 +133,22 @@ export default function InstructorRoomsManager({
           if (roomsData.stats) setStats(roomsData.stats);
         }
         if (examsData.success && Array.isArray(examsData.exams)) {
-          setPublishedExams(examsData.exams);
+          const writableExams = (examsData.exams as ExamOption[]).filter(
+            (e) => !e.subject_id?.is_locked,
+          );
+          setPublishedExams(writableExams);
           if (initialExamId) {
-            const matched = examsData.exams.find(
+            const matched = writableExams.find(
               (e: ExamOption) => e._id === initialExamId
             );
             if (matched) {
               setSelectedExamId(matched._id);
               setCustomDuration(String(matched.duration_minutes));
             }
-          } else if (examsData.exams.length > 0) {
-            setSelectedExamId((prev) => prev || examsData.exams[0]._id);
+          } else if (writableExams.length > 0) {
+            setSelectedExamId((prev) => prev || writableExams[0]._id);
             setCustomDuration(
-              (prev) => prev || String(examsData.exams[0].duration_minutes)
+              (prev) => prev || String(writableExams[0].duration_minutes)
             );
           }
         }
@@ -419,12 +427,19 @@ export default function InstructorRoomsManager({
                     {exam?.title || "Đề thi đã bị xóa"}
                   </h3>
 
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-3">
-                    {exam?.subject_id?.subject_name || "Chuyên đề chung"} •{" "}
-                    {exam?.total_questions || 0} câu •{" "}
-                    {room.status === "waiting"
-                      ? `${durationMin} phút`
-                      : `${exam?.duration_minutes || durationMin} phút`}
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-3 flex items-center flex-wrap gap-1.5">
+                    <span>
+                      {exam?.subject_id?.subject_name || "Chuyên đề chung"} •{" "}
+                      {exam?.total_questions || 0} câu •{" "}
+                      {room.status === "waiting"
+                        ? `${durationMin} phút`
+                        : `${exam?.duration_minutes || durationMin} phút`}
+                    </span>
+                    {exam?.subject_id?.is_locked && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60 text-[10px] font-semibold">
+                        Môn đã khóa
+                      </span>
+                    )}
                   </p>
 
                   <div className="grid grid-cols-2 gap-2 py-2.5 px-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800 text-center text-xs mb-4">

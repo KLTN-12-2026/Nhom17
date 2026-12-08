@@ -2,7 +2,10 @@ import { NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
 import { checkApiAuthorization } from "@/lib/auth-guards";
-import { assertInstructorCanAccessSubjects } from "@/lib/specialization-guard";
+import {
+  assertInstructorCanAccessSubjects,
+  getApprovedSubjectIdsForUser,
+} from "@/lib/specialization-guard";
 import {
   getRoadmapContents,
   roadmapInputSchema,
@@ -55,14 +58,19 @@ export async function PUT(request: Request, { params }: RouteContext) {
       );
     }
 
-    const currentSpecError = await assertInstructorCanAccessSubjects(user, [
-      String(roadmap.subject_id),
-    ]);
+    const approved = await getApprovedSubjectIdsForUser(user);
+    const currentSpecError = await assertInstructorCanAccessSubjects(
+      user,
+      [String(roadmap.subject_id)],
+      { mode: "write", approved },
+    );
     if (currentSpecError) return currentSpecError;
 
-    const targetSpecError = await assertInstructorCanAccessSubjects(user, [
-      parsed.data.subject_id,
-    ]);
+    const targetSpecError = await assertInstructorCanAccessSubjects(
+      user,
+      [parsed.data.subject_id],
+      { mode: "write", approved },
+    );
     if (targetSpecError) return targetSpecError;
 
     const referenceError = await validateRoadmapReferences(
@@ -155,9 +163,11 @@ export async function DELETE(_request: Request, { params }: RouteContext) {
       );
     }
 
-    const specError = await assertInstructorCanAccessSubjects(user, [
-      String(roadmap.subject_id),
-    ]);
+    const specError = await assertInstructorCanAccessSubjects(
+      user,
+      [String(roadmap.subject_id)],
+      { mode: "write" },
+    );
     if (specError) return specError;
 
     const [learnerCount, orderCount] = await Promise.all([

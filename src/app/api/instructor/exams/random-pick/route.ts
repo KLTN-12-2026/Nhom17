@@ -59,6 +59,7 @@ export async function POST(request: Request) {
     const specError = await assertInstructorCanAccessSubjects(
       user,
       validSubjectIds.map(String),
+      { mode: "write" },
     );
     if (specError) return specError;
 

@@ -241,6 +241,11 @@ export default function TeacherSpecializationSection({
               >
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                 {spec.subject_name}
+                {spec.is_locked && (
+                  <span className="text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                    (Đã khóa)
+                  </span>
+                )}
               </span>
             ))}
           </div>
@@ -272,7 +277,8 @@ export default function TeacherSpecializationSection({
             const isApproved = reg?.status === "approved";
             const isPending = reg?.status === "pending";
             const isRejected = reg?.status === "rejected";
-            const isDisabled = isApproved || isPending;
+            const isLocked = Boolean(subject.is_locked);
+            const isDisabled = isApproved || isPending || isLocked;
             const isChecked = selectedSubjectIds.includes(subject._id);
 
             return (
@@ -308,7 +314,12 @@ export default function TeacherSpecializationSection({
                         Chờ duyệt
                       </span>
                     )}
-                    {isRejected && (
+                    {isLocked && !isApproved && !isPending && (
+                      <span className="shrink-0 rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                        Đã khóa
+                      </span>
+                    )}
+                    {!isLocked && isRejected && (
                       <span className="shrink-0 rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700 dark:bg-rose-950 dark:text-rose-300">
                         Đăng ký lại
                       </span>

@@ -6,6 +6,7 @@ export interface SubjectItem {
   _id: string;
   subject_name: string;
   code?: string;
+  is_locked?: boolean;
   topicCount?: number;
   questionCount?: number;
 }

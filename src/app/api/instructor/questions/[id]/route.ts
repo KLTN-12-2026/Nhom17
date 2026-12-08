@@ -1,7 +1,10 @@
 import { connectDB } from "@/lib/db";
 import { Exam, Question } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
-import { assertInstructorCanAccessTopic } from "@/lib/specialization-guard";
+import {
+  assertInstructorCanAccessTopic,
+  getApprovedSubjectIdsForUser,
+} from "@/lib/specialization-guard";
 import { NextResponse } from "next/server";
 
 interface RouteParams {
@@ -83,14 +86,20 @@ export async function PUT(request: Request, context: RouteParams) {
       );
     }
 
+    const approved = await getApprovedSubjectIdsForUser(user);
     const currentSpecError = await assertInstructorCanAccessTopic(
       user,
-      String(existingQuestion.topic_id)
+      String(existingQuestion.topic_id),
+      { mode: "write", approved },
     );
     if (currentSpecError) return currentSpecError;
 
     if (topic_id && String(topic_id) !== String(existingQuestion.topic_id)) {
-      const targetSpecError = await assertInstructorCanAccessTopic(user, String(topic_id));
+      const targetSpecError = await assertInstructorCanAccessTopic(
+        user,
+        String(topic_id),
+        { mode: "write", approved },
+      );
       if (targetSpecError) return targetSpecError;
     }
 
@@ -176,7 +185,8 @@ export async function PATCH(request: Request, context: RouteParams) {
 
     const specError = await assertInstructorCanAccessTopic(
       user,
-      String(question.topic_id)
+      String(question.topic_id),
+      { mode: "write" },
     );
     if (specError) return specError;
 
@@ -234,7 +244,8 @@ export async function DELETE(request: Request, context: RouteParams) {
 
     const specError = await assertInstructorCanAccessTopic(
       user,
-      String(question.topic_id)
+      String(question.topic_id),
+      { mode: "write" },
     );
     if (specError) return specError;
 

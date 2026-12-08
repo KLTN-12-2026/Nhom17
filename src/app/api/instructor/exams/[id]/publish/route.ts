@@ -32,7 +32,9 @@ export async function PATCH(
       return NextResponse.json({ success: false, message: "Bạn không có quyền thay đổi trạng thái đề thi này" }, { status: 403 });
     }
 
-    const specError = await assertInstructorCanAccessExam(user, exam);
+    const specError = await assertInstructorCanAccessExam(user, exam, {
+      mode: "write",
+    });
     if (specError) return specError;
 
     const body = await request.json().catch(() => ({}));

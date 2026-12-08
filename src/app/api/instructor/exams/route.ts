@@ -111,7 +111,7 @@ export async function GET(request: Request) {
     }
 
     const exams = await Exam.find(filter)
-      .populate("subject_id", "subject_name code")
+      .populate("subject_id", "subject_name code is_locked")
       .populate("created_by", "name email")
       .sort({ createdAt: -1 })
       .lean();
@@ -159,17 +159,22 @@ export async function POST(request: Request) {
       );
     }
 
-    const subjectSpecError = await assertInstructorCanAccessSubjects(user, [
-      parsed.subject_id,
-      ...(parsed.subject_ids || []),
-    ]);
+    const approved = await getApprovedSubjectIdsForUser(user);
+    const subjectSpecError = await assertInstructorCanAccessSubjects(
+      user,
+      [parsed.subject_id, ...(parsed.subject_ids || [])],
+      { mode: "write", approved },
+    );
     if (subjectSpecError) return subjectSpecError;
 
-    const questionSpecError = await assertInstructorCanAccessQuestions(
-      user,
-      parsed.questions.map((q) => q.question_id),
-    );
-    if (questionSpecError) return questionSpecError;
+    if (parsed.questions.length > 0) {
+      const questionSpecError = await assertInstructorCanAccessQuestions(
+        user,
+        parsed.questions.map((q) => q.question_id),
+        { mode: "write", approved },
+      );
+      if (questionSpecError) return questionSpecError;
+    }
 
     // Chuẩn bị danh sách câu hỏi
     const formattedQuestions = parsed.questions.map((q, idx) => {

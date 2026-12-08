@@ -87,7 +87,7 @@ export async function POST(request: Request) {
   const existingSubjects = await Subject.find({
     _id: { $in: subjectObjectIds },
   })
-    .select("_id")
+    .select("_id is_locked subject_name")
     .lean();
 
   if (existingSubjects.length !== subjectObjectIds.length) {
@@ -97,6 +97,18 @@ export async function POST(request: Request) {
         error: "Một hoặc nhiều môn học không tồn tại trong hệ thống.",
       },
       { status: 404 },
+    );
+  }
+
+  const lockedSubject = existingSubjects.find((s) => Boolean(s.is_locked));
+  if (lockedSubject) {
+    return NextResponse.json(
+      {
+        success: false,
+        code: "SUBJECT_LOCKED",
+        error: "Không thể đăng ký chuyên môn cho môn học đang bị khóa.",
+      },
+      { status: 403 },
     );
   }
 

@@ -3,7 +3,6 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { checkApiAuthorization } from "@/lib/auth-guards";
 import { connectDB } from "@/lib/db";
-import { syncUserApprovedSpecializations } from "@/lib/specializations";
 import { TeacherSpecialization } from "@/models/TeacherSpecialization";
 
 interface RouteContext {
@@ -93,8 +92,6 @@ export async function PATCH(request: Request, context: RouteContext) {
   existing.reviewed_by = new mongoose.Types.ObjectId(user.id);
   existing.reviewed_at = now;
   await existing.save();
-
-  await syncUserApprovedSpecializations(existing.user_id);
 
   return NextResponse.json({
     success: true,

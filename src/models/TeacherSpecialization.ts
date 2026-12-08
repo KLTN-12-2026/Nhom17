@@ -63,6 +63,7 @@ TeacherSpecializationSchema.index(
   { user_id: 1, subject_id: 1 },
   { unique: true },
 );
+TeacherSpecializationSchema.index({ user_id: 1, status: 1 });
 
 export const TeacherSpecialization =
   models.TeacherSpecialization ||

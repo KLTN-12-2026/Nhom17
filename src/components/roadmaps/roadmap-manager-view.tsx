@@ -71,6 +71,7 @@ interface TopicOption {
 interface SubjectOption {
   _id: string;
   subject_name: string;
+  is_locked?: boolean;
 }
 
 interface RoadmapDraft {
@@ -1476,7 +1477,13 @@ export default function RoadmapManagerView() {
           </div>
         ) : (
           <div className="mt-5 grid gap-4 lg:grid-cols-2">
-            {visibleRoadmaps.map((roadmap) => (
+            {visibleRoadmaps.map((roadmap) => {
+              const roadmapSubjectLocked = Boolean(
+                subjects.find((s) => String(s._id) === String(roadmap.subject_id))
+                  ?.is_locked,
+              );
+
+              return (
               <article
                 key={roadmap._id}
                 className="overflow-hidden rounded-2xl border border-slate-200 transition hover:border-indigo-200 hover:shadow-md dark:border-slate-800 dark:hover:border-indigo-900"
@@ -1510,9 +1517,16 @@ export default function RoadmapManagerView() {
                   </h3>
                 </button>
                 <div className="p-4">
-                  <p className="mb-1 text-xs font-semibold text-indigo-600 dark:text-indigo-300">
-                    {roadmap.subject_name || "Chưa chọn môn học"}
-                  </p>
+                  <div className="mb-1 flex items-center gap-2">
+                    <p className="text-xs font-semibold text-indigo-600 dark:text-indigo-300">
+                      {roadmap.subject_name || "Chưa chọn môn học"}
+                    </p>
+                    {roadmapSubjectLocked && (
+                      <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:bg-amber-950/50 dark:text-amber-300">
+                        Môn đã khóa
+                      </span>
+                    )}
+                  </div>
                   <p className="line-clamp-2 min-h-10 text-sm leading-5 text-slate-500">
                     {roadmap.description || "Chưa có mô tả quyền lợi."}
                   </p>
@@ -1531,13 +1545,15 @@ export default function RoadmapManagerView() {
                     >
                       Xem chi tiết
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => openEditEditor(roadmap)}
-                      className="rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
-                    >
-                      Chỉnh sửa
-                    </button>
+                    {!roadmapSubjectLocked && (
+                      <button
+                        type="button"
+                        onClick={() => openEditEditor(roadmap)}
+                        className="rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                      >
+                        Chỉnh sửa
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setLeaderboardRoadmap(roadmap)}
@@ -1545,24 +1561,29 @@ export default function RoadmapManagerView() {
                     >
                       Bảng xếp hạng
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => void togglePublish(roadmap)}
-                      className="ml-auto rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-                    >
-                      {roadmap.is_published ? "Chuyển về nháp" : "Xuất bản"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void deleteRoadmap(roadmap)}
-                      className="rounded-lg px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                    >
-                      Xóa
-                    </button>
+                    {!roadmapSubjectLocked && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void togglePublish(roadmap)}
+                          className="ml-auto rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                        >
+                          {roadmap.is_published ? "Chuyển về nháp" : "Xuất bản"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void deleteRoadmap(roadmap)}
+                          className="rounded-lg px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                        >
+                          Xóa
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               </article>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>
@@ -1647,11 +1668,13 @@ export default function RoadmapManagerView() {
                       className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-indigo-400 dark:border-slate-700 dark:bg-slate-950"
                     >
                       <option value="">Chọn môn học cho lộ trình</option>
-                      {subjects.map((subject) => (
-                        <option key={subject._id} value={subject._id}>
-                          {subject.subject_name}
-                        </option>
-                      ))}
+                      {subjects
+                        .filter((subject) => !subject.is_locked)
+                        .map((subject) => (
+                          <option key={subject._id} value={subject._id}>
+                            {subject.subject_name}
+                          </option>
+                        ))}
                     </select>
                     {subjects.length === 0 && (
                       <span className="mt-1 block text-[11px] text-amber-700 dark:text-amber-300">

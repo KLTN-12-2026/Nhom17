@@ -69,7 +69,7 @@ export async function GET(request: Request) {
           "title duration_minutes total_questions max_score pass_score subject_id subject_ids",
         populate: {
           path: "subject_id",
-          select: "subject_name code",
+          select: "subject_name code is_locked",
         },
       })
       .populate("teacher_id", "name email")
@@ -195,7 +195,9 @@ export async function POST(request: Request) {
       );
     }
 
-    const specError = await assertInstructorCanAccessExam(user, exam);
+    const specError = await assertInstructorCanAccessExam(user, exam, {
+      mode: "write",
+    });
     if (specError) return specError;
 
     if (!exam.is_published) {
@@ -274,7 +276,7 @@ export async function POST(request: Request) {
           "title duration_minutes total_questions max_score pass_score subject_id",
         populate: {
           path: "subject_id",
-          select: "subject_name code",
+          select: "subject_name code is_locked",
         },
       })
       .populate("teacher_id", "name email")

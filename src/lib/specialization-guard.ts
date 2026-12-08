@@ -2,11 +2,22 @@ import mongoose from "mongoose";
 import { NextResponse } from "next/server";
 import type { AuthenticatedUser } from "@/lib/auth-guards";
 import { Question } from "@/models/Question";
+import { Subject } from "@/models/Subject";
 import { TeacherSpecialization } from "@/models/TeacherSpecialization";
 import { Topic } from "@/models/Topic";
 
 export const NO_SPECIALIZATION_MESSAGE =
   "Bạn chưa được phê duyệt chuyên môn cho môn học này. Vui lòng đăng ký chuyên môn trong Hồ sơ cá nhân.";
+
+export const SUBJECT_LOCKED_MESSAGE =
+  "Môn học này đã bị Quản trị viên khóa. Bạn chỉ có thể xem dữ liệu cũ, không thể thêm/sửa/xóa.";
+
+export type SpecializationAccessMode = "read" | "write";
+
+export interface SpecializationAccessOptions {
+  mode?: SpecializationAccessMode;
+  approved?: ApprovedSubjectsResult | null;
+}
 
 export interface ApprovedSubjectsResult {
   ids: mongoose.Types.ObjectId[];
@@ -84,13 +95,27 @@ function forbiddenSpecializationResponse(message = NO_SPECIALIZATION_MESSAGE) {
   );
 }
 
+function lockedSubjectResponse(message = SUBJECT_LOCKED_MESSAGE) {
+  return NextResponse.json(
+    {
+      success: false,
+      code: "SUBJECT_LOCKED",
+      error: message,
+      message,
+    },
+    { status: 403 },
+  );
+}
+
 /**
  * Kiểm tra giáo viên có được phê duyệt toàn bộ các subjectIds truyền vào hay không.
+ * Với mode="write", từ chối nếu bất kỳ môn học nào đang bị khóa (is_locked = true).
  * Trả về NextResponse 403 nếu bị từ chối, hoặc null nếu hợp lệ (hoặc là admin).
  */
 export async function assertInstructorCanAccessSubjects(
   user: Pick<AuthenticatedUser, "id" | "role">,
   subjectIds: Array<string | mongoose.Types.ObjectId | null | undefined>,
+  options?: SpecializationAccessOptions,
 ): Promise<NextResponse | null> {
   if (user.role === "admin") {
     return null;
@@ -115,7 +140,10 @@ export async function assertInstructorCanAccessSubjects(
     );
   }
 
-  const approved = await getApprovedSubjectIdsForUser(user);
+  const approved =
+    options?.approved !== undefined
+      ? options.approved
+      : await getApprovedSubjectIdsForUser(user);
   if (!approved || approved.ids.length === 0) {
     return forbiddenSpecializationResponse();
   }
@@ -123,6 +151,17 @@ export async function assertInstructorCanAccessSubjects(
   for (const sid of normalizedIds) {
     if (!approved.idSet.has(sid)) {
       return forbiddenSpecializationResponse();
+    }
+  }
+
+  const mode = options?.mode ?? "read";
+  if (mode === "write") {
+    const lockedCount = await Subject.countDocuments({
+      _id: { $in: normalizedIds.map((id) => new mongoose.Types.ObjectId(id)) },
+      is_locked: true,
+    });
+    if (lockedCount > 0) {
+      return lockedSubjectResponse();
     }
   }
 
@@ -135,6 +174,7 @@ export async function assertInstructorCanAccessSubjects(
 export async function assertInstructorCanAccessTopic(
   user: Pick<AuthenticatedUser, "id" | "role">,
   topicId: string,
+  options?: SpecializationAccessOptions,
 ): Promise<NextResponse | null> {
   if (user.role === "admin") {
     return null;
@@ -155,7 +195,11 @@ export async function assertInstructorCanAccessTopic(
     );
   }
 
-  return assertInstructorCanAccessSubjects(user, [String(topic.subject_id)]);
+  return assertInstructorCanAccessSubjects(
+    user,
+    [String(topic.subject_id)],
+    options,
+  );
 }
 
 /**
@@ -164,6 +208,7 @@ export async function assertInstructorCanAccessTopic(
 export async function assertInstructorCanAccessQuestions(
   user: Pick<AuthenticatedUser, "id" | "role">,
   questionIds: Array<string | mongoose.Types.ObjectId>,
+  options?: SpecializationAccessOptions,
 ): Promise<NextResponse | null> {
   if (user.role === "admin") {
     return null;
@@ -178,7 +223,10 @@ export async function assertInstructorCanAccessQuestions(
   );
 
   if (normalizedQIds.length === 0) {
-    return null;
+    return NextResponse.json(
+      { success: false, message: "Chưa chọn câu hỏi nào." },
+      { status: 400 },
+    );
   }
 
   if (normalizedQIds.some((id) => !mongoose.Types.ObjectId.isValid(id))) {
@@ -215,7 +263,7 @@ export async function assertInstructorCanAccessQuestions(
   }
 
   const subjectIds = topics.map((t) => String(t.subject_id));
-  return assertInstructorCanAccessSubjects(user, subjectIds);
+  return assertInstructorCanAccessSubjects(user, subjectIds, options);
 }
 
 /**
@@ -224,6 +272,7 @@ export async function assertInstructorCanAccessQuestions(
 export async function assertInstructorCanAccessExam(
   user: Pick<AuthenticatedUser, "id" | "role">,
   exam: { subject_id?: unknown; subject_ids?: unknown[] } | null | undefined,
+  options?: SpecializationAccessOptions,
 ): Promise<NextResponse | null> {
   if (user.role === "admin") {
     return null;
@@ -257,6 +306,6 @@ export async function assertInstructorCanAccessExam(
     }
   }
 
-  return assertInstructorCanAccessSubjects(user, ids);
+  return assertInstructorCanAccessSubjects(user, ids, options);
 }
 
