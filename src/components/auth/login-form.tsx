@@ -19,6 +19,7 @@ export default function LoginForm() {
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
 
   const isRegistered = searchParams.get("registered") === "true";
+  const isAccountLocked = searchParams.get("error") === "AccountLocked";
   const emailParam = searchParams.get("email")?.trim().toLowerCase() || "";
 
   useEffect(() => {
@@ -40,6 +41,10 @@ export default function LoginForm() {
     ? "Đăng ký & xác thực email thành công! Thông tin đăng nhập vừa tạo đã được điền sẵn bên dưới."
     : "";
 
+  const lockedNotice = isAccountLocked
+    ? "Tài khoản của bạn đã bị khóa hoặc chuyển vào thùng rác. Vui lòng liên hệ Quản trị viên để được khôi phục quyền truy cập."
+    : "";
+
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
@@ -53,7 +58,13 @@ export default function LoginForm() {
       });
 
       if (result?.error) {
-        setError("Tài khoản hoặc mật khẩu không chính xác, vui lòng thử lại.");
+        if (result.error === "ACCOUNT_LOCKED") {
+          setError(
+            "Tài khoản của bạn đã bị khóa hoặc chuyển vào thùng rác. Vui lòng liên hệ Quản trị viên.",
+          );
+        } else {
+          setError("Tài khoản hoặc mật khẩu không chính xác, vui lòng thử lại.");
+        }
         return;
       }
 
@@ -110,6 +121,27 @@ export default function LoginForm() {
           Đăng nhập để vào không gian luyện thi, tham gia kiểm tra định kỳ và theo dõi tiến độ cùng trợ lý AI.
         </p>
       </div>
+
+      {/* Locked account banner */}
+      {lockedNotice && (
+        <div
+          className="flex items-center gap-2.5 rounded-xl border border-rose-200 dark:border-rose-900/80 bg-rose-50 dark:bg-rose-950/40 px-4 py-3 text-xs sm:text-sm font-medium text-rose-700 dark:text-rose-300"
+          role="alert"
+        >
+          <svg
+            className="w-5 h-5 shrink-0 text-rose-500"
+            fill="currentColor"
+            viewBox="0 0 20 20"
+          >
+            <path
+              fillRule="evenodd"
+              d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z"
+              clipRule="evenodd"
+            />
+          </svg>
+          <span>{lockedNotice}</span>
+        </div>
+      )}
 
       {/* Success banner after registration */}
       {successNotice && (

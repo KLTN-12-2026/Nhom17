@@ -1,9 +1,15 @@
 import { connectDB } from "@/lib/db";
 import { User } from "@/models/User";
+import { Question } from "@/models/Question";
+import { Exam } from "@/models/Exam";
+import { ExamAttempt } from "@/models/ExamAttempt";
+import { Roadmap } from "@/models/Roadmap";
 import { checkApiAuthorization } from "@/lib/auth-guards";
+import { getInstructorSpecializationsPayload } from "@/lib/specializations";
 import { adminUpdateUserSchema } from "@/lib/validations/auth";
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
+import mongoose from "mongoose";
 import { z } from "zod";
 
 interface RouteContext {
@@ -11,11 +17,79 @@ interface RouteContext {
 }
 
 /**
+ * GET /api/admin/users/[id]
+ * Lấy hồ sơ chi tiết tài khoản (kể cả khi đang trong thùng rác), chuyên môn và thống kê dữ liệu liên quan
+ */
+export async function GET(_req: Request, context: RouteContext) {
+  const { errorResponse } = await checkApiAuthorization(["admin"]);
+  if (errorResponse) {
+    return errorResponse;
+  }
+
+  const { id } = await context.params;
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    return NextResponse.json(
+      { success: false, error: "ID người dùng không hợp lệ." },
+      { status: 400 },
+    );
+  }
+
+  await connectDB();
+
+  const userDoc = await User.findById(id)
+    .select(
+      "name email phone_number date_of_birth school_name avatar_url role status is_active is_deleted deleted_at deleted_by locked_at specializations createdAt updatedAt",
+    )
+    .populate("specializations", "subject_name")
+    .lean();
+
+  if (!userDoc) {
+    return NextResponse.json(
+      { success: false, error: "Không tìm thấy người dùng này trong hệ thống!" },
+      { status: 404 },
+    );
+  }
+
+  const userObjId = new mongoose.Types.ObjectId(id);
+  const [questionCount, examCount, roadmapCount, attemptCount, recentQuestions, specializations] =
+    await Promise.all([
+      Question.countDocuments({ created_by: userObjId }),
+      Exam.countDocuments({ created_by: userObjId }),
+      Roadmap.countDocuments({ teacher_id: userObjId }),
+      ExamAttempt.countDocuments({ user_id: userObjId }),
+      Question.find({ created_by: userObjId })
+        .select("content difficulty_level createdAt")
+        .sort({ createdAt: -1 })
+        .limit(5)
+        .lean(),
+      userDoc.role === "instructor"
+        ? getInstructorSpecializationsPayload(id)
+        : Promise.resolve(null),
+    ]);
+
+  return NextResponse.json({
+    success: true,
+    user: {
+      ...userDoc,
+      _id: String(userDoc._id),
+    },
+    stats: {
+      questionCount,
+      examCount,
+      roadmapCount,
+      attemptCount,
+    },
+    recentQuestions,
+    specializations,
+  });
+}
+
+/**
  * PATCH /api/admin/users/[id]
  * - Cập nhật thông tin cơ bản của người dùng (họ tên, số điện thoại, mật khẩu)
  * - Phân quyền và thay đổi vai trò (admin, instructor, student)
  * - Khóa hoặc mở khóa trạng thái tài khoản
- * - Ràng buộc: Chặn Admin tự khóa tài khoản chính mình và chặn hạ quyền Admin duy nhất
+ * - Khôi phục tài khoản từ thùng rác (action: "restore", unlock?: boolean)
  */
 export async function PATCH(req: Request, context: RouteContext) {
   const { user: currentUser, errorResponse } = await checkApiAuthorization(["admin"]);
@@ -24,6 +98,12 @@ export async function PATCH(req: Request, context: RouteContext) {
   }
 
   const { id } = await context.params;
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    return NextResponse.json(
+      { success: false, error: "ID người dùng không hợp lệ." },
+      { status: 400 },
+    );
+  }
 
   try {
     const body = await req.json();
@@ -35,7 +115,7 @@ export async function PATCH(req: Request, context: RouteContext) {
     if (!targetUser) {
       return NextResponse.json(
         { success: false, error: "Không tìm thấy người dùng này trong hệ thống!" },
-        { status: 404 }
+        { status: 404 },
       );
     }
 
@@ -43,66 +123,122 @@ export async function PATCH(req: Request, context: RouteContext) {
     if (currentUser?.id === id && data.status === "disabled") {
       return NextResponse.json(
         { success: false, error: "Bạn không thể tự khóa tài khoản của chính mình!" },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
-    // RÀNG BUỘC 2: Không được hạ quyền của Admin nếu hệ thống chỉ còn 1 Admin duy nhất
-    if (targetUser.role === "admin" && data.role && data.role !== "admin") {
-      const adminCount = await User.countDocuments({ role: "admin" });
-      if (adminCount <= 1) {
+    // RÀNG BUỘC 2: Không được hạ quyền hoặc khóa Admin hoạt động cuối cùng
+    const willDemoteAdmin =
+      targetUser.role === "admin" && data.role && data.role !== "admin";
+    const willDisableAdmin =
+      targetUser.role === "admin" &&
+      data.status === "disabled" &&
+      targetUser.status === "active";
+
+    if (willDemoteAdmin || willDisableAdmin) {
+      const otherActiveAdmins = await User.countDocuments({
+        role: "admin",
+        is_deleted: { $ne: true },
+        status: "active",
+        _id: { $ne: targetUser._id },
+      });
+      if (otherActiveAdmins === 0) {
         return NextResponse.json(
-          { success: false, error: "Hệ thống phải duy trì ít nhất một Quản trị viên!" },
-          { status: 400 }
+          {
+            success: false,
+            error: "Hệ thống phải duy trì ít nhất một Quản trị viên đang hoạt động!",
+          },
+          { status: 400 },
         );
       }
     }
 
-    // Chuẩn bị dữ liệu cập nhật
     const updatePayload: Record<string, unknown> = {};
+    const now = new Date();
+
+    if (data.action === "restore") {
+      updatePayload.is_deleted = false;
+      updatePayload.deleted_at = null;
+      updatePayload.deleted_by = null;
+
+      if (data.unlock !== false) {
+        updatePayload.status = "active";
+        updatePayload.is_active = true;
+        updatePayload.locked_at = null;
+      } else {
+        updatePayload.status = "disabled";
+        updatePayload.is_active = false;
+        if (!targetUser.locked_at) {
+          updatePayload.locked_at = now;
+        }
+      }
+    }
 
     if (data.name !== undefined) updatePayload.name = data.name;
     if (data.phone_number !== undefined) updatePayload.phone_number = data.phone_number;
     if (data.role !== undefined) updatePayload.role = data.role;
+
     if (data.status !== undefined) {
+      if (targetUser.is_deleted && data.action !== "restore" && data.status === "active") {
+        return NextResponse.json(
+          {
+            success: false,
+            error: "Tài khoản đang nằm trong thùng rác. Vui lòng khôi phục trước khi mở khóa!",
+          },
+          { status: 400 },
+        );
+      }
+
       updatePayload.status = data.status;
       updatePayload.is_active = data.status === "active";
+      updatePayload.locked_at = data.status === "disabled" ? now : null;
     }
 
-    // Nếu có đổi mật khẩu mới
     if (data.password && data.password.trim().length > 0) {
       updatePayload.password = await bcrypt.hash(data.password, 12);
     }
 
     const updatedUser = await User.findByIdAndUpdate(id, updatePayload, { new: true })
-      .select("name email phone_number role status is_active createdAt")
+      .select(
+        "name email phone_number role status is_active is_deleted deleted_at locked_at createdAt",
+      )
       .lean();
+
+    const successMessage =
+      data.action === "restore"
+        ? data.unlock !== false
+          ? `Đã khôi phục và mở khóa tài khoản [${targetUser.name}] thành công!`
+          : `Đã khôi phục tài khoản [${targetUser.name}] (vẫn giữ trạng thái khóa).`
+        : "Cập nhật tài khoản thành công!";
 
     return NextResponse.json({
       success: true,
-      message: "Cập nhật tài khoản thành công!",
+      message: successMessage,
       user: updatedUser,
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json(
-        { success: false, error: error.issues[0]?.message ?? "Dữ liệu cập nhật không hợp lệ" },
-        { status: 400 }
+        {
+          success: false,
+          error: error.issues[0]?.message ?? "Dữ liệu cập nhật không hợp lệ",
+        },
+        { status: 400 },
       );
     }
 
     console.error("Admin Update User Error:", error);
     return NextResponse.json(
       { success: false, error: "Đã có lỗi xảy ra khi cập nhật tài khoản." },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }
 
 /**
  * DELETE /api/admin/users/[id]
- * - Xóa tài khoản người dùng khỏi cơ sở dữ liệu
- * - Ràng buộc: Chặn Admin tự xóa tài khoản chính mình và chặn xóa Admin duy nhất
+ * - Chuyển tài khoản vào thùng rác (soft delete) và khóa quyền truy cập ngay lập tức
+ * - Giữ nguyên ID và dữ liệu liên quan (tác giả câu hỏi, đề thi, lịch sử bài thi)
  */
 export async function DELETE(_req: Request, context: RouteContext) {
   const { user: currentUser, errorResponse } = await checkApiAuthorization(["admin"]);
@@ -111,48 +247,92 @@ export async function DELETE(_req: Request, context: RouteContext) {
   }
 
   const { id } = await context.params;
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    return NextResponse.json(
+      { success: false, error: "ID người dùng không hợp lệ." },
+      { status: 400 },
+    );
+  }
 
   try {
     await connectDB();
 
-    // RÀNG BUỘC 1: Admin không thể tự xóa tài khoản của chính mình
     if (currentUser?.id === id) {
       return NextResponse.json(
-        { success: false, error: "Bạn không thể tự xóa tài khoản của chính mình!" },
-        { status: 400 }
+        {
+          success: false,
+          error: "Bạn không thể tự chuyển tài khoản của chính mình vào thùng rác!",
+        },
+        { status: 400 },
       );
     }
 
     const targetUser = await User.findById(id);
     if (!targetUser) {
       return NextResponse.json(
-        { success: false, error: "Không tìm thấy người dùng cần xóa!" },
-        { status: 404 }
+        { success: false, error: "Không tìm thấy người dùng!" },
+        { status: 404 },
       );
     }
 
-    // RÀNG BUỘC 2: Không được xóa nếu đây là tài khoản Quản trị viên duy nhất
+    if (targetUser.is_deleted) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Tài khoản này đã nằm trong thùng rác và đang bị khóa.",
+        },
+        { status: 400 },
+      );
+    }
+
     if (targetUser.role === "admin") {
-      const adminCount = await User.countDocuments({ role: "admin" });
-      if (adminCount <= 1) {
+      const otherActiveAdmins = await User.countDocuments({
+        role: "admin",
+        is_deleted: { $ne: true },
+        status: "active",
+        _id: { $ne: targetUser._id },
+      });
+      if (otherActiveAdmins === 0) {
         return NextResponse.json(
-          { success: false, error: "Không thể xóa Quản trị viên duy nhất của hệ thống!" },
-          { status: 400 }
+          {
+            success: false,
+            error: "Không thể chuyển Quản trị viên hoạt động duy nhất vào thùng rác!",
+          },
+          { status: 400 },
         );
       }
     }
 
-    await User.findByIdAndDelete(id);
+    const now = new Date();
+    const updatedUser = await User.findByIdAndUpdate(
+      id,
+      {
+        $set: {
+          is_deleted: true,
+          deleted_at: now,
+          deleted_by: currentUser?.id
+            ? new mongoose.Types.ObjectId(currentUser.id)
+            : null,
+          status: "disabled",
+          is_active: false,
+          locked_at: now,
+        },
+      },
+      { new: true },
+    )
+      .select("name email role status is_active is_deleted deleted_at locked_at")
+      .lean();
 
     return NextResponse.json({
       success: true,
-      message: `Đã xóa tài khoản [${targetUser.name}] thành công!`,
+      message: `Đã chuyển tài khoản [${targetUser.name}] vào thùng rác và khóa quyền truy cập!`,
+      user: updatedUser,
     });
   } catch (error) {
-    console.error("Admin Delete User Error:", error);
+    console.error("Admin Soft Delete User Error:", error);
     return NextResponse.json(
-      { success: false, error: "Đã có lỗi xảy ra khi xóa tài khoản." },
-      { status: 500 }
+      { success: false, error: "Đã có lỗi xảy ra khi chuyển tài khoản vào thùng rác." },
+      { status: 500 },
     );
   }
 }

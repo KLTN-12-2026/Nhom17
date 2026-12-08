@@ -30,7 +30,7 @@ export async function getServerAuthSession() {
  */
 export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
   const session = await getServerAuthSession();
-  if (!session?.user?.id) {
+  if (!session?.user?.id || session.isLocked) {
     return null;
   }
   return {
@@ -47,7 +47,34 @@ export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
  * Trả về { user } nếu hợp lệ, hoặc { errorResponse } chứa NextResponse (401/403) nếu không hợp lệ.
  */
 export async function checkApiAuthorization(allowedRoles?: UserRole[]) {
-  const user = await getCurrentUser();
+  const session = await getServerAuthSession();
+  if (session?.isLocked) {
+    const message =
+      "Tài khoản của bạn đã bị khóa hoặc ngừng kích hoạt. Vui lòng liên hệ Quản trị viên.";
+    return {
+      user: null,
+      errorResponse: NextResponse.json(
+        {
+          success: false,
+          code: "ACCOUNT_LOCKED",
+          error: message,
+          message,
+        },
+        { status: 401 },
+      ),
+    };
+  }
+
+  const user =
+    session?.user?.id && !session.isLocked
+      ? {
+          id: session.user.id,
+          name: session.user.name,
+          email: session.user.email,
+          image: session.user.image,
+          role: session.user.role as UserRole,
+        }
+      : null;
 
   if (!user) {
     const message =

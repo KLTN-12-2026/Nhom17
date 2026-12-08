@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { signOut } from "next-auth/react";
 import LogoutButton from "@/components/auth/logout-button";
 import FloatingAiWidget from "@/components/ai-agent/floating-ai-widget";
 
@@ -98,6 +99,15 @@ const defaultNavItems: Record<"admin" | "instructor" | "student", NavItem[]> = {
       icon: ({ className }) => (
         <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
+        </svg>
+      ),
+    },
+    {
+      label: "Duyệt chuyên môn GV",
+      href: "/admin/specializations",
+      icon: ({ className }) => (
+        <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438 3.42 3.42 0 00.806-1.946 3.42 3.42 0 013.138-3.138z" />
         </svg>
       ),
     },
@@ -295,6 +305,54 @@ export default function RoleDashboardShell({
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const roleConfig = roleConfigs[user.role] || roleConfigs.student;
   const navItems = defaultNavItems[user.role] || defaultNavItems.student;
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const verifyActiveSession = async () => {
+      try {
+        const res = await fetch("/api/auth/session-status", {
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          authenticated?: boolean;
+          locked?: boolean;
+        };
+        if (!cancelled && data.authenticated === false) {
+          await signOut({
+            callbackUrl: "/auth/login?error=AccountLocked",
+          });
+        }
+      } catch {
+        // Bỏ qua lỗi mạng tạm thời
+      }
+    };
+
+    const interval = setInterval(() => {
+      void verifyActiveSession();
+    }, 20000);
+
+    const handleFocus = () => {
+      void verifyActiveSession();
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void verifyActiveSession();
+      }
+    };
+
+    window.addEventListener("focus", handleFocus);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+      window.removeEventListener("focus", handleFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, []);
 
   const initials = user.name
     ? user.name

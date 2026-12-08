@@ -47,11 +47,15 @@ export async function POST(request: Request) {
 
     await connectDB();
 
-    const existingUser = await User.findOne({ email: data.email }).select("_id").lean();
+    const existingUser = await User.findOne({ email: data.email })
+      .select("_id is_deleted")
+      .lean();
     if (existingUser) {
       return NextResponse.json(
         {
-          message: "Email này đã được đăng ký. Vui lòng đăng nhập hoặc sử dụng email khác.",
+          message: existingUser.is_deleted
+            ? "Email này thuộc về tài khoản đang bị khóa trong thùng rác. Vui lòng liên hệ Quản trị viên để khôi phục."
+            : "Email này đã được đăng ký. Vui lòng đăng nhập hoặc sử dụng email khác.",
         },
         { status: 409 },
       );

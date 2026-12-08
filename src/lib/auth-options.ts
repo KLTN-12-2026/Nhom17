@@ -29,10 +29,22 @@ export const authOptions: NextAuthOptions = {
         const data = loginSchema.parse(credentials);
         await connectDB();
         const user = await User.findOne({ email: data.email }).select(
-          "+password",
+          "+password status is_active is_deleted name email role",
         );
 
-        if (!user || user.status === "disabled" || user.is_active === false) {
+        if (!user) {
+          return null;
+        }
+
+        if (
+          user.is_deleted ||
+          user.status === "disabled" ||
+          user.is_active === false
+        ) {
+          throw new Error("ACCOUNT_LOCKED");
+        }
+
+        if (!user.password) {
           return null;
         }
 
@@ -74,10 +86,20 @@ export const authOptions: NextAuthOptions = {
             role: "student",
             status: "active",
             is_active: true,
+            is_deleted: false,
           });
-        } else if (user.image && !existingUser.avatar_url) {
-          existingUser.avatar_url = user.image;
-          await existingUser.save();
+        } else {
+          if (
+            existingUser.is_deleted ||
+            existingUser.status === "disabled" ||
+            existingUser.is_active === false
+          ) {
+            return "/auth/login?error=AccountLocked";
+          }
+          if (user.image && !existingUser.avatar_url) {
+            existingUser.avatar_url = user.image;
+            await existingUser.save();
+          }
         }
       }
       return true;
@@ -87,28 +109,53 @@ export const authOptions: NextAuthOptions = {
       if (user) {
         if (account?.provider === "google") {
           await connectDB();
-          const dbUser = await User.findOne({ email: user.email }).select("_id");
-          if (dbUser) {
-            token.id = dbUser._id.toString();
+          const dbUser = await User.findOne({ email: user.email }).select(
+            "_id is_deleted status is_active",
+          );
+          if (
+            !dbUser ||
+            dbUser.is_deleted ||
+            dbUser.status === "disabled" ||
+            dbUser.is_active === false
+          ) {
+            token.isLocked = true;
+            delete token.id;
+            delete token.role;
+            return token;
           }
+          token.id = dbUser._id.toString();
+          token.isLocked = false;
         } else {
           token.id = user.id;
           token.role = user.role;
+          token.isLocked = false;
         }
       }
 
       if (token.id) {
         await connectDB();
-        const dbUser = await User.findById(token.id).select(
-          "name email role avatar_url",
-        );
-        if (dbUser) {
-          token.name = dbUser.name;
-          token.email = dbUser.email;
-          token.role = dbUser.role;
-          if (dbUser.avatar_url) {
-            token.picture = dbUser.avatar_url;
-          }
+        const dbUser = await User.findById(token.id)
+          .select("name email role avatar_url status is_active is_deleted")
+          .lean();
+
+        if (
+          !dbUser ||
+          dbUser.is_deleted ||
+          dbUser.status === "disabled" ||
+          dbUser.is_active === false
+        ) {
+          token.isLocked = true;
+          delete token.id;
+          delete token.role;
+          return token;
+        }
+
+        token.isLocked = false;
+        token.name = dbUser.name;
+        token.email = dbUser.email;
+        token.role = dbUser.role;
+        if (dbUser.avatar_url) {
+          token.picture = dbUser.avatar_url;
         }
       }
 
@@ -116,12 +163,17 @@ export const authOptions: NextAuthOptions = {
     },
 
     async session({ session, token }) {
+      session.isLocked = Boolean(token?.isLocked);
       if (session.user && token) {
-        session.user.id = token.id as string;
-        session.user.name = token.name ?? null;
-        session.user.email = token.email ?? null;
-        session.user.image = token.picture ?? null;
-        session.user.role = token.role as "admin" | "instructor" | "student";
+        if (token.isLocked || !token.id) {
+          session.user.id = "";
+        } else {
+          session.user.id = token.id as string;
+          session.user.name = token.name ?? null;
+          session.user.email = token.email ?? null;
+          session.user.image = token.picture ?? null;
+          session.user.role = token.role as "admin" | "instructor" | "student";
+        }
       }
       return session;
     },
