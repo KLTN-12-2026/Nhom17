@@ -3,10 +3,22 @@ import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
 import { checkApiAuthorization } from "@/lib/auth-guards";
 import { ExamAttempt, ExamRoom } from "@/models";
+import { z } from "zod";
 import {
   finalizeRoomAndPendingAttempts,
   syncCandidatesConnectionStatus,
 } from "@/lib/exam-grading";
+
+const cameraStatusSchema = z.enum([
+  "not_checked",
+  "camera",
+  "demo",
+  "no_device",
+  "permission_denied",
+  "busy",
+  "unsupported",
+  "skipped",
+]);
 
 /**
  * GET /api/student/rooms/[roomId]/status
@@ -122,6 +134,8 @@ export async function GET(
             status: populatedRoom.status,
             start_time: populatedRoom.start_time,
             end_time: populatedRoom.end_time,
+            camera_required: populatedRoom.camera_required ?? true,
+            demo_mode: Boolean(populatedRoom.demo_mode),
             teacher_id: populatedRoom.teacher_id,
             exam_id: populatedRoom.exam_id,
             candidates_count: candidatesCount,
@@ -162,18 +176,23 @@ export async function POST(
       return NextResponse.json({ success: false }, { status: 400 });
     }
 
-    let action = "";
+    let payload: { action?: string; camera_status?: string } = {};
     try {
       const rawText = await request.text();
       if (rawText) {
-        const parsed = JSON.parse(rawText) as { action?: string };
-        action = parsed.action || "";
+        payload = JSON.parse(rawText) as {
+          action?: string;
+          camera_status?: string;
+        };
       }
     } catch {
-      action = "";
+      payload = {};
     }
 
-    if (action !== "disconnect") {
+    if (
+      payload.action !== "disconnect" &&
+      payload.action !== "proctor_status"
+    ) {
       return NextResponse.json({ success: false }, { status: 400 });
     }
 
@@ -189,14 +208,28 @@ export async function POST(
         String(c.user_id) === String(user.id)
     );
 
-    if (
-      candidateIdx >= 0 &&
+    if (candidateIdx < 0) {
+      return NextResponse.json({ success: false }, { status: 403 });
+    }
+
+    if (payload.action === "proctor_status") {
+      const parsedStatus = cameraStatusSchema.safeParse(payload.camera_status);
+      if (!parsedStatus.success) {
+        return NextResponse.json(
+          { success: false, message: "Trạng thái camera không hợp lệ." },
+          { status: 400 }
+        );
+      }
+      roomDoc.candidates[candidateIdx].camera_status =
+        parsedStatus.data;
+      roomDoc.candidates[candidateIdx].last_seen_at = new Date();
+    } else if (
       roomDoc.candidates[candidateIdx].connection_status === "connected"
     ) {
       roomDoc.candidates[candidateIdx].connection_status = "disconnected";
-      await roomDoc.save();
     }
 
+    await roomDoc.save();
     return NextResponse.json({ success: true });
   } catch {
     return NextResponse.json({ success: false }, { status: 500 });

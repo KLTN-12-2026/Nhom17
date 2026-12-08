@@ -7,6 +7,15 @@ export interface IRoomCandidate {
   joined_at: Date; // vao_phong_luc
   last_seen_at?: Date; // lan_tuong_tac_cuoi
   connection_status: "connected" | "disconnected" | "submitted"; // trang_thai_ket_noi
+  camera_status?:
+    | "not_checked"
+    | "camera"
+    | "demo"
+    | "no_device"
+    | "permission_denied"
+    | "busy"
+    | "unsupported"
+    | "skipped";
 }
 
 export interface IExamRoom extends Document {
@@ -17,6 +26,8 @@ export interface IExamRoom extends Document {
   end_time: Date; // ket_thuc_luc
   status: "waiting" | "in_progress" | "finished"; // trang_thai: Cho | DangThi | KetThuc
   candidates: IRoomCandidate[]; // ThiSinhPhongThi nhúng
+  camera_required: boolean;
+  demo_mode: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -43,6 +54,20 @@ const RoomCandidateSchema = new Schema<IRoomCandidate>({
     type: String,
     enum: ["connected", "disconnected", "submitted"],
     default: "connected",
+  },
+  camera_status: {
+    type: String,
+    enum: [
+      "not_checked",
+      "camera",
+      "demo",
+      "no_device",
+      "permission_denied",
+      "busy",
+      "unsupported",
+      "skipped",
+    ],
+    default: "not_checked",
   },
 });
 
@@ -90,6 +115,14 @@ const ExamRoomSchema = new Schema<IExamRoom>(
     candidates: {
       type: [RoomCandidateSchema],
       default: [],
+    },
+    camera_required: {
+      type: Boolean,
+      default: true,
+    },
+    demo_mode: {
+      type: Boolean,
+      default: false,
     },
   },
   {

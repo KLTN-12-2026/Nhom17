@@ -6,6 +6,7 @@ import { NextResponse } from "next/server";
 interface IncomingQuestion {
   content: string;
   difficulty_level: "easy" | "medium" | "hard";
+  status?: "public" | "private";
   explanation?: string;
   topic_id?: string;
   is_ai_generated?: boolean;
@@ -26,7 +27,7 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json();
-    const { questions, topic_id, is_ai_generated: batchIsAi } = body;
+    const { questions, topic_id, is_ai_generated: batchIsAi, status: batchStatus } = body;
 
     if (!questions || !Array.isArray(questions) || questions.length === 0) {
       return NextResponse.json(
@@ -81,11 +82,19 @@ export async function POST(request: Request) {
         ? q.is_ai_generated 
         : (typeof batchIsAi === "boolean" ? batchIsAi : false);
 
+      const resolvedStatus =
+        q.status === "private" || q.status === "public"
+          ? q.status
+          : batchStatus === "private"
+            ? "private"
+            : "public";
+
       validatedDocs.push({
         topic_id: q.topic_id || topic_id,
         created_by: user?.id,
         content: q.content.trim(),
         difficulty_level: ["easy", "medium", "hard"].includes(q.difficulty_level) ? q.difficulty_level : "medium",
+        status: resolvedStatus,
         is_ai_generated: isAi,
         explanation: q.explanation?.trim() || "",
         options: q.options.map((opt, idx) => ({

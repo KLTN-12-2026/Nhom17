@@ -12,6 +12,18 @@ const joinRoomSchema = z.object({
     .trim()
     .min(1, "Vui lòng nhập mã phòng thi")
     .max(20, "Mã phòng thi không hợp lệ"),
+  action: z.enum(["preflight", "join"]).default("join"),
+  camera_status: z
+    .enum([
+      "camera",
+      "demo",
+      "no_device",
+      "permission_denied",
+      "busy",
+      "unsupported",
+      "skipped",
+    ])
+    .optional(),
 });
 
 /**
@@ -39,7 +51,7 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json();
-    const { room_code } = joinRoomSchema.parse(body);
+    const { room_code, action, camera_status } = joinRoomSchema.parse(body);
     const normalizedCode = room_code.trim().toUpperCase();
 
     await connectDB();
@@ -68,6 +80,41 @@ export async function POST(request: Request) {
       .select("_id status score total_correct total_wrong submit_time")
       .lean();
 
+    if (action === "preflight") {
+      if (
+        existingAttempt &&
+        ["submitted", "timed_out", "revoked"].includes(existingAttempt.status)
+      ) {
+        return NextResponse.json({
+          success: true,
+          already_submitted: true,
+          room_id: String(roomDoc._id),
+          room_status: roomDoc.status,
+          attempt_id: String(existingAttempt._id),
+        });
+      }
+
+      if (roomDoc.status === "finished") {
+        return NextResponse.json(
+          { success: false, message: "Ca thi này đã kết thúc." },
+          { status: 400 }
+        );
+      }
+
+      return NextResponse.json({
+        success: true,
+        preflight_required: true,
+        room_id: String(roomDoc._id),
+        room: {
+          _id: String(roomDoc._id),
+          room_code: roomDoc.room_code,
+          status: roomDoc.status,
+          camera_required: roomDoc.camera_required ?? true,
+          demo_mode: Boolean(roomDoc.demo_mode),
+        },
+      });
+    }
+
     if (
       existingAttempt &&
       ["submitted", "timed_out", "revoked"].includes(existingAttempt.status)
@@ -80,6 +127,23 @@ export async function POST(request: Request) {
         attempt_id: String(existingAttempt._id),
         message: "Bạn đã hoàn thành và nộp bài cho ca thi này.",
       });
+    }
+
+    const cameraStatusAccepted =
+      camera_status === "camera" ||
+      (roomDoc.camera_required === false &&
+        (camera_status === "skipped" ||
+          (roomDoc.demo_mode && camera_status === "demo")));
+    if (!cameraStatusAccepted) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: roomDoc.camera_required
+            ? "Kiểm tra và kết nối webcam thật trước khi vào phòng thi."
+            : "Hoàn tất kiểm tra camera hoặc chọn tùy chọn Demo trước khi vào phòng.",
+        },
+        { status: 400 }
+      );
     }
 
     if (roomDoc.status === "finished") {
@@ -105,12 +169,14 @@ export async function POST(request: Request) {
         roomDoc.candidates[candidateIdx].connection_status = "connected";
       }
       roomDoc.candidates[candidateIdx].last_seen_at = now;
+      roomDoc.candidates[candidateIdx].camera_status = camera_status;
     } else {
       roomDoc.candidates.push({
         user_id: userObjId,
         joined_at: now,
         last_seen_at: now,
         connection_status: "connected",
+        camera_status,
       });
     }
 
@@ -148,6 +214,8 @@ export async function POST(request: Request) {
             status: populatedRoom.status,
             start_time: populatedRoom.start_time,
             end_time: populatedRoom.end_time,
+            camera_required: populatedRoom.camera_required ?? true,
+            demo_mode: Boolean(populatedRoom.demo_mode),
             teacher_id: populatedRoom.teacher_id,
             exam_id: populatedRoom.exam_id,
             candidates_count: roomDoc.candidates.length,

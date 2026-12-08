@@ -191,6 +191,8 @@ export async function GET(
           status: roomDoc.status,
           start_time: roomDoc.start_time,
           end_time: roomDoc.end_time,
+          camera_required: roomDoc.camera_required ?? true,
+          demo_mode: Boolean(roomDoc.demo_mode),
           teacher_name: teacherDoc?.teacher_id?.name || "Giảng viên",
         },
         exam: {
@@ -364,6 +366,8 @@ export async function GET(
         status: roomDoc.status,
         start_time: roomDoc.start_time,
         end_time: roomDoc.end_time,
+        camera_required: roomDoc.camera_required ?? true,
+        demo_mode: Boolean(roomDoc.demo_mode),
         teacher_name: teacherDoc?.teacher_id?.name || "Giảng viên",
       },
       exam: {

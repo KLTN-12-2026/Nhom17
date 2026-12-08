@@ -28,6 +28,8 @@ export interface TopicStats {
   medium: number;
   hard: number;
   aiCount?: number;
+  publicCount?: number;
+  privateCount?: number;
 }
 
 export interface TopicItem {

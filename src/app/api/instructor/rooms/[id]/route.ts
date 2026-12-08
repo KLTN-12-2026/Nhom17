@@ -8,12 +8,20 @@ import {
   finalizeRoomAndPendingAttempts,
   syncCandidatesConnectionStatus,
 } from "@/lib/exam-grading";
-import { getRecentLiveViolations, dispatchTeacherAction } from "@/lib/proctor-live-bus";
+import { dispatchTeacherAction } from "@/lib/proctor-live-bus";
 
 const patchRoomSchema = z.object({
-  action: z.enum(["start", "finish", "warn_candidate", "revoke_candidate"]),
+  action: z.enum([
+    "start",
+    "finish",
+    "warn_candidate",
+    "revoke_candidate",
+    "review_violation",
+  ]),
   candidate_id: z.string().optional(),
   attempt_id: z.string().optional(),
+  violation_id: z.string().optional(),
+  review_status: z.enum(["confirmed", "false_positive"]).optional(),
   message: z.string().optional(),
 });
 
@@ -125,9 +133,14 @@ export async function GET(
 
     return NextResponse.json({
       success: true,
-      room: populatedRoom,
+      room: populatedRoom
+        ? {
+            ...populatedRoom,
+            camera_required: populatedRoom.camera_required ?? true,
+            demo_mode: Boolean(populatedRoom.demo_mode),
+          }
+        : null,
       attemptsByStudent,
-      live_violations: getRecentLiveViolations(30, id),
       server_now: new Date().toISOString(),
     });
   } catch (error) {
@@ -295,6 +308,56 @@ export async function PATCH(
       return NextResponse.json({
         success: true,
         message: "Đã gửi cảnh cáo tới thí sinh.",
+      });
+    }
+
+    if (action === "review_violation") {
+      const attemptId = body.attempt_id;
+      const violationId = body.violation_id;
+      const reviewStatus = body.review_status;
+      if (
+        !attemptId ||
+        !mongoose.Types.ObjectId.isValid(attemptId) ||
+        !violationId ||
+        !mongoose.Types.ObjectId.isValid(violationId) ||
+        !reviewStatus
+      ) {
+        return NextResponse.json(
+          { success: false, message: "Thông tin rà soát cảnh báo không hợp lệ." },
+          { status: 400 }
+        );
+      }
+
+      const attempt = await ExamAttempt.findOne({
+        _id: attemptId,
+        room_id: room._id,
+      });
+      if (!attempt) {
+        return NextResponse.json(
+          { success: false, message: "Không tìm thấy bài thi trong phòng này." },
+          { status: 404 }
+        );
+      }
+
+      const violation = attempt.violations.id(violationId);
+      if (!violation) {
+        return NextResponse.json(
+          { success: false, message: "Không tìm thấy cảnh báo cần rà soát." },
+          { status: 404 }
+        );
+      }
+
+      violation.review_status = reviewStatus;
+      violation.reviewed_at = new Date();
+      violation.reviewed_by = new mongoose.Types.ObjectId(user.id);
+      await attempt.save();
+
+      return NextResponse.json({
+        success: true,
+        message:
+          reviewStatus === "false_positive"
+            ? "Đã đánh dấu cảnh báo là nhận diện nhầm."
+            : "Đã xác nhận cảnh báo.",
       });
     }
 

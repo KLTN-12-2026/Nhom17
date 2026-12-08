@@ -14,6 +14,8 @@ const createRoomSchema = z.object({
     .max(20, "Mã phòng thi tối đa 20 ký tự")
     .optional(),
   duration_minutes: z.coerce.number().int().min(1).max(480).optional(),
+  camera_required: z.boolean().default(true),
+  demo_mode: z.boolean().default(false),
 });
 
 function generateRandomRoomCode(): string {
@@ -233,6 +235,8 @@ export async function POST(request: Request) {
       end_time: estimatedEnd,
       status: "waiting",
       candidates: [],
+      camera_required: parsed.camera_required,
+      demo_mode: parsed.demo_mode,
     });
 
     const populatedRoom = await ExamRoom.findById(newRoom._id)
