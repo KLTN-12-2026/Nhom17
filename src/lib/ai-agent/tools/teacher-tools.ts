@@ -456,7 +456,11 @@ export async function inspectExamQuestions(
     else if (diff === "hard") diffCount.hard += 1;
     else diffCount.medium += 1;
 
-    const options = Array.isArray(snap?.options) ? snap.options : [];
+    const options: Array<{
+      option_label: string;
+      content: string;
+      is_correct: boolean;
+    }> = Array.isArray(snap?.options) ? snap.options : [];
     const correctOpt = options.find((o) => o.is_correct);
 
     return {

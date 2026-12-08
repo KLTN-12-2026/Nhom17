@@ -122,7 +122,7 @@ export async function GET(request: Request) {
     }
 
     const formattedRooms = visibleRooms.map((room) => {
-      const invitedIds = Array.isArray(room.invited_students)
+      const invitedIds: string[] = Array.isArray(room.invited_students)
         ? room.invited_students.map((id: mongoose.Types.ObjectId) => String(id))
         : [];
       const uniqueCandidateIds = new Set(

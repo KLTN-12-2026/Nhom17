@@ -110,7 +110,7 @@ export default async function InstructorAnalyticsPage() {
     const passScore = examObj?.pass_score || 5;
     const totalSubmissions = rows.length;
 
-    const invitedIds = Array.isArray(room.invited_students)
+    const invitedIds: string[] = Array.isArray(room.invited_students)
       ? room.invited_students.map((id: mongoose.Types.ObjectId) => String(id))
       : [];
     const submittedUserIds = new Set(rows.map((r) => r.user_id).filter(Boolean));
