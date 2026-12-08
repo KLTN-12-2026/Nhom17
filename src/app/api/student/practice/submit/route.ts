@@ -249,7 +249,8 @@ export async function POST(request: Request) {
         const completableContents = getCompletableRoadmapContents(allContents);
         const targetContentIdStr = String(attempt.roadmap_content_id);
         const isValidCompletable = completableContents.some(
-          (c) => String(c._id) === targetContentIdStr,
+          (c) =>
+            c.content_type === "practice" && String(c._id) === targetContentIdStr,
         );
 
         if (isValidCompletable) {

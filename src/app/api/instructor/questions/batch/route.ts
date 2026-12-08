@@ -6,6 +6,7 @@ import { NextResponse } from "next/server";
 interface IncomingQuestion {
   content: string;
   difficulty_level: "easy" | "medium" | "hard";
+  status?: "public" | "private";
   explanation?: string;
   topic_id?: string;
   is_ai_generated?: boolean;
@@ -31,6 +32,7 @@ export async function POST(request: Request) {
       questions,
       topic_id,
       is_ai_generated: batchIsAi,
+      status: batchStatus,
       access_scope: batchAccessScope,
     } = body;
 
@@ -93,12 +95,19 @@ export async function POST(request: Request) {
           : batchAccessScope === "roadmap_only"
             ? "roadmap_only"
             : "public";
+      const resolvedStatus =
+        q.status === "private" || q.status === "public"
+          ? q.status
+          : batchStatus === "private"
+            ? "private"
+            : "public";
 
       validatedDocs.push({
         topic_id: q.topic_id || topic_id,
         created_by: user?.id,
         content: q.content.trim(),
         difficulty_level: ["easy", "medium", "hard"].includes(q.difficulty_level) ? q.difficulty_level : "medium",
+        status: resolvedStatus,
         is_ai_generated: isAi,
         access_scope: resolvedScope,
         explanation: q.explanation?.trim() || "",

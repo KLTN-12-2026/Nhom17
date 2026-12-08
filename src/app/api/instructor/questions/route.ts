@@ -14,6 +14,7 @@ const createQuestionSchema = z.object({
   topic_id: z.string().min(1, "Vui lòng chọn chủ đề"),
   content: z.string().trim().min(5, "Nội dung câu hỏi phải có ít nhất 5 ký tự"),
   difficulty_level: z.enum(["easy", "medium", "hard"]).default("medium"),
+  status: z.enum(["public", "private"]).default("public"),
   is_ai_generated: z.boolean().default(false),
   access_scope: z.enum(["public", "roadmap_only"]).default("public"),
   explanation: z.string().trim().optional().default(""),
@@ -34,15 +35,22 @@ export async function GET(request: Request) {
   const topicId = searchParams.get("topic_id");
   const subjectId = searchParams.get("subject_id");
   const difficulty = searchParams.get("difficulty");
+  const status = searchParams.get("status");
   const isAi = searchParams.get("is_ai_generated");
   const accessScope = searchParams.get("access_scope");
-  const search = searchParams.get("search");
+  const search = searchParams.get("search") || searchParams.get("q");
 
   // Xây dựng query filter
   const filter: Record<string, unknown> = {};
 
   if (difficulty && ["easy", "medium", "hard"].includes(difficulty)) {
     filter.difficulty_level = difficulty;
+  }
+
+  if (status === "private") {
+    filter.status = "private";
+  } else if (status === "public") {
+    filter.status = { $ne: "private" };
   }
 
   if (isAi !== null && isAi !== undefined && isAi !== "") {
@@ -92,7 +100,8 @@ export async function GET(request: Request) {
   }
 
   if (search && search.trim()) {
-    filter.content = { $regex: search.trim(), $options: "i" };
+    const escapedSearch = search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    filter.content = { $regex: escapedSearch, $options: "i" };
   }
 
   const questions = await Question.find(filter)

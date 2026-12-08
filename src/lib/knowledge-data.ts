@@ -26,6 +26,8 @@ export async function getKnowledgeTreeData(): Promise<{
           medium: { $sum: { $cond: [{ $eq: ["$difficulty_level", "medium"] }, 1, 0] } },
           hard: { $sum: { $cond: [{ $eq: ["$difficulty_level", "hard"] }, 1, 0] } },
           aiCount: { $sum: { $cond: [{ $eq: ["$is_ai_generated", true] }, 1, 0] } },
+          publicCount: { $sum: { $cond: [{ $ne: ["$status", "private"] }, 1, 0] } },
+          privateCount: { $sum: { $cond: [{ $eq: ["$status", "private"] }, 1, 0] } },
         },
       },
     ]),
@@ -40,6 +42,8 @@ export async function getKnowledgeTreeData(): Promise<{
         medium: c.medium || 0,
         hard: c.hard || 0,
         aiCount: c.aiCount || 0,
+        publicCount: c.publicCount || 0,
+        privateCount: c.privateCount || 0,
       });
     }
   }
@@ -66,6 +70,8 @@ export async function getKnowledgeTreeData(): Promise<{
       medium: 0,
       hard: 0,
       aiCount: 0,
+      publicCount: 0,
+      privateCount: 0,
     };
     return {
       _id: String(t._id),

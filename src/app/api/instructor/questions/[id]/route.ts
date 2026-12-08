@@ -2,6 +2,7 @@ import { connectDB } from "@/lib/db";
 import { Exam, Question } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
 import { NextResponse } from "next/server";
+import mongoose from "mongoose";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -16,6 +17,12 @@ export async function PUT(request: Request, context: RouteParams) {
   if (errorResponse) return errorResponse;
 
   const { id } = await context.params;
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    return NextResponse.json(
+      { success: false, message: "ID câu hỏi không hợp lệ" },
+      { status: 400 }
+    );
+  }
 
   try {
     const body = await request.json();
@@ -23,6 +30,7 @@ export async function PUT(request: Request, context: RouteParams) {
       topic_id,
       content,
       difficulty_level,
+      status,
       is_ai_generated,
       access_scope,
       explanation,
@@ -95,6 +103,10 @@ export async function PUT(request: Request, context: RouteParams) {
 
     if (topic_id) {
       updateData.topic_id = topic_id;
+    }
+
+    if (status === "public" || status === "private") {
+      updateData.status = status;
     }
 
     if (typeof is_ai_generated === "boolean") {
@@ -191,6 +203,12 @@ export async function DELETE(request: Request, context: RouteParams) {
   if (errorResponse) return errorResponse;
 
   const { id } = await context.params;
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    return NextResponse.json(
+      { success: false, message: "ID câu hỏi không hợp lệ" },
+      { status: 400 }
+    );
+  }
 
   try {
     await connectDB();

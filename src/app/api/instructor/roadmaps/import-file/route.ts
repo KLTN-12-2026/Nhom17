@@ -16,6 +16,7 @@ const questionSchema = z
   .object({
     content: z.string().trim().min(1).max(10000),
     difficulty_level: z.enum(["easy", "medium", "hard"]),
+    status: z.enum(["public", "private"]).optional(),
     explanation: z.string().trim().max(10000).optional().default(""),
     options: z
       .array(
@@ -42,6 +43,7 @@ const importSchema = z.object({
   exam_title: z.string().trim().max(255).optional().default(""),
   duration_minutes: z.coerce.number().int().min(1).max(480).default(45),
   access_scope: z.enum(["public", "roadmap_only"]).default("roadmap_only"),
+  status: z.enum(["public", "private"]).optional(),
   questions: z.array(questionSchema).min(1).max(100),
 });
 
@@ -119,6 +121,10 @@ export async function POST(request: Request) {
         created_by: new mongoose.Types.ObjectId(user.id),
         content: question.content,
         difficulty_level: question.difficulty_level,
+        status:
+          question.status ||
+          parsed.data.status ||
+          (parsed.data.mode === "exam" ? "private" : "public"),
         explanation: question.explanation,
         is_ai_generated: false,
         access_scope: parsed.data.access_scope,

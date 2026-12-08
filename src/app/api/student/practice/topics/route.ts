@@ -100,6 +100,7 @@ export async function GET(request: Request) {
       {
         $match: {
           topic_id: { $in: topicObjectIds },
+          status: { $ne: "private" },
         },
       },
       {
