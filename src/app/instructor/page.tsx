@@ -5,6 +5,7 @@ import RoleDashboardShell from "@/components/dashboard/role-dashboard-shell";
 import { connectDB } from "@/lib/db";
 import { Question, Exam, ExamRoom, ExamAttempt } from "@/models";
 import { finalizeAllExpiredRooms } from "@/lib/exam-grading";
+import { getApprovedSubjectIdsForUser } from "@/lib/specialization-guard";
 import Link from "next/link";
 import mongoose from "mongoose";
 
@@ -29,10 +30,17 @@ export default async function InstructorDashboardPage() {
     ? new mongoose.Types.ObjectId(user.id)
     : null;
 
-  // Bộ lọc đề thi của giáo viên (Admin xem toàn bộ đề thi)
-  const examFilter = user.role === "admin"
-    ? {}
-    : teacherObjectId ? { created_by: teacherObjectId } : {};
+  const approved =
+    user.role === "instructor" ? await getApprovedSubjectIdsForUser(user) : null;
+
+  // Bộ lọc đề thi của giáo viên (chỉ tính môn thuộc chuyên môn đã được duyệt; Admin xem tất cả)
+  const examFilter: Record<string, unknown> =
+    user.role === "admin"
+      ? {}
+      : {
+          ...(teacherObjectId ? { created_by: teacherObjectId } : {}),
+          subject_id: { $in: approved?.ids || [] },
+        };
 
   const publishedExamFilter = {
     ...examFilter,
@@ -52,7 +60,7 @@ export default async function InstructorDashboardPage() {
     mediumCount,
     hardCount,
     publishedExamsCount,
-    activeRoomsCount,
+    activeRoomsList,
     recentExams,
   ] = await Promise.all([
     Question.countDocuments(),
@@ -60,13 +68,22 @@ export default async function InstructorDashboardPage() {
     Question.countDocuments({ difficulty_level: "medium" }),
     Question.countDocuments({ difficulty_level: "hard" }),
     Exam.countDocuments(publishedExamFilter),
-    ExamRoom.countDocuments(roomFilter),
+    ExamRoom.find(roomFilter).populate("exam_id", "subject_id").select("exam_id").lean(),
     Exam.find(examFilter)
       .populate("subject_id", "subject_name")
       .sort({ createdAt: -1 })
       .limit(5)
       .lean(),
   ]);
+
+  const activeRoomsCount =
+    user.role === "instructor"
+      ? activeRoomsList.filter((r) => {
+          const ex = r.exam_id as { subject_id?: unknown } | null;
+          const sId = ex?.subject_id ? String(ex.subject_id) : "";
+          return Boolean(sId && approved?.idSet.has(sId));
+        }).length
+      : activeRoomsList.length;
 
   // Đếm lượt thi chính thức đã chấm điểm (bao gồm nộp tay, hết giờ, đình chỉ)
   const allMyExams = await Exam.find(examFilter).select("_id").lean();
