@@ -62,9 +62,10 @@ export async function POST(request: Request) {
       branchTopicIds
     ).map((id) => new mongoose.Types.ObjectId(id));
 
-    // Xây dựng query lọc cơ sở
+    // Xây dựng query lọc cơ sở (chỉ lấy câu hỏi public cho học viên tự luyện)
     const baseFilter: Record<string, unknown> = {
       topic_id: { $in: targetTopicIds },
+      status: { $ne: "private" },
     };
 
     if (

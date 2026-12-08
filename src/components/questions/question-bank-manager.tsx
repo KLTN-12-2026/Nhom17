@@ -36,6 +36,7 @@ interface QuestionItem {
   _id: string;
   content: string;
   difficulty_level: "easy" | "medium" | "hard";
+  status?: "public" | "private";
   is_ai_generated: boolean;
   access_scope?: "public" | "roadmap_only";
   explanation?: string;
@@ -115,6 +116,7 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
   const [selectedDifficulty, setSelectedDifficulty] = useState<string>("all");
   const [selectedSource, setSelectedSource] = useState<string>("all");
   const [selectedScope, setSelectedScope] = useState<string>("all");
+  const [selectedStatus, setSelectedStatus] = useState<string>("all");
   const [selectedQuestionIds, setSelectedQuestionIds] = useState<string[]>([]);
   const [isUpdatingScope, setIsUpdatingScope] = useState(false);
 
@@ -124,9 +126,9 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
 
   // Reset trang về 1 khi đổi bộ lọc hoặc chuyên đề (theo khuyến nghị React, điều chỉnh state trong render thay vì useEffect)
   const [prevFilterKey, setPrevFilterKey] = useState<string>(
-    `${selectedTopic}_${selectedDifficulty}_${selectedSource}_${selectedScope}_${searchQuery}`
+    `${selectedTopic}_${selectedDifficulty}_${selectedSource}_${selectedScope}_${selectedStatus}_${searchQuery}`
   );
-  const currentFilterKey = `${selectedTopic}_${selectedDifficulty}_${selectedSource}_${selectedScope}_${searchQuery}`;
+  const currentFilterKey = `${selectedTopic}_${selectedDifficulty}_${selectedSource}_${selectedScope}_${selectedStatus}_${searchQuery}`;
   if (prevFilterKey !== currentFilterKey) {
     setPrevFilterKey(currentFilterKey);
     setCurrentPage(1);
@@ -159,6 +161,7 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
   const [editTopicId, setEditTopicId] = useState("");
   const [editDifficulty, setEditDifficulty] = useState<"easy" | "medium" | "hard">("medium");
   const [editAccessScope, setEditAccessScope] = useState<"public" | "roadmap_only">("public");
+  const [editStatus, setEditStatus] = useState<"public" | "private">("public");
   const [editContent, setEditContent] = useState("");
   const [editExplanation, setEditExplanation] = useState("");
   const [editOptions, setEditOptions] = useState<Option[]>([
@@ -217,6 +220,7 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
         params.set("subject_id", selectedSubject._id);
       }
       if (selectedDifficulty !== "all") params.set("difficulty", selectedDifficulty);
+      if (selectedStatus !== "all") params.set("status", selectedStatus);
       if (selectedSource === "ai") params.set("is_ai_generated", "true");
       if (selectedSource === "manual") params.set("is_ai_generated", "false");
       if (selectedScope !== "all") params.set("access_scope", selectedScope);
@@ -243,6 +247,7 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
     const params = new URLSearchParams();
     params.set("topic_id", selectedTopic._id);
     if (selectedDifficulty !== "all") params.set("difficulty", selectedDifficulty);
+    if (selectedStatus !== "all") params.set("status", selectedStatus);
     if (selectedSource === "ai") params.set("is_ai_generated", "true");
     if (selectedSource === "manual") params.set("is_ai_generated", "false");
     if (selectedScope !== "all") params.set("access_scope", selectedScope);
@@ -268,7 +273,7 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
       ignore = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewLevel, selectedTopic, selectedDifficulty, selectedSource, selectedScope]);
+  }, [viewLevel, selectedTopic, selectedDifficulty, selectedSource, selectedScope, selectedStatus]);
 
   // Topics belonging to current selected subject
   const currentSubjectTopics = useMemo(() => {
@@ -505,6 +510,7 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
     setEditAccessScope(
       q.access_scope === "roadmap_only" ? "roadmap_only" : "public",
     );
+    setEditStatus(q.status === "private" ? "private" : "public");
     setEditExplanation(q.explanation || "");
     setEditOptions(
       q.options.map((opt, i) => ({
@@ -551,6 +557,7 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
           content: editContent.trim(),
           difficulty_level: editDifficulty,
           access_scope: editAccessScope,
+          status: editStatus,
           explanation: editExplanation.trim(),
           options: editOptions,
         }),
@@ -1186,6 +1193,16 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
                 <option value="public">Công khai (Demo / Tự luyện)</option>
                 <option value="roadmap_only">Độc quyền Lộ trình</option>
               </select>
+
+              <select
+                value={selectedStatus}
+                onChange={(e) => setSelectedStatus(e.target.value)}
+                className="text-xs py-1.5 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:outline-none"
+              >
+                <option value="all">Tất cả trạng thái</option>
+                <option value="public">Công khai (Cho tự luyện)</option>
+                <option value="private">Riêng tư (Chỉ tạo đề)</option>
+              </select>
             </div>
           </div>
 
@@ -1348,6 +1365,16 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
                         ) : (
                           <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-emerald-50/70 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300 border border-emerald-200/50 dark:border-emerald-800/50">
                             Công khai (Demo)
+                          </span>
+                        )}
+
+                        {q.status === "private" ? (
+                          <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300 border border-amber-200/70 dark:border-amber-800/60">
+                            🔒 Riêng tư (Chỉ tạo đề)
+                          </span>
+                        ) : (
+                          <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-teal-50 text-teal-700 dark:bg-teal-950/50 dark:text-teal-300 border border-teal-200/70 dark:border-teal-800/60">
+                            🌐 Công khai (Cho tự luyện)
                           </span>
                         )}
 
@@ -1647,8 +1674,8 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
                 </div>
               )}
 
-              {/* Topic, Difficulty & Access Scope */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {/* Topic, Difficulty, Access Scope & Status */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                     Gói Chuyên Đề
@@ -1705,6 +1732,20 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
                   >
                     <option value="public">Công khai (Demo / Tự luyện)</option>
                     <option value="roadmap_only">🔒 Độc quyền Lộ trình</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Trạng Thái Sử Dụng
+                  </label>
+                  <select
+                    value={editStatus}
+                    onChange={(e) => setEditStatus(e.target.value as "public" | "private")}
+                    className="w-full text-xs py-2 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
+                  >
+                    <option value="public">Công khai (Cho tự luyện)</option>
+                    <option value="private">Riêng tư (Chỉ tạo đề thi)</option>
                   </select>
                 </div>
               </div>

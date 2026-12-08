@@ -53,6 +53,7 @@ interface QuestionBankItem {
   _id: string;
   content: string;
   difficulty_level: "easy" | "medium" | "hard";
+  status?: "public" | "private";
   explanation?: string;
   options: OptionItem[];
   topic_id?: {
@@ -461,6 +462,7 @@ function ExamCreatorContent({
   const [manualChapterIds, setManualChapterIds] = useState<string[]>([]);
   const [manualSubtopicIds, setManualSubtopicIds] = useState<string[]>([]);
   const [manualDifficulty, setManualDifficulty] = useState("all");
+  const [manualStatus, setManualStatus] = useState<"all" | "public" | "private">("all");
   const [manualSearchQuery, setManualSearchQuery] = useState("");
 
   // ==========================================
@@ -468,6 +470,7 @@ function ExamCreatorContent({
   // ==========================================
   const [randomChapterIds, setRandomChapterIds] = useState<string[]>([]);
   const [randomSubtopicIds, setRandomSubtopicIds] = useState<string[]>([]);
+  const [randomStatus, setRandomStatus] = useState<"all" | "public" | "private">("all");
   const [randomEasyCount, setRandomEasyCount] = useState(0);
   const [randomMediumCount, setRandomMediumCount] = useState(0);
   const [randomHardCount, setRandomHardCount] = useState(0);
@@ -481,6 +484,7 @@ function ExamCreatorContent({
   const [newQSubtopicId, setNewQSubtopicId] = useState("");
   const [newQContent, setNewQContent] = useState("");
   const [newQDifficulty, setNewQDifficulty] = useState<"easy" | "medium" | "hard">("medium");
+  const [newQStatus, setNewQStatus] = useState<"public" | "private">("private");
   const [newQExplanation, setNewQExplanation] = useState("");
   const [newQOptions, setNewQOptions] = useState([
     { option_label: "A", content: "", is_correct: true },
@@ -657,6 +661,9 @@ function ExamCreatorContent({
       if (manualDifficulty !== "all" && q.difficulty_level !== manualDifficulty) {
         return false;
       }
+      if (manualStatus !== "all" && (q.status || "public") !== manualStatus) {
+        return false;
+      }
       if (manualSearchQuery.trim()) {
         const term = manualSearchQuery.toLowerCase();
         const inContent = q.content.toLowerCase().includes(term);
@@ -665,12 +672,13 @@ function ExamCreatorContent({
       }
       return true;
     });
-  }, [bankQuestions, activeManualMatchingTopicIds, manualDifficulty, manualSearchQuery]);
+  }, [bankQuestions, activeManualMatchingTopicIds, manualDifficulty, manualStatus, manualSearchQuery]);
 
   // Thống kê số lượng câu hỏi khả dụng để bốc ngẫu nhiên
   const randomTopicStats = useMemo(() => {
     const relevant = bankQuestions.filter((q) => {
       if (selectedQuestionIds.has(q._id)) return false;
+      if (randomStatus !== "all" && (q.status || "public") !== randomStatus) return false;
       if (activeRandomMatchingTopicIds) {
         const qTopicId = typeof q.topic_id === "object" ? String(q.topic_id?._id) : String(q.topic_id);
         if (!activeRandomMatchingTopicIds.has(qTopicId)) return false;
@@ -684,7 +692,7 @@ function ExamCreatorContent({
       hard: relevant.filter((q) => q.difficulty_level === "hard").length,
       total: relevant.length,
     };
-  }, [bankQuestions, selectedQuestionIds, activeRandomMatchingTopicIds]);
+  }, [bankQuestions, selectedQuestionIds, randomStatus, activeRandomMatchingTopicIds]);
 
   // ============================================================
   // HÀM TỰ ĐỘNG CHIA ĐIỀU ĐIỂM (EQUAL SCORE DISTRIBUTION)
@@ -784,6 +792,7 @@ function ExamCreatorContent({
         easy_count: randomEasyCount,
         medium_count: randomMediumCount,
         hard_count: randomHardCount,
+        status: randomStatus,
         exclude_ids: Array.from(selectedQuestionIds),
       };
 
@@ -883,6 +892,7 @@ function ExamCreatorContent({
           topic_id: targetTopicId,
           content: newQContent.trim(),
           difficulty_level: newQDifficulty,
+          status: newQStatus,
           explanation: newQExplanation.trim(),
           options: newQOptions,
         }),
@@ -1509,7 +1519,7 @@ function ExamCreatorContent({
                   <div className="p-3.5 rounded-xl bg-slate-50/70 dark:bg-slate-850/50 border border-slate-200/80 dark:border-slate-800 space-y-3">
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5">
                       {/* 1. Chọn Chuyên đề lớn */}
-                      <div className="lg:col-span-4">
+                      <div className="lg:col-span-3">
                         <MultiSelectDropdown
                           placeholder="Tất cả chuyên đề"
                           allOptionLabel={`📖 Tất cả chuyên đề (${chapters.length})`}
@@ -1540,7 +1550,7 @@ function ExamCreatorContent({
                       </div>
 
                       {/* 2. Chọn Dạng bài ôn thi con */}
-                      <div className="lg:col-span-4">
+                      <div className="lg:col-span-3">
                         <MultiSelectDropdown
                           placeholder={manualSubtopics.length > 0 ? "Tất cả dạng bài" : "(Không có dạng bài)"}
                           allOptionLabel={manualSubtopics.length > 0 ? `🎯 Tất cả dạng bài (${manualSubtopics.length})` : undefined}
@@ -1556,16 +1566,29 @@ function ExamCreatorContent({
                       </div>
 
                       {/* 3. Lọc Độ khó */}
-                      <div className="lg:col-span-4">
+                      <div className="lg:col-span-3">
                         <select
                           value={manualDifficulty}
                           onChange={(e) => setManualDifficulty(e.target.value)}
                           className="w-full text-xs py-2 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-medium focus:outline-none cursor-pointer"
                         >
-                          <option value="all">Mọi mức độ nhận thức</option>
+                          <option value="all">Mọi mức độ</option>
                           <option value="easy">🟢 Mức Dễ (Nhận biết)</option>
                           <option value="medium">🟡 Mức Vừa (Thông hiểu)</option>
                           <option value="hard">🔴 Mức Khó (Vận dụng cao)</option>
+                        </select>
+                      </div>
+
+                      {/* 4. Lọc Trạng thái */}
+                      <div className="lg:col-span-3">
+                        <select
+                          value={manualStatus}
+                          onChange={(e) => setManualStatus(e.target.value as "all" | "public" | "private")}
+                          className="w-full text-xs py-2 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-medium focus:outline-none cursor-pointer"
+                        >
+                          <option value="all">Tất cả trạng thái</option>
+                          <option value="private">🔒 Riêng tư (Chỉ tạo đề)</option>
+                          <option value="public">🌐 Công khai (Cho tự luyện)</option>
                         </select>
                       </div>
                     </div>
@@ -1639,6 +1662,15 @@ function ExamCreatorContent({
                                     }`}
                                 >
                                   {q.difficulty_level === "easy" ? "Dễ" : q.difficulty_level === "hard" ? "Khó" : "Vừa"}
+                                </span>
+                                <span
+                                  className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                                    q.status === "private"
+                                      ? "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
+                                      : "bg-teal-50 text-teal-700 dark:bg-teal-950/40 dark:text-teal-300"
+                                  }`}
+                                >
+                                  {q.status === "private" ? "🔒 Riêng tư" : "🌐 Công khai"}
                                 </span>
                               </div>
 
@@ -1764,6 +1796,21 @@ function ExamCreatorContent({
                           disabled={randomSubtopics.length === 0}
                           icon="🎯"
                         />
+                      </div>
+                      {/* Chọn Trạng thái câu hỏi nguồn */}
+                      <div>
+                        <span className="text-[11px] text-slate-500 mb-1 block">
+                          3. Nguồn trạng thái câu hỏi
+                        </span>
+                        <select
+                          value={randomStatus}
+                          onChange={(e) => setRandomStatus(e.target.value as "all" | "public" | "private")}
+                          className="w-full text-xs py-2 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-medium focus:outline-none cursor-pointer"
+                        >
+                          <option value="all">Tất cả câu hỏi (Công khai + Riêng tư)</option>
+                          <option value="private">🔒 Chỉ câu Riêng tư (Chưa lộ khi tự luyện)</option>
+                          <option value="public">🌐 Chỉ câu Công khai</option>
+                        </select>
                       </div>
                     </div>
 
@@ -1947,6 +1994,20 @@ function ExamCreatorContent({
                         <option value="easy">Dễ (Nhận biết)</option>
                         <option value="medium">Trung bình (Thông hiểu)</option>
                         <option value="hard">Khó (Vận dụng cao)</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                        Trạng Thái Câu Hỏi
+                      </label>
+                      <select
+                        value={newQStatus}
+                        onChange={(e) => setNewQStatus(e.target.value as "public" | "private")}
+                        className="w-full text-xs py-2 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-medium focus:outline-none cursor-pointer"
+                      >
+                        <option value="private">🔒 Riêng tư (Chỉ dùng tạo đề thi)</option>
+                        <option value="public">🌐 Công khai (Cho học viên tự luyện)</option>
                       </select>
                     </div>
                   </div>

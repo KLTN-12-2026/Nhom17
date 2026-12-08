@@ -184,6 +184,7 @@ export default function QuestionCreationModal({
   const [manualContent, setManualContent] = useState("");
   const [manualDifficulty, setManualDifficulty] = useState<"easy" | "medium" | "hard">("medium");
   const [accessScope, setAccessScope] = useState<"public" | "roadmap_only">("public");
+  const [manualStatus, setManualStatus] = useState<"public" | "private">("public");
   const [manualExplanation, setManualExplanation] = useState("");
   const [manualOptions, setManualOptions] = useState<Option[]>([
     { option_label: "A", content: "", is_correct: true },
@@ -242,6 +243,7 @@ export default function QuestionCreationModal({
           topic_id: selectedTopicId,
           content: manualContent.trim(),
           difficulty_level: manualDifficulty,
+          status: manualStatus,
           explanation: manualExplanation.trim(),
           is_ai_generated: false,
           access_scope: accessScope,
@@ -278,6 +280,7 @@ export default function QuestionCreationModal({
   const [importPastedText, setImportPastedText] = useState("");
   const [isParsingFile, setIsParsingFile] = useState(false);
   const [parsedQuestions, setParsedQuestions] = useState<ParsedQuestion[]>([]);
+  const [importStatus, setImportStatus] = useState<"public" | "private">("public");
   const [importError, setImportError] = useState("");
   const [isSavingImport, setIsSavingImport] = useState(false);
 
@@ -395,9 +398,11 @@ export default function QuestionCreationModal({
           topic_id: selectedTopicId,
           is_ai_generated: false,
           access_scope: accessScope,
+          status: importStatus,
           questions: validSelected.map((q) => ({
             content: q.content,
             difficulty_level: q.difficulty_level,
+            status: q.status || importStatus,
             explanation: q.explanation,
             options: q.options,
           })),
@@ -438,6 +443,7 @@ export default function QuestionCreationModal({
   const [aiError, setAiError] = useState("");
   const [aiStep, setAiStep] = useState<"input" | "preview">("input");
   const [aiGeneratedQuestions, setAiGeneratedQuestions] = useState<GeneratedPreviewQuestion[]>([]);
+  const [aiStatus, setAiStatus] = useState<"public" | "private">("public");
   const [isAiSaving, setIsAiSaving] = useState(false);
 
   const handleAiDocUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -556,9 +562,11 @@ export default function QuestionCreationModal({
           topic_id: selectedTopicId,
           is_ai_generated: true,
           access_scope: accessScope,
+          status: aiStatus,
           questions: selectedList.map((q) => ({
             content: q.content,
             difficulty_level: q.difficulty_level,
+            status: aiStatus,
             explanation: q.explanation,
             options: q.options,
           })),
@@ -778,6 +786,17 @@ export default function QuestionCreationModal({
                       <option value="easy">Dễ (Nhận biết)</option>
                       <option value="medium">Trung bình (Thông hiểu)</option>
                       <option value="hard">Khó (Vận dụng cao)</option>
+                    </select>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-xs">
+                    <span className="text-slate-500">Trạng thái:</span>
+                    <select
+                      value={manualStatus}
+                      onChange={(e) => setManualStatus(e.target.value as "public" | "private")}
+                      className="py-1 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                    >
+                      <option value="public">Công khai (Tự luyện)</option>
+                      <option value="private">Riêng tư (Chỉ tạo đề)</option>
                     </select>
                   </div>
                 </div>
@@ -1023,7 +1042,22 @@ export default function QuestionCreationModal({
                       {parsedQuestions.filter((q) => q.isValid).length} câu - Đã chọn:{" "}
                       {parsedQuestions.filter((q) => q.selected && q.isValid).length} câu)
                     </span>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={importStatus}
+                        onChange={(e) => {
+                          const nextStatus = e.target.value as "public" | "private";
+                          setImportStatus(nextStatus);
+                          setParsedQuestions((prev) =>
+                            prev.map((q) => ({ ...q, status: nextStatus }))
+                          );
+                        }}
+                        className="px-2.5 py-1 text-xs bg-white dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded border border-slate-200 dark:border-slate-600 font-medium cursor-pointer"
+                        title="Trạng thái áp dụng cho các câu hỏi nạp vào kho"
+                      >
+                        <option value="public">Công khai (Tự luyện)</option>
+                        <option value="private">Riêng tư (Chỉ tạo đề)</option>
+                      </select>
                       <button
                         type="button"
                         onClick={() => toggleSelectAllParsed(true)}
@@ -1453,7 +1487,16 @@ export default function QuestionCreationModal({
                       AI đã tạo {aiGeneratedQuestions.length} câu hỏi. (Đã chọn{" "}
                       {aiGeneratedQuestions.filter((q) => q.selected).length} câu để lưu)
                     </span>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={aiStatus}
+                        onChange={(e) => setAiStatus(e.target.value as "public" | "private")}
+                        className="px-2.5 py-1 bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-lg border border-slate-200 dark:border-slate-600 font-medium cursor-pointer"
+                        title="Trạng thái lưu vào kho câu hỏi"
+                      >
+                        <option value="public">Công khai (Tự luyện)</option>
+                        <option value="private">Riêng tư (Chỉ tạo đề)</option>
+                      </select>
                       <button
                         type="button"
                         onClick={() => toggleSelectAllAi(true)}
