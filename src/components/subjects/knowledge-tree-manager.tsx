@@ -195,14 +195,11 @@ export default function KnowledgeTreeManager({
     }
   }
 
-  // Permission helpers
+  // Permission helpers: Chỉ Admin quản lý Subject; Giáo viên quản lý Topic trong các môn đã được phê duyệt chuyên môn
   function canManageSubject(sub: SubjectItem): boolean {
-    if (isAdminView) return false;
+    if (!isAdminView) return false;
     if (sub.is_locked) return false;
-    if (!sub.created_by) return true;
-    const creatorId =
-      typeof sub.created_by === "object" ? sub.created_by?._id : sub.created_by;
-    return String(creatorId) === String(currentUser.id);
+    return true;
   }
 
   function canManageTopic(top: TopicItem): boolean {
@@ -1170,7 +1167,7 @@ export default function KnowledgeTreeManager({
               </svg>
             </div>
 
-            {!isAdminView && (
+            {isAdminView && (
               <button
                 type="button"
                 onClick={openCreateSubjectModal}
@@ -1187,10 +1184,27 @@ export default function KnowledgeTreeManager({
 
         {/* Subject Dropdown Combobox */}
         {filteredSubjects.length === 0 ? (
-          <div className="text-center py-5 px-4 rounded-lg border border-dashed border-slate-200 dark:border-slate-800">
-            <p className="text-xs text-slate-500">
-              Không tìm thấy môn học nào phù hợp với từ khóa &ldquo;{subjectSearch}&rdquo;.
-            </p>
+          <div className="text-center py-6 px-4 rounded-lg border border-dashed border-slate-200 dark:border-slate-800 space-y-2.5">
+            {!isAdminView && subjects.length === 0 ? (
+              <>
+                <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  Bạn chưa có môn chuyên môn nào được phê duyệt.
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Vui lòng vào Hồ sơ cá nhân để đăng ký chuyên môn giảng dạy và chờ Admin phê duyệt.
+                </p>
+                <Link
+                  href="/instructor/profile#chuyen-mon-giao-vien"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition"
+                >
+                  Đăng ký chuyên môn ngay →
+                </Link>
+              </>
+            ) : (
+              <p className="text-xs text-slate-500">
+                Không tìm thấy môn học nào phù hợp với từ khóa &ldquo;{subjectSearch}&rdquo;.
+              </p>
+            )}
           </div>
         ) : (
           <div className="space-y-2.5">
@@ -1231,53 +1245,54 @@ export default function KnowledgeTreeManager({
                     </span>
                   )}
 
-                  {isAdminView ? (
-                    <LockToggleButton
-                      isLocked={Boolean(selectedSubject.is_locked)}
-                      isBusy={togglingLockId === selectedSubject._id}
-                      labelPrefix="môn học"
-                      onClick={() => handleToggleSubjectLock(selectedSubject)}
-                    />
-                  ) : (
-                    canManageSubject(selectedSubject) && (
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => openEditSubjectModal(selectedSubject)}
-                          title="Sửa môn học"
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer"
-                        >
-                          <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              strokeWidth="2"
-                              d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
-                            />
-                          </svg>
-                          <span>Sửa môn</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDeletingSubject(selectedSubject);
-                            setDeleteSubjectError("");
-                          }}
-                          title="Xóa môn học"
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900/60 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
-                        >
-                          <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              strokeWidth="2"
-                              d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                            />
-                          </svg>
-                          <span>Xóa môn</span>
-                        </button>
-                      </div>
-                    )
+                  {isAdminView && (
+                    <div className="flex items-center gap-1.5">
+                      <LockToggleButton
+                        isLocked={Boolean(selectedSubject.is_locked)}
+                        isBusy={togglingLockId === selectedSubject._id}
+                        labelPrefix="môn học"
+                        onClick={() => handleToggleSubjectLock(selectedSubject)}
+                      />
+                      {canManageSubject(selectedSubject) && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openEditSubjectModal(selectedSubject)}
+                            title="Sửa môn học"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer"
+                          >
+                            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                              <path
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                strokeWidth="2"
+                                d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
+                              />
+                            </svg>
+                            <span>Sửa môn</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDeletingSubject(selectedSubject);
+                              setDeleteSubjectError("");
+                            }}
+                            title="Xóa môn học"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900/60 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
+                          >
+                            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                              <path
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                strokeWidth="2"
+                                d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                              />
+                            </svg>
+                            <span>Xóa môn</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
                   )}
                 </div>
               )}
@@ -1479,8 +1494,8 @@ export default function KnowledgeTreeManager({
         )}
       </div>
 
-      {/* MODAL: CREATE / EDIT SUBJECT */}
-      {!isAdminView && subjectModalMode && (
+      {/* MODAL: CREATE / EDIT SUBJECT (Admin only) */}
+      {isAdminView && subjectModalMode && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 backdrop-blur-xs p-4">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl max-w-md w-full p-5 sm:p-6 shadow-xl">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
@@ -1557,8 +1572,8 @@ export default function KnowledgeTreeManager({
         </div>
       )}
 
-      {/* MODAL: DELETE SUBJECT */}
-      {!isAdminView && deletingSubject && (
+      {/* MODAL: DELETE SUBJECT (Admin only) */}
+      {isAdminView && deletingSubject && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 backdrop-blur-xs p-4">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl max-w-md w-full p-5 sm:p-6 shadow-xl space-y-4">
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white">

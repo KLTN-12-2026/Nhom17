@@ -1655,7 +1655,14 @@ export default function RoadmapManagerView() {
                     </select>
                     {subjects.length === 0 && (
                       <span className="mt-1 block text-[11px] text-amber-700 dark:text-amber-300">
-                        Chưa có môn học. Hãy tạo môn trong mục quản lý môn học trước.
+                        Bạn chưa có môn chuyên môn nào được Admin phê duyệt. Vui lòng{" "}
+                        <a
+                          href="/instructor/profile#chuyen-mon-giao-vien"
+                          className="font-semibold underline"
+                        >
+                          đăng ký chuyên môn trong Hồ sơ cá nhân
+                        </a>{" "}
+                        trước.
                       </span>
                     )}
                   </label>

@@ -3,6 +3,10 @@ import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
 import { checkApiAuthorization } from "@/lib/auth-guards";
 import {
+  assertInstructorCanAccessSubjects,
+  getApprovedSubjectIdsForUser,
+} from "@/lib/specialization-guard";
+import {
   getRoadmapContents,
   getRoadmapStages,
   roadmapInputSchema,
@@ -17,14 +21,24 @@ export async function GET() {
     "instructor",
     "admin",
   ]);
-  if (errorResponse) return errorResponse;
+  if (errorResponse || !user) return errorResponse;
 
   try {
     await connectDB();
-    const filter =
+    const filter: Record<string, unknown> =
       user.role === "admin"
         ? {}
         : { teacher_id: new mongoose.Types.ObjectId(user.id) };
+
+    if (user.role === "instructor") {
+      const approved = await getApprovedSubjectIdsForUser(user);
+      if (approved && approved.ids.length === 0) {
+        return NextResponse.json({ success: true, roadmaps: [] });
+      }
+      if (approved) {
+        filter.subject_id = { $in: approved.ids };
+      }
+    }
     const roadmaps = await Roadmap.find(filter).sort({ updatedAt: -1 }).lean();
     const roadmapIds = roadmaps.map((roadmap) => roadmap._id);
     const [progressCounts, subjects] = await Promise.all([
@@ -94,6 +108,11 @@ export async function POST(request: Request) {
     }
 
     await connectDB();
+    const specError = await assertInstructorCanAccessSubjects(user, [
+      parsed.data.subject_id,
+    ]);
+    if (specError) return specError;
+
     const referenceError = await validateRoadmapReferences(
       parsed.data.contents,
       user,

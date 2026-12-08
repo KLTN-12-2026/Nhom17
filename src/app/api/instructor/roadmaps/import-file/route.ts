@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { checkApiAuthorization } from "@/lib/auth-guards";
+import { assertInstructorCanAccessSubjects } from "@/lib/specialization-guard";
 import { connectDB } from "@/lib/db";
 import {
   deleteRoadmapFile,
@@ -97,6 +98,11 @@ export async function POST(request: Request) {
     }
 
     await connectDB();
+    const specError = await assertInstructorCanAccessSubjects(user, [
+      parsed.data.subject_id,
+    ]);
+    if (specError) return specError;
+
     const [subject, topic] = await Promise.all([
       Subject.findById(parsed.data.subject_id).select("_id"),
       Topic.findOne({

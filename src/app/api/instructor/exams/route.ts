@@ -1,6 +1,11 @@
 import { connectDB } from "@/lib/db";
 import { Exam } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
+import {
+  assertInstructorCanAccessQuestions,
+  assertInstructorCanAccessSubjects,
+  getApprovedSubjectIdsForUser,
+} from "@/lib/specialization-guard";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import mongoose from "mongoose";
@@ -57,9 +62,37 @@ export async function GET(request: Request) {
 
     const filter: Record<string, unknown> = {};
 
-    // Giáo viên chỉ thấy đề thi do mình tạo (Admin thấy tất cả)
+    // Giáo viên chỉ thấy đề thi do mình tạo và thuộc chuyên môn đã duyệt (Admin thấy tất cả)
     if (user.role !== "admin") {
       filter.created_by = new mongoose.Types.ObjectId(user.id);
+      const approved = await getApprovedSubjectIdsForUser(user);
+      if (approved && approved.ids.length === 0) {
+        return NextResponse.json({
+          success: true,
+          stats: { total: 0, published: 0, draft: 0 },
+          exams: [],
+        });
+      }
+      if (approved) {
+        if (subjectId && mongoose.Types.ObjectId.isValid(subjectId)) {
+          if (!approved.idSet.has(subjectId)) {
+            return NextResponse.json({
+              success: true,
+              stats: { total: 0, published: 0, draft: 0 },
+              exams: [],
+            });
+          }
+        } else {
+          filter.$and = [
+            {
+              $or: [
+                { subject_id: { $in: approved.ids } },
+                { subject_ids: { $in: approved.ids } },
+              ],
+            },
+          ];
+        }
+      }
     }
 
     if (subjectId && mongoose.Types.ObjectId.isValid(subjectId)) {
@@ -125,6 +158,18 @@ export async function POST(request: Request) {
         { status: 400 },
       );
     }
+
+    const subjectSpecError = await assertInstructorCanAccessSubjects(user, [
+      parsed.subject_id,
+      ...(parsed.subject_ids || []),
+    ]);
+    if (subjectSpecError) return subjectSpecError;
+
+    const questionSpecError = await assertInstructorCanAccessQuestions(
+      user,
+      parsed.questions.map((q) => q.question_id),
+    );
+    if (questionSpecError) return questionSpecError;
 
     // Chuẩn bị danh sách câu hỏi
     const formattedQuestions = parsed.questions.map((q, idx) => {

@@ -1,6 +1,10 @@
 import mongoose from "mongoose";
 import { z } from "zod";
 import type { AuthenticatedUser } from "@/lib/auth-guards";
+import {
+  getApprovedSubjectIdsForUser,
+  NO_SPECIALIZATION_MESSAGE,
+} from "@/lib/specialization-guard";
 import { Exam, Subject, Topic } from "@/models";
 import type { IRoadmapContent, IRoadmapStage } from "@/models/Roadmap";
 
@@ -230,6 +234,13 @@ export async function validateRoadmapReferences(
   const subjectExists = await Subject.exists({ _id: subjectId });
   if (!subjectExists) {
     return "Môn học của lộ trình không còn tồn tại.";
+  }
+
+  if (user.role !== "admin") {
+    const approved = await getApprovedSubjectIdsForUser(user);
+    if (!approved || !approved.idSet.has(String(subjectId))) {
+      return NO_SPECIALIZATION_MESSAGE;
+    }
   }
 
   if (requirePublishable && stageCount !== undefined && stageCount === 0) {

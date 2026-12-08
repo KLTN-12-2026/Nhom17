@@ -1,7 +1,8 @@
 import { connectDB } from "@/lib/db";
-import { Question, Roadmap, Subject, Topic } from "@/models";
+import { Question, Roadmap, Subject, TeacherSpecialization, Topic, User } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
 import { NextResponse } from "next/server";
+import mongoose from "mongoose";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -9,23 +10,29 @@ interface RouteParams {
 
 /**
  * PUT /api/instructor/subjects/[id]
- * Cập nhật thông tin môn học (Tên môn, mô tả) kèm kiểm tra quyền sở hữu và trùng tên
+ * Chỉ Quản trị viên (Admin) được cập nhật môn học
  */
 export async function PUT(request: Request, context: RouteParams) {
   const { user, errorResponse } = await checkApiAuthorization(["instructor", "admin"]);
   if (errorResponse) return errorResponse;
 
-  if (user?.role === "admin") {
+  if (user?.role !== "admin") {
     return NextResponse.json(
       {
         success: false,
-        message: "Admin chỉ có quyền xem và khóa/mở khóa danh mục, không được chỉnh sửa.",
+        message: "Chỉ Quản trị viên mới có quyền chỉnh sửa thông tin môn học.",
       },
       { status: 403 }
     );
   }
 
   const { id } = await context.params;
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    return NextResponse.json(
+      { success: false, message: "Mã môn học không hợp lệ" },
+      { status: 400 }
+    );
+  }
 
   try {
     const body = await request.json();
@@ -109,23 +116,29 @@ export async function PUT(request: Request, context: RouteParams) {
 
 /**
  * DELETE /api/instructor/subjects/[id]
- * Xóa một môn học kèm kiểm tra quyền sở hữu và bảo vệ an toàn dữ liệu câu hỏi
+ * Chỉ Quản trị viên (Admin) được xóa môn học kèm dọn dẹp chuyên môn giáo viên
  */
 export async function DELETE(request: Request, context: RouteParams) {
   const { user, errorResponse } = await checkApiAuthorization(["instructor", "admin"]);
   if (errorResponse) return errorResponse;
 
-  if (user?.role === "admin") {
+  if (user?.role !== "admin") {
     return NextResponse.json(
       {
         success: false,
-        message: "Admin chỉ có quyền xem và khóa/mở khóa danh mục, không được xóa.",
+        message: "Chỉ Quản trị viên mới có quyền xóa môn học.",
       },
       { status: 403 }
     );
   }
 
   const { id } = await context.params;
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    return NextResponse.json(
+      { success: false, message: "Mã môn học không hợp lệ" },
+      { status: 400 }
+    );
+  }
 
   try {
     await connectDB();
@@ -196,6 +209,11 @@ export async function DELETE(request: Request, context: RouteParams) {
     if (topicIds.length > 0) {
       await Topic.deleteMany({ subject_id: id });
     }
+    await TeacherSpecialization.deleteMany({ subject_id: id });
+    await User.updateMany(
+      { specializations: new mongoose.Types.ObjectId(id) },
+      { $pull: { specializations: new mongoose.Types.ObjectId(id) } }
+    );
     await Subject.findByIdAndDelete(id);
 
     return NextResponse.json({

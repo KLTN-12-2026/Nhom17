@@ -1,6 +1,7 @@
 import { connectDB } from "@/lib/db";
 import { Exam, Question } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
+import { assertInstructorCanAccessTopic } from "@/lib/specialization-guard";
 import { NextResponse } from "next/server";
 
 interface RouteParams {
@@ -13,7 +14,7 @@ interface RouteParams {
  */
 export async function PUT(request: Request, context: RouteParams) {
   const { user, errorResponse } = await checkApiAuthorization(["instructor", "admin"]);
-  if (errorResponse) return errorResponse;
+  if (errorResponse || !user) return errorResponse;
 
   const { id } = await context.params;
 
@@ -72,14 +73,25 @@ export async function PUT(request: Request, context: RouteParams) {
     }
 
     if (
-      user?.role !== "admin" &&
+      user.role !== "admin" &&
       existingQuestion.created_by &&
-      existingQuestion.created_by.toString() !== user?.id
+      existingQuestion.created_by.toString() !== user.id
     ) {
       return NextResponse.json(
         { success: false, message: "Bạn không có quyền chỉnh sửa câu hỏi này vì nó được tạo bởi giáo viên khác." },
         { status: 403 }
       );
+    }
+
+    const currentSpecError = await assertInstructorCanAccessTopic(
+      user,
+      String(existingQuestion.topic_id)
+    );
+    if (currentSpecError) return currentSpecError;
+
+    if (topic_id && String(topic_id) !== String(existingQuestion.topic_id)) {
+      const targetSpecError = await assertInstructorCanAccessTopic(user, String(topic_id));
+      if (targetSpecError) return targetSpecError;
     }
 
     const updateData: Record<string, unknown> = {
@@ -129,7 +141,7 @@ export async function PUT(request: Request, context: RouteParams) {
  */
 export async function PATCH(request: Request, context: RouteParams) {
   const { user, errorResponse } = await checkApiAuthorization(["instructor", "admin"]);
-  if (errorResponse) return errorResponse;
+  if (errorResponse || !user) return errorResponse;
 
   const { id } = await context.params;
   try {
@@ -152,15 +164,21 @@ export async function PATCH(request: Request, context: RouteParams) {
     }
 
     if (
-      user?.role !== "admin" &&
+      user.role !== "admin" &&
       question.created_by &&
-      question.created_by.toString() !== user?.id
+      question.created_by.toString() !== user.id
     ) {
       return NextResponse.json(
         { success: false, message: "Bạn không có quyền chỉnh sửa câu hỏi này." },
         { status: 403 }
       );
     }
+
+    const specError = await assertInstructorCanAccessTopic(
+      user,
+      String(question.topic_id)
+    );
+    if (specError) return specError;
 
     question.access_scope = scope;
     await question.save();
@@ -188,7 +206,7 @@ export async function PATCH(request: Request, context: RouteParams) {
  */
 export async function DELETE(request: Request, context: RouteParams) {
   const { user, errorResponse } = await checkApiAuthorization(["instructor", "admin"]);
-  if (errorResponse) return errorResponse;
+  if (errorResponse || !user) return errorResponse;
 
   const { id } = await context.params;
 
@@ -204,15 +222,21 @@ export async function DELETE(request: Request, context: RouteParams) {
     }
 
     if (
-      user?.role !== "admin" &&
+      user.role !== "admin" &&
       question.created_by &&
-      question.created_by.toString() !== user?.id
+      question.created_by.toString() !== user.id
     ) {
       return NextResponse.json(
         { success: false, message: "Bạn không có quyền xóa câu hỏi này vì nó được tạo bởi giáo viên khác." },
         { status: 403 }
       );
     }
+
+    const specError = await assertInstructorCanAccessTopic(
+      user,
+      String(question.topic_id)
+    );
+    if (specError) return specError;
 
     const usedInExamsCount = await Exam.countDocuments({
       "questions.question_id": id,

@@ -530,7 +530,7 @@ export default function InstructorRoomsManager({
                     Chưa có đề thi nào ở trạng thái &ldquo;Đã xuất bản&rdquo;.
                   </p>
                   <p>
-                    Vui lòng vào mục Quản lý đề thi và bật xuất bản ít nhất 1 đề thi trước khi mở phòng.
+                    Vui lòng vào mục Quản lý đề thi và bật xuất bản ít nhất 1 đề thi thuộc chuyên môn đã được phê duyệt trước khi mở phòng.
                   </p>
                   <Link
                     href="/instructor/exams"
