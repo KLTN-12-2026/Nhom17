@@ -10,6 +10,7 @@ import ExamCreatorModal, {
 import ExamDetailsModal from "./exam-details-modal";
 import ExamPracticeModal from "./exam-practice-modal";
 import ExamAiAnalyticsModal from "./exam-ai-analytics-modal";
+import { getAdminUserProfileHref } from "@/lib/admin-links";
 
 export interface CurrentUser {
   id: string;
@@ -25,6 +26,14 @@ interface ExamManagerViewProps {
 interface ExamListItem {
   _id: string;
   title: string;
+  created_by?:
+    | {
+        _id?: string;
+        name?: string;
+        email?: string;
+      }
+    | string
+    | null;
   subject_id?: {
     _id: string;
     subject_name: string;
@@ -341,21 +350,34 @@ export default function ExamManagerView({ currentUser }: ExamManagerViewProps) {
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
           </svg>
           <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-            Chưa có đề thi nào phù hợp
+            {currentUser?.role === "instructor" && subjects.length === 0
+              ? "Bạn chưa có chuyên môn nào được phê duyệt"
+              : "Chưa có đề thi nào phù hợp"}
           </h3>
           <p className="text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">
-            Bạn có thể bấm &quot;Tạo Đề Thi Mới&quot; để chọn môn học, bốc câu hỏi tự động hoặc chọn thủ công từ ngân hàng.
+            {currentUser?.role === "instructor" && subjects.length === 0
+              ? "Bạn chỉ có thể tạo và quản lý đề thi thuộc các môn đã được Admin phê duyệt chuyên môn."
+              : "Bạn có thể bấm \"Tạo Đề Thi Mới\" để chọn môn học, bốc câu hỏi tự động hoặc chọn thủ công từ ngân hàng."}
           </p>
-          <button
-            type="button"
-            onClick={() => {
-              setExamToEdit(null);
-              setIsCreatorModalOpen(true);
-            }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white dark:bg-white dark:text-slate-900 text-xs font-medium hover:opacity-90 transition cursor-pointer"
-          >
-            <span>+</span> Tạo đề thi ngay
-          </button>
+          {currentUser?.role === "instructor" && subjects.length === 0 ? (
+            <Link
+              href="/instructor/profile#chuyen-mon-giao-vien"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition"
+            >
+              Đăng ký chuyên môn ngay →
+            </Link>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setExamToEdit(null);
+                setIsCreatorModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white dark:bg-white dark:text-slate-900 text-xs font-medium hover:opacity-90 transition cursor-pointer"
+            >
+              <span>+</span> Tạo đề thi ngay
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -430,6 +452,16 @@ export default function ExamManagerView({ currentUser }: ExamManagerViewProps) {
                         Xem đáp án ngay
                       </span>
                     )}
+                    {currentUser?.role === "admin" &&
+                      typeof exam.created_by === "object" &&
+                      exam.created_by?._id && (
+                        <Link
+                          href={getAdminUserProfileHref(String(exam.created_by._id))}
+                          className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:text-indigo-300 font-semibold transition"
+                        >
+                          GV: {exam.created_by.name || exam.created_by.email}
+                        </Link>
+                      )}
                   </div>
                 </div>
 

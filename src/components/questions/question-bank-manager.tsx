@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import QuestionCreationModal from "@/components/questions/question-creation-modal";
 import Link from "next/link";
+import { getAdminUserProfileHref } from "@/lib/admin-links";
 
 export interface CurrentUser {
   id: string;
@@ -40,11 +41,14 @@ interface QuestionItem {
   explanation?: string;
   options: Option[];
   topic_id?: TopicInfo;
-  created_by?: {
-    _id?: string;
-    name?: string;
-    email?: string;
-  };
+  created_by?:
+    | {
+        _id?: string;
+        name?: string;
+        email?: string;
+      }
+    | string
+    | null;
   createdAt: string;
 }
 
@@ -390,15 +394,9 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
   }, [subjects, topics]);
 
   // Permission helpers
-  function canManageSubject(subject: SubjectItem): boolean {
+  function canManageSubject(): boolean {
     if (!currentUser) return false;
-    if (currentUser.role === "admin") return true;
-    if (!subject.created_by) return false;
-    const creatorId =
-      typeof subject.created_by === "string"
-        ? subject.created_by
-        : subject.created_by._id;
-    return creatorId === currentUser.id;
+    return currentUser.role === "admin";
   }
 
   function canManageTopic(topic: TopicItem): boolean {
@@ -808,7 +806,29 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
                 </Link>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {subjects.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center space-y-2.5">
+                  <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                    {currentUser?.role === "instructor"
+                      ? "Bạn chưa có chuyên môn nào được phê duyệt"
+                      : "Chưa có môn học nào trong hệ thống"}
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+                    {currentUser?.role === "instructor"
+                      ? "Bạn chỉ có thể xem và thêm câu hỏi cho các môn đã được Admin phê duyệt chuyên môn."
+                      : "Vui lòng tạo môn học ở mục Chương trình học để bắt đầu."}
+                  </p>
+                  {currentUser?.role === "instructor" && (
+                    <Link
+                      href="/instructor/profile#chuyen-mon-giao-vien"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition"
+                    >
+                      Đăng ký chuyên môn ngay →
+                    </Link>
+                  )}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {subjects.map((sub, sIdx) => {
                   return (
                     <div
@@ -826,15 +846,15 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
                             {sub.created_by && (
                               <span
                                 className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${
-                                  canManageSubject(sub)
+                                  canManageSubject()
                                     ? "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
                                     : "bg-slate-50 dark:bg-slate-850 text-slate-400"
                                 }`}
                               >
-                                {canManageSubject(sub) ? "Của tôi" : "Hệ thống"}
+                                {canManageSubject() ? "Của tôi" : "Hệ thống"}
                               </span>
                             )}
-                            {canManageSubject(sub) && (
+                            {canManageSubject() && (
                               <button
                                 type="button"
                                 title="Xóa môn học này"
@@ -874,7 +894,8 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
                     </div>
                   );
                 })}
-              </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -906,7 +927,7 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
                   <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
                     {currentSubjectTopics.length} chuyên đề
                   </span>
-                  {canManageSubject(selectedSubject) && (
+                  {canManageSubject() && (
                     <button
                       type="button"
                       onClick={() => {
@@ -1366,6 +1387,39 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
                             Công khai (Demo)
                           </span>
                         )}
+
+                        {(() => {
+                          const authorObj =
+                            typeof q.created_by === "object" && q.created_by !== null
+                              ? q.created_by
+                              : null;
+                          const authorId = authorObj?._id
+                            ? String(authorObj._id)
+                            : typeof q.created_by === "string"
+                              ? q.created_by
+                              : "";
+                          const authorName =
+                            authorObj?.name || authorObj?.email || "";
+                          if (!authorName) return null;
+
+                          if (currentUser?.role === "admin" && authorId) {
+                            return (
+                              <Link
+                                href={getAdminUserProfileHref(authorId)}
+                                title="Mở hồ sơ giáo viên để kiểm tra hoặc khóa tài khoản"
+                                className="text-[11px] font-medium px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/60 transition"
+                              >
+                                Tác giả: {authorName}
+                              </Link>
+                            );
+                          }
+
+                          return (
+                            <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                              Tác giả: {authorName}
+                            </span>
+                          );
+                        })()}
                       </div>
 
                       {/* Action buttons: Scope toggle, Edit & Delete */}
