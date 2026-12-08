@@ -622,14 +622,19 @@ export default function PracticeCatalogView({
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2.5">
                 Số lượng câu hỏi muốn luyện:
               </label>
-              <div className="grid grid-cols-4 gap-2">
-                {[5, 10, 15, modalTopic.question_count].map((count, idx) => {
-                  if (count <= 0) return null;
-                  const isAll = idx === 3;
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {[
+                  ...[5, 10, 15]
+                    .filter((preset) => preset < modalTopic.question_count)
+                    .map((preset) => ({ count: preset, isAll: false })),
+                  ...(modalTopic.question_count > 0
+                    ? [{ count: modalTopic.question_count, isAll: true }]
+                    : []),
+                ].map(({ count, isAll }) => {
                   const isSelected = modalQuestionCount === count;
                   return (
                     <button
-                      key={count}
+                      key={isAll ? "all" : `preset-${count}`}
                       type="button"
                       onClick={() => setModalQuestionCount(count)}
                       className={`py-2.5 px-2 rounded-xl text-xs font-bold border transition cursor-pointer text-center ${

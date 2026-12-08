@@ -442,6 +442,20 @@ export async function explainMyAnswer(
     return { status: "not_found", message: "Không tìm thấy câu hỏi trong ngân hàng dữ liệu." };
   }
 
+  // Chặn học viên tra cứu câu hỏi đang nằm trong bài thi chưa nộp hoặc thuộc kho riêng tư
+  const activeInProgress = await ExamAttempt.exists({
+    user_id: userObjId,
+    status: "in_progress",
+    "answers.question_id": qObjId,
+  });
+  if (activeInProgress || (question.status === "private" && !studentAttempt)) {
+    return {
+      status: "locked",
+      message:
+        "Câu hỏi này thuộc ngân hàng đề thi riêng tư hoặc phiên thi chưa kết thúc, không thể xem lời giải.",
+    };
+  }
+
   const studentAns = studentAttempt?.answers?.find(
     (a: { question_id: mongoose.Types.ObjectId }) => a.question_id.toString() === questionId
   );

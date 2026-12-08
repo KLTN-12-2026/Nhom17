@@ -275,9 +275,10 @@ export default async function StudentDashboardPage() {
         }
       }
 
-      // Tổng số câu hỏi trong ngân hàng của môn này
+      // Tổng số câu hỏi public trong ngân hàng của môn này
       const totalQuestionsInBank = await Question.countDocuments({
         topic_id: { $in: allTopicIds },
+        status: { $ne: "private" },
       });
 
       // Phần trăm độ phủ dạng bài thực tế (0 - 100%)

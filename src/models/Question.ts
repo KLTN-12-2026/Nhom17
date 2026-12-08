@@ -8,11 +8,14 @@ export interface IOption {
   is_correct: boolean;
 }
 
+export type QuestionStatus = "public" | "private";
+
 export interface IQuestion extends Document {
   topic_id: mongoose.Types.ObjectId;
   created_by: mongoose.Types.ObjectId;
   content: string;
   difficulty_level: "easy" | "medium" | "hard";
+  status: QuestionStatus;
   is_ai_generated: boolean;
   explanation?: string;
   options: IOption[];
@@ -62,6 +65,12 @@ const QuestionSchema = new Schema<IQuestion>(
       type: String,
       enum: ["easy", "medium", "hard"],
       default: "medium",
+      index: true,
+    },
+    status: {
+      type: String,
+      enum: ["public", "private"],
+      default: "public",
       index: true,
     },
     is_ai_generated: {

@@ -59,8 +59,11 @@ export async function GET(request: Request) {
       .sort({ level: 1, createdAt: 1 })
       .lean();
 
-    // Đếm số lượng câu hỏi thực tế trong Question theo từng topic_id
+    // Đếm số lượng câu hỏi public thực tế trong Question theo từng topic_id
     const questionCounts = await Question.aggregate([
+      {
+        $match: { status: { $ne: "private" } },
+      },
       {
         $group: {
           _id: "$topic_id",
@@ -199,11 +202,15 @@ export async function GET(request: Request) {
           };
         });
 
-      // Số câu hỏi trực tiếp thuộc chapter (nếu có) + các dạng bài con
+      // Nếu chương có các dạng bài con -> tổng câu hỏi khả dụng tính theo tổng các dạng bài con
+      // Nếu chương chưa chia dạng bài con -> tính theo câu hỏi gắn trực tiếp vào chương
       const directQStats = countMap.get(chapterIdStr) || { total: 0, easy: 0, medium: 0, hard: 0 };
+      const subtopicsTotal = subtopics.reduce((acc, curr) => acc + curr.question_count, 0);
       const totalChapterQuestions =
-        directQStats.total +
-        subtopics.reduce((acc, curr) => acc + curr.question_count, 0);
+        subtopics.length > 0 ? subtopicsTotal : directQStats.total;
+      if (subtopics.length === 0) {
+        subjectTotalQuestions += directQStats.total;
+      }
 
       const chapterProg = progressMap.get(chapterIdStr) || { attemptsCount: 0, highestScore: 0, lastScore: 0 };
 
