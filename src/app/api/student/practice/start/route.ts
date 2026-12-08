@@ -65,6 +65,7 @@ export async function POST(request: Request) {
     // Xây dựng query lọc cơ sở
     const baseFilter: Record<string, unknown> = {
       topic_id: { $in: targetTopicIds },
+      status: { $ne: "private" },
     };
 
     if (

@@ -66,32 +66,30 @@ export async function PATCH(request: Request, context: RouteContext) {
 
   await connectDB();
 
-  const existing = await TeacherSpecialization.findById(id);
-  if (!existing) {
-    return NextResponse.json(
-      { success: false, error: "Không tìm thấy yêu cầu chuyên môn này." },
-      { status: 404 },
-    );
-  }
-
-  if (existing.status === "approved" && parsed.data.action === "reject") {
+  const reviewed = await TeacherSpecialization.findOneAndUpdate(
+    { _id: id, status: "pending" },
+    {
+      $set: {
+        status: parsed.data.action === "approve" ? "approved" : "rejected",
+        rejection_reason: parsed.data.action === "reject" ? rejectionReason : "",
+        reviewed_by: new mongoose.Types.ObjectId(user.id),
+        reviewed_at: new Date(),
+      },
+    },
+    { returnDocument: "after" },
+  );
+  if (!reviewed) {
+    const exists = await TeacherSpecialization.exists({ _id: id });
     return NextResponse.json(
       {
         success: false,
-        error:
-          "Chuyên môn đã được phê duyệt không thể thu hồi. Nếu tài khoản giáo viên có vi phạm, vui lòng khóa tài khoản.",
+        error: exists
+          ? "Yêu cầu chuyên môn không còn chờ duyệt. Vui lòng tải lại."
+          : "Không tìm thấy yêu cầu chuyên môn này.",
       },
-      { status: 400 },
+      { status: exists ? 409 : 404 },
     );
   }
-
-  const now = new Date();
-  existing.status = parsed.data.action === "approve" ? "approved" : "rejected";
-  existing.rejection_reason =
-    parsed.data.action === "reject" ? rejectionReason : "";
-  existing.reviewed_by = new mongoose.Types.ObjectId(user.id);
-  existing.reviewed_at = now;
-  await existing.save();
 
   return NextResponse.json({
     success: true,
@@ -100,13 +98,12 @@ export async function PATCH(request: Request, context: RouteContext) {
         ? "Đã duyệt chuyên môn cho giáo viên."
         : "Đã từ chối đăng ký chuyên môn kèm lý do.",
     request: {
-      _id: String(existing._id),
-      user_id: String(existing.user_id),
-      subject_id: String(existing.subject_id),
-      status: existing.status,
-      rejection_reason: existing.rejection_reason || "",
-      reviewed_at: existing.reviewed_at?.toISOString() || null,
+      _id: String(reviewed._id),
+      user_id: String(reviewed.user_id),
+      subject_id: String(reviewed.subject_id),
+      status: reviewed.status,
+      rejection_reason: reviewed.rejection_reason || "",
+      reviewed_at: reviewed.reviewed_at?.toISOString() || null,
     },
   });
 }
-

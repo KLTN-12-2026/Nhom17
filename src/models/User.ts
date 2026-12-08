@@ -16,6 +16,7 @@ export interface IUser extends Document {
   deleted_at?: Date | null;
   deleted_by?: mongoose.Types.ObjectId | null;
   locked_at?: Date | null;
+  session_version: number;
   email_verified_at?: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -96,6 +97,10 @@ const UserSchema = new Schema<IUser>(
     locked_at: {
       type: Date,
       default: null,
+    },
+    session_version: {
+      type: Number,
+      default: 0,
     },
     email_verified_at: {
       type: Date,

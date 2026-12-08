@@ -113,48 +113,32 @@ export async function POST(request: Request) {
   }
 
   const userObjId = new mongoose.Types.ObjectId(user.id);
-  const existingSpecs = await TeacherSpecialization.find({
-    user_id: userObjId,
-    subject_id: { $in: subjectObjectIds },
-  }).lean();
-
-  const existingBySubject = new Map(
-    existingSpecs.map((item) => [String(item.subject_id), item]),
-  );
-
   const now = new Date();
   let createdOrResubmittedCount = 0;
 
   for (const subjectObjId of subjectObjectIds) {
-    const key = String(subjectObjId);
-    const current = existingBySubject.get(key);
-
-    if (!current) {
-      await TeacherSpecialization.create({
-        user_id: userObjId,
-        subject_id: subjectObjId,
-        status: "pending",
-        rejection_reason: "",
-        submitted_at: now,
-        reviewed_by: null,
-        reviewed_at: null,
-      });
+    const registration = { user_id: userObjId, subject_id: subjectObjId };
+    const pending = {
+      status: "pending",
+      rejection_reason: "",
+      submitted_at: now,
+      reviewed_by: null,
+      reviewed_at: null,
+    };
+    const resubmitted = await TeacherSpecialization.updateOne(
+      { ...registration, status: "rejected" },
+      { $set: pending },
+    );
+    if (resubmitted.modifiedCount) {
       createdOrResubmittedCount += 1;
-    } else if (current.status === "rejected") {
-      await TeacherSpecialization.updateOne(
-        { _id: current._id },
-        {
-          $set: {
-            status: "pending",
-            rejection_reason: "",
-            submitted_at: now,
-            reviewed_by: null,
-            reviewed_at: null,
-          },
-        },
-      );
-      createdOrResubmittedCount += 1;
+      continue;
     }
+    const created = await TeacherSpecialization.updateOne(
+      registration,
+      { $setOnInsert: { ...pending, createdAt: now, updatedAt: now } },
+      { upsert: true, timestamps: false },
+    );
+    createdOrResubmittedCount += created.upsertedCount;
   }
 
   if (createdOrResubmittedCount === 0) {
@@ -179,4 +163,3 @@ export async function POST(request: Request) {
     { status: 201 },
   );
 }
-

@@ -61,6 +61,7 @@ const QuestionSchema = new mongoose.Schema(
     created_by: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     content: String,
     difficulty_level: { type: String, enum: ["easy", "medium", "hard"], default: "medium" },
+    status: { type: String, enum: ["public", "private"], default: "public" },
     is_ai_generated: { type: Boolean, default: false },
     explanation: String,
     options: [OptionSchema],

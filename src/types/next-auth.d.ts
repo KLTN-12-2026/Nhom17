@@ -13,6 +13,7 @@ declare module "next-auth" {
   interface User {
     id: string;
     role: "admin" | "instructor" | "student";
+    sessionVersion?: number;
   }
 }
 
@@ -21,5 +22,6 @@ declare module "next-auth/jwt" {
     id?: string;
     role?: "admin" | "instructor" | "student";
     isLocked?: boolean;
+    sessionVersion?: number;
   }
 }

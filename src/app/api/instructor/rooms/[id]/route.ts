@@ -429,4 +429,3 @@ export async function DELETE(
     );
   }
 }
-

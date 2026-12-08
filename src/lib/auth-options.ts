@@ -29,7 +29,7 @@ export const authOptions: NextAuthOptions = {
         const data = loginSchema.parse(credentials);
         await connectDB();
         const user = await User.findOne({ email: data.email }).select(
-          "+password status is_active is_deleted name email role",
+          "+password status is_active is_deleted name email role session_version",
         );
 
         if (!user) {
@@ -58,6 +58,7 @@ export const authOptions: NextAuthOptions = {
           name: user.name,
           email: user.email,
           role: user.role,
+          sessionVersion: user.session_version ?? 0,
         };
       },
     }),
@@ -110,7 +111,7 @@ export const authOptions: NextAuthOptions = {
         if (account?.provider === "google") {
           await connectDB();
           const dbUser = await User.findOne({ email: user.email }).select(
-            "_id is_deleted status is_active",
+            "_id is_deleted status is_active session_version",
           );
           if (
             !dbUser ||
@@ -124,25 +125,26 @@ export const authOptions: NextAuthOptions = {
             return token;
           }
           token.id = dbUser._id.toString();
-          token.isLocked = false;
+          token.sessionVersion = dbUser.session_version ?? 0;
         } else {
           token.id = user.id;
           token.role = user.role;
-          token.isLocked = false;
+          token.sessionVersion = user.sessionVersion ?? 0;
         }
       }
 
       if (token.id) {
         await connectDB();
         const dbUser = await User.findById(token.id)
-          .select("name email role avatar_url status is_active is_deleted")
+          .select("name email role avatar_url status is_active is_deleted session_version")
           .lean();
 
         if (
           !dbUser ||
           dbUser.is_deleted ||
           dbUser.status === "disabled" ||
-          dbUser.is_active === false
+          dbUser.is_active === false ||
+          (dbUser.session_version ?? 0) !== (token.sessionVersion ?? 0)
         ) {
           token.isLocked = true;
           delete token.id;

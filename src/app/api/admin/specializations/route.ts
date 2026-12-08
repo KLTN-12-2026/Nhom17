@@ -103,4 +103,3 @@ export async function GET(request: Request) {
     requests: items,
   });
 }
-

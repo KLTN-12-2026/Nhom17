@@ -25,6 +25,7 @@ export async function POST(request: Request) {
       medium_count = 0,
       hard_count = 0,
       exclude_ids = [],
+      status = "all",
     } = body;
 
     const easyNum = Math.max(0, parseInt(easy_count, 10) || 0);
@@ -104,6 +105,12 @@ export async function POST(request: Request) {
       const matchStage: Record<string, unknown> = {
         difficulty_level: difficulty,
       };
+
+      if (status === "private") {
+        matchStage.status = "private";
+      } else if (status === "public") {
+        matchStage.status = { $ne: "private" };
+      }
 
       if (targetTopicIds.length > 0) {
         matchStage.topic_id = { $in: targetTopicIds };

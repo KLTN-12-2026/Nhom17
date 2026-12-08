@@ -12,6 +12,7 @@ export interface ParsedQuestion {
   selected: boolean;
   content: string;
   difficulty_level: "easy" | "medium" | "hard";
+  status?: "public" | "private";
   explanation: string;
   options: ParsedOption[];
   isValid: boolean;
@@ -110,6 +111,8 @@ export function parseQuestionsFromText(text: string): ParsedQuestion[] {
   const explanationRegex = /^\[?(?:lời\s*giải|giải\s*thích|hdg|hướng\s*dẫn\s*giải)\]?[\s:]*(.*)$/i;
   // Regex nhận diện Độ khó: "Độ khó: Dễ", "[Độ khó]: Dễ", "Mức độ: Thông hiểu"
   const difficultyRegex = /^\[?(?:độ\s*khó|mức\s*độ|level)\]?[\s:]*(.*)$/i;
+  // Regex nhận diện Trạng thái: "Trạng thái: Riêng tư", "Status: private"
+  const statusRegex = /^(?:\[?trạng\s*thái\]?|\[?status\]?)[\s:]*(.*)$/i;
 
   function finalizeCurrentQuestion() {
     if (!currentQuestion || !currentQuestion.content) return;
@@ -152,6 +155,7 @@ export function parseQuestionsFromText(text: string): ParsedQuestion[] {
       selected: errors.length === 0,
       content: currentQuestion.content,
       difficulty_level: resolvedDifficulty,
+      status: currentQuestion.status || "public",
       explanation: currentQuestion.explanation || "",
       options: finalOptions,
       isValid: errors.length === 0,
@@ -187,6 +191,18 @@ export function parseQuestionsFromText(text: string): ParsedQuestion[] {
         currentQuestion.difficulty_level = "hard";
       } else {
         currentQuestion.difficulty_level = "medium";
+      }
+      continue;
+    }
+
+    // 3b. Kiểm tra dòng Trạng thái
+    const statusMatch = line.match(statusRegex);
+    if (statusMatch && currentQuestion) {
+      const statusRaw = (statusMatch[1] || "").trim().toLowerCase();
+      if (statusRaw.includes("riêng") || statusRaw.includes("private")) {
+        currentQuestion.status = "private";
+      } else {
+        currentQuestion.status = "public";
       }
       continue;
     }
@@ -309,6 +325,14 @@ export function parseQuestionsFromExcel(buffer: ArrayBuffer): ParsedQuestion[] {
         diff = detectDifficultyFromContent(content);
       }
 
+      const statusRaw = String(
+        row["Trạng thái"] || row["Status"] || row["status"] || ""
+      )
+        .trim()
+        .toLowerCase();
+      const parsedStatus: "public" | "private" =
+        statusRaw.includes("riêng") || statusRaw.includes("private") ? "private" : "public";
+
       const options: ParsedOption[] = [
         { option_label: "A", content: optA, is_correct: correctRaw === "A" },
         { option_label: "B", content: optB, is_correct: correctRaw === "B" },
@@ -329,6 +353,7 @@ export function parseQuestionsFromExcel(buffer: ArrayBuffer): ParsedQuestion[] {
         selected: errors.length === 0,
         content,
         difficulty_level: diff,
+        status: parsedStatus,
         explanation,
         options,
         isValid: errors.length === 0,

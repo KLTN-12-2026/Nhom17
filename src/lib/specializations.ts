@@ -69,6 +69,33 @@ export interface InstructorSpecializationsPayload {
   registrations: SerializedTeacherSpecialization[];
 }
 
+export async function getApprovedSpecializationsByUser(
+  userIds: mongoose.Types.ObjectId[],
+) {
+  const byUser = new Map<string, Pick<SerializedSubjectOption, "_id" | "subject_name">[]>();
+  if (userIds.length === 0) return byUser;
+
+  const rows = await TeacherSpecialization.find({
+    user_id: { $in: userIds },
+    status: "approved",
+  })
+    .select("user_id subject_id")
+    .populate("subject_id", "subject_name")
+    .lean<{
+      user_id: mongoose.Types.ObjectId;
+      subject_id: { _id: mongoose.Types.ObjectId; subject_name: string } | null;
+    }[]>();
+
+  for (const { user_id, subject_id } of rows) {
+    if (!subject_id) continue;
+    const key = String(user_id);
+    const subjects = byUser.get(key) ?? [];
+    subjects.push({ _id: String(subject_id._id), subject_name: subject_id.subject_name });
+    byUser.set(key, subjects);
+  }
+  return byUser;
+}
+
 export async function ensureDefaultSubjectsIfEmpty() {
   const count = await Subject.countDocuments();
   if (count > 0) return;
@@ -178,4 +205,3 @@ export async function getInstructorSpecializationsPayload(
     registrations,
   };
 }
-

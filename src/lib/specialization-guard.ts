@@ -308,4 +308,3 @@ export async function assertInstructorCanAccessExam(
 
   return assertInstructorCanAccessSubjects(user, ids, options);
 }
-

@@ -15,4 +15,3 @@ export function getAdminUserProfileHref(userId: string): string {
 export function getAdminUserActionApi(userId: string): string {
   return `/api/admin/users/${encodeURIComponent(userId)}`;
 }
-

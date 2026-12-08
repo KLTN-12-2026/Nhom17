@@ -29,29 +29,28 @@ export async function DELETE(_request: Request, context: RouteContext) {
 
   await connectDB();
 
-  const spec = await TeacherSpecialization.findOne({
+  const registration = {
     _id: new mongoose.Types.ObjectId(id),
     user_id: new mongoose.Types.ObjectId(user.id),
+  };
+  const { deletedCount } = await TeacherSpecialization.deleteOne({
+    ...registration,
+    status: "pending",
   });
 
-  if (!spec) {
-    return NextResponse.json(
-      { success: false, error: "Không tìm thấy yêu cầu chuyên môn." },
-      { status: 404 },
-    );
-  }
-
-  if (spec.status !== "pending") {
+  if (deletedCount === 0) {
+    const exists = await TeacherSpecialization.exists(registration);
     return NextResponse.json(
       {
         success: false,
-        error: "Chỉ có thể hủy các yêu cầu đang ở trạng thái chờ duyệt.",
+        error: exists
+          ? "Chỉ có thể hủy các yêu cầu đang ở trạng thái chờ duyệt."
+          : "Không tìm thấy yêu cầu chuyên môn.",
       },
-      { status: 400 },
+      { status: exists ? 409 : 404 },
     );
   }
 
-  await TeacherSpecialization.deleteOne({ _id: spec._id });
   const payload = await getInstructorSpecializationsPayload(user.id);
 
   return NextResponse.json({
@@ -60,4 +59,3 @@ export async function DELETE(_request: Request, context: RouteContext) {
     ...payload,
   });
 }
-

@@ -1,6 +1,7 @@
 import { connectDB } from "@/lib/db";
 import { User } from "@/models/User";
 import { checkApiAuthorization } from "@/lib/auth-guards";
+import { getApprovedSpecializationsByUser } from "@/lib/specializations";
 import { adminCreateUserSchema, escapeRegex } from "@/lib/validations/auth";
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
@@ -48,11 +49,14 @@ export async function GET(req: Request) {
 
   const users = await User.find(filter)
     .select(
-      "name email phone_number school_name date_of_birth role status is_active is_deleted deleted_at locked_at specializations createdAt avatar_url",
+      "name email phone_number school_name date_of_birth role status is_active is_deleted deleted_at locked_at createdAt avatar_url",
     )
-    .populate("specializations", "subject_name")
     .sort(trash ? { deleted_at: -1, createdAt: -1 } : { createdAt: -1 })
     .lean();
+
+  const specializations = await getApprovedSpecializationsByUser(
+    users.filter(({ role }) => role === "instructor").map(({ _id }) => _id),
+  );
 
   return NextResponse.json({
     success: true,
@@ -61,7 +65,10 @@ export async function GET(req: Request) {
       role: user?.role,
     },
     total: users.length,
-    users,
+    users: users.map((item) => ({
+      ...item,
+      specializations: specializations.get(String(item._id)) ?? [],
+    })),
   });
 }
 

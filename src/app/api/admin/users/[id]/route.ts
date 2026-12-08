@@ -38,9 +38,8 @@ export async function GET(_req: Request, context: RouteContext) {
 
   const userDoc = await User.findById(id)
     .select(
-      "name email phone_number date_of_birth school_name avatar_url role status is_active is_deleted deleted_at deleted_by locked_at specializations createdAt updatedAt",
+      "name email phone_number date_of_birth school_name avatar_url role status is_active is_deleted deleted_at deleted_by locked_at createdAt updatedAt",
     )
-    .populate("specializations", "subject_name")
     .lean();
 
   if (!userDoc) {
@@ -72,6 +71,9 @@ export async function GET(_req: Request, context: RouteContext) {
     user: {
       ...userDoc,
       _id: String(userDoc._id),
+      specializations: (specializations?.recognizedSpecializations ?? []).map(
+        ({ _id, subject_name }) => ({ _id, subject_name }),
+      ),
     },
     stats: {
       questionCount,
@@ -198,11 +200,30 @@ export async function PATCH(req: Request, context: RouteContext) {
       updatePayload.password = await bcrypt.hash(data.password, 12);
     }
 
-    const updatedUser = await User.findByIdAndUpdate(id, updatePayload, { new: true })
+    const updatedUser = await User.findOneAndUpdate(
+      {
+        _id: id,
+        is_deleted: targetUser.is_deleted ? true : { $ne: true },
+      },
+      {
+        $set: updatePayload,
+        ...(updatePayload.status === "disabled" && {
+          $inc: { session_version: 1 },
+        }),
+      },
+      { returnDocument: "after" },
+    )
       .select(
         "name email phone_number role status is_active is_deleted deleted_at locked_at createdAt",
       )
       .lean();
+
+    if (!updatedUser) {
+      return NextResponse.json(
+        { success: false, error: "Trạng thái tài khoản đã thay đổi. Vui lòng tải lại." },
+        { status: 409 },
+      );
+    }
 
     const successMessage =
       data.action === "restore"
@@ -304,8 +325,8 @@ export async function DELETE(_req: Request, context: RouteContext) {
     }
 
     const now = new Date();
-    const updatedUser = await User.findByIdAndUpdate(
-      id,
+    const updatedUser = await User.findOneAndUpdate(
+      { _id: id, is_deleted: { $ne: true } },
       {
         $set: {
           is_deleted: true,
@@ -317,11 +338,19 @@ export async function DELETE(_req: Request, context: RouteContext) {
           is_active: false,
           locked_at: now,
         },
+        $inc: { session_version: 1 },
       },
-      { new: true },
+      { returnDocument: "after" },
     )
       .select("name email role status is_active is_deleted deleted_at locked_at")
       .lean();
+
+    if (!updatedUser) {
+      return NextResponse.json(
+        { success: false, error: "Trạng thái tài khoản đã thay đổi. Vui lòng tải lại." },
+        { status: 409 },
+      );
+    }
 
     return NextResponse.json({
       success: true,
