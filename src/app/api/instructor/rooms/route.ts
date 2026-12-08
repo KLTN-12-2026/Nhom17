@@ -14,6 +14,10 @@ const createRoomSchema = z.object({
     .max(20, "Mã phòng thi tối đa 20 ký tự")
     .optional(),
   duration_minutes: z.coerce.number().int().min(1).max(480).optional(),
+  start_time: z.string().optional(),
+  end_time: z.string().optional(),
+  invited_students: z.array(z.string()).optional(),
+  require_camera: z.boolean().optional(),
 });
 
 function generateRandomRoomCode(): string {
@@ -223,15 +227,59 @@ export async function POST(request: Request) {
 
     const durationMinutes = parsed.duration_minutes || exam.duration_minutes || 45;
     const now = new Date();
-    const estimatedEnd = new Date(now.getTime() + durationMinutes * 60 * 1000);
+    let startTime = now;
+    let endTime = new Date(now.getTime() + durationMinutes * 60 * 1000);
+
+    if (parsed.start_time || parsed.end_time) {
+      if (!parsed.start_time || !parsed.end_time) {
+        return NextResponse.json(
+          { success: false, message: "Vui lòng nhập đầy đủ ngày giờ bắt đầu và kết thúc." },
+          { status: 400 }
+        );
+      }
+
+      startTime = new Date(parsed.start_time);
+      endTime = new Date(parsed.end_time);
+
+      if (Number.isNaN(startTime.getTime()) || Number.isNaN(endTime.getTime())) {
+        return NextResponse.json(
+          { success: false, message: "Định dạng ngày giờ bắt đầu hoặc kết thúc không hợp lệ." },
+          { status: 400 }
+        );
+      }
+
+      if (endTime.getTime() <= startTime.getTime()) {
+        return NextResponse.json(
+          { success: false, message: "Giờ kết thúc phải sau giờ bắt đầu." },
+          { status: 400 }
+        );
+      }
+
+      const openMinutes = (endTime.getTime() - startTime.getTime()) / 60000;
+      if (openMinutes < durationMinutes) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: `Thời gian mở phòng (${Math.floor(openMinutes)} phút) phải lớn hơn hoặc bằng thời lượng đề thi (${durationMinutes} phút).`,
+          },
+          { status: 400 }
+        );
+      }
+    }
+
+    const validInvitedIds = (parsed.invited_students || [])
+      .filter((id) => mongoose.Types.ObjectId.isValid(id))
+      .map((id) => new mongoose.Types.ObjectId(id));
 
     const newRoom = await ExamRoom.create({
       room_code: finalRoomCode,
       exam_id: exam._id,
       teacher_id: new mongoose.Types.ObjectId(user.id),
-      start_time: now,
-      end_time: estimatedEnd,
+      start_time: startTime,
+      end_time: endTime,
       status: "waiting",
+      invited_students: validInvitedIds,
+      require_camera: Boolean(parsed.require_camera),
       candidates: [],
     });
 

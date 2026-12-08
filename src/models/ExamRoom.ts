@@ -15,7 +15,9 @@ export interface IExamRoom extends Document {
   teacher_id: mongoose.Types.ObjectId; // giaovien_id
   start_time: Date; // bat_dau_luc
   end_time: Date; // ket_thuc_luc
-  status: "waiting" | "in_progress" | "finished"; // trang_thai: Cho | DangThi | KetThuc
+  status: "waiting" | "in_progress" | "finished" | "cancelled"; // trang_thai: Cho | DangThi | KetThuc | DaHuy
+  invited_students?: mongoose.Types.ObjectId[]; // Danh sách học viên được mời dự thi
+  require_camera?: boolean; // Yêu cầu bật camera khi thi
   candidates: IRoomCandidate[]; // ThiSinhPhongThi nhúng
   createdAt: Date;
   updatedAt: Date;
@@ -83,9 +85,18 @@ const ExamRoomSchema = new Schema<IExamRoom>(
     },
     status: {
       type: String,
-      enum: ["waiting", "in_progress", "finished"],
+      enum: ["waiting", "in_progress", "finished", "cancelled"],
       default: "waiting",
       index: true,
+    },
+    invited_students: {
+      type: [Schema.Types.ObjectId],
+      ref: "User",
+      default: [],
+    },
+    require_camera: {
+      type: Boolean,
+      default: false,
     },
     candidates: {
       type: [RoomCandidateSchema],

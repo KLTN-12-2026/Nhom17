@@ -75,6 +75,15 @@ export default function InstructorRoomsManager({
   const [selectedExamId, setSelectedExamId] = useState(initialExamId);
   const [customRoomCode, setCustomRoomCode] = useState("");
   const [customDuration, setCustomDuration] = useState<string>("");
+  const [startTimeInput, setStartTimeInput] = useState<string>(() => {
+    const d = new Date(Date.now() + 5 * 60 * 1000);
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  });
+  const [endTimeInput, setEndTimeInput] = useState<string>(() => {
+    const d = new Date(Date.now() + 65 * 60 * 1000);
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  });
+  const [requireCamera, setRequireCamera] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
 
@@ -180,6 +189,26 @@ export default function InstructorRoomsManager({
       return;
     }
 
+    const startMs = new Date(startTimeInput).getTime();
+    const endMs = new Date(endTimeInput).getTime();
+    const durationNum = customDuration ? Number(customDuration) : 45;
+
+    if (Number.isNaN(startMs) || Number.isNaN(endMs)) {
+      setCreateError("Vui lòng nhập đầy đủ ngày giờ bắt đầu và kết thúc.");
+      return;
+    }
+    if (endMs <= startMs) {
+      setCreateError("Giờ kết thúc phải sau giờ bắt đầu.");
+      return;
+    }
+    const openMinutes = (endMs - startMs) / 60000;
+    if (openMinutes < durationNum) {
+      setCreateError(
+        `Thời gian mở phòng (${Math.floor(openMinutes)} phút) phải lớn hơn hoặc bằng thời lượng bài thi (${durationNum} phút).`
+      );
+      return;
+    }
+
     setCreating(true);
     try {
       const res = await fetch("/api/instructor/rooms", {
@@ -188,7 +217,10 @@ export default function InstructorRoomsManager({
         body: JSON.stringify({
           exam_id: selectedExamId,
           room_code: customRoomCode.trim() || undefined,
-          duration_minutes: customDuration ? Number(customDuration) : undefined,
+          duration_minutes: durationNum,
+          start_time: new Date(startMs).toISOString(),
+          end_time: new Date(endMs).toISOString(),
+          require_camera: requireCamera,
         }),
       });
       const data = await res.json();
@@ -592,8 +624,43 @@ export default function InstructorRoomsManager({
                       />
                     </div>
                   </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5">
+                        Bắt đầu (Giờ VN)
+                      </label>
+                      <input
+                        type="datetime-local"
+                        value={startTimeInput}
+                        onChange={(e) => setStartTimeInput(e.target.value)}
+                        required
+                        className="w-full h-11 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs sm:text-sm text-slate-900 dark:text-white outline-none focus:border-blue-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5">
+                        Kết thúc (Giờ VN)
+                      </label>
+                      <input
+                        type="datetime-local"
+                        value={endTimeInput}
+                        onChange={(e) => setEndTimeInput(e.target.value)}
+                        required
+                        className="w-full h-11 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs sm:text-sm text-slate-900 dark:text-white outline-none focus:border-blue-500"
+                      />
+                    </div>
+                  </div>
+                  <label className="flex items-center gap-2.5 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={requireCamera}
+                      onChange={(e) => setRequireCamera(e.target.checked)}
+                      className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    />
+                    <span>Yêu cầu học viên bật camera trước khi vào làm bài</span>
+                  </label>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                    Lưu ý: Ca thi áp dụng đồng hồ đồng bộ theo giờ máy chủ từ lúc bạn bấm Phát đề cho tất cả thí sinh. Học viên vào muộn sẽ có thời gian còn lại ít hơn theo mốc kết thúc chung của phòng.
+                    Lưu ý: Thời gian mở phòng phải lớn hơn hoặc bằng thời lượng làm bài. Học viên vào muộn sẽ bị chốt bài đúng thời điểm kết thúc của phòng.
                   </p>
                 </>
               )}
