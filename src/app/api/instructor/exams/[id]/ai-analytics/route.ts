@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
-import { Exam, ExamAttempt } from "@/models";
+import { finalizeAllExpiredRooms } from "@/lib/exam-grading";
+import { Exam, ExamAttempt, ExamRoom } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
 import { analyzeClassExamAttempts } from "@/lib/ai-analysis-service";
 import mongoose from "mongoose";
@@ -47,11 +48,24 @@ export async function GET(
       );
     }
 
-    // Lấy tất cả bài thi chính thức đã nộp của đề thi này (không gộp bài tự ôn tập)
-    const attempts = await ExamAttempt.find({
+    await finalizeAllExpiredRooms({ exam_id: exam._id });
+    const finishedRooms = await ExamRoom.find({
       exam_id: new mongoose.Types.ObjectId(id),
-      attempt_type: { $ne: "practice" },
+      status: "finished",
+    })
+      .select("_id")
+      .lean();
+
+    // Chỉ phân tích kết quả đã chốt; room-null chính là bài thi theo lộ trình.
+    const attemptRows = await ExamAttempt.find({
+      exam_id: new mongoose.Types.ObjectId(id),
+      attempt_type: "official",
       status: { $in: ["submitted", "timed_out"] },
+      $or: [
+        { room_id: null },
+        { room_id: { $exists: false } },
+        { room_id: { $in: finishedRooms.map((room) => room._id) } },
+      ],
     })
       .populate({
         path: "answers.question_id",
@@ -62,7 +76,15 @@ export async function GET(
         },
       })
       .select("user_id score total_correct total_wrong answers duration_seconds submit_time")
+      .sort({ submit_time: -1, updatedAt: -1 })
       .lean();
+    const seenStudents = new Set<string>();
+    const attempts = attemptRows.filter((attempt) => {
+      const studentId = String(attempt.user_id);
+      if (seenStudents.has(studentId)) return false;
+      seenStudents.add(studentId);
+      return true;
+    });
 
     // Điều kiện ràng buộc: Nếu chưa có bài làm nào nộp
     if (attempts.length === 0) {

@@ -1,11 +1,26 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
-import Link from "next/link";
+import { useEffect, useState } from "react";
 import * as XLSX from "xlsx";
 import ExamAiAnalyticsModal from "@/components/exams/exam-ai-analytics-modal";
 
-export interface IExamSubmissionRow {
+type ReportScope = "exam" | "room";
+
+interface ExamOption {
+  exam_id: string;
+  title: string;
+  subject_name: string;
+}
+
+interface RoomOption {
+  room_id: string;
+  room_code: string;
+  status: "waiting" | "in_progress" | "finished";
+  exam_id: string;
+  exam_title: string;
+}
+
+interface ReportSubmission {
   attempt_id: string;
   student_name: string;
   student_email: string;
@@ -16,298 +31,393 @@ export interface IExamSubmissionRow {
   submit_time: string;
 }
 
-export interface IExamAnalyticsOverview {
-  exam_id: string;
+interface ReportParticipant {
+  student_id: string;
+  student_name: string;
+  student_email: string;
+  status:
+    | "scored"
+    | "ungraded"
+    | "awaiting_room_close"
+    | "revoked"
+    | "attended_without_attempt"
+    | "absent"
+    | "not_yet_determined";
+  score: number | null;
+  attempt_id: string | null;
+  total_correct: number | null;
+  total_wrong: number | null;
+}
+
+interface ScoreReport {
+  scope: ReportScope;
+  id: string;
   title: string;
-  subject_name: string;
-  total_questions: number;
+  exam_title: string;
+  exam_id: string;
+  room_id: string | null;
+  room_status: RoomOption["status"] | null;
   max_score: number;
   pass_score: number;
-  is_published: boolean;
-  total_submissions: number;
-  average_score: number;
-  highest_score: number;
-  lowest_score: number;
-  pass_rate: number;
-  submissions: IExamSubmissionRow[];
+  roster_available: boolean;
+  roster_size: number;
+  roster_roadmap_count: number;
+  denominator: {
+    registered: number | null;
+    scored: number;
+    ungraded: number;
+    absent: number | null;
+  };
+  summary: {
+    total_graded: number;
+    average_score: number;
+    lowest_score: number;
+    highest_score: number;
+    absent: number | null;
+    ungraded: number;
+    pass_rate: number;
+  };
+  distribution: Array<{ label: string; count: number }>;
+  submissions: ReportSubmission[];
+  participants: ReportParticipant[];
 }
+
+const bandColors = [
+  "bg-rose-500",
+  "bg-amber-500",
+  "bg-sky-500",
+  "bg-indigo-500",
+  "bg-emerald-500",
+];
+
+const participantStatusLabels: Record<ReportParticipant["status"], string> = {
+  scored: "Đã chấm, đã chốt",
+  ungraded: "Chưa chấm",
+  awaiting_room_close: "Chờ chốt phòng",
+  revoked: "Bị đình chỉ",
+  attended_without_attempt: "Đã vào phòng, chưa có bài",
+  absent: "Vắng",
+  not_yet_determined: "Chưa xác định",
+};
 
 export default function InstructorAnalyticsView({
   exams,
+  rooms,
 }: {
-  exams: IExamAnalyticsOverview[];
+  exams: ExamOption[];
+  rooms: RoomOption[];
 }) {
-  // Ưu tiên chọn sẵn đề thi đầu tiên có thí sinh nộp bài
-  const defaultExam =
-    exams.find((e) => e.total_submissions > 0) || exams[0] || null;
-  const [selectedExamId, setSelectedExamId] = useState<string>(
-    defaultExam?.exam_id || ""
+  const [scope, setScope] = useState<ReportScope>(exams.length ? "exam" : "room");
+  const [selectedId, setSelectedId] = useState(
+    exams[0]?.exam_id || rooms[0]?.room_id || "",
   );
-  const [openAiModal, setOpenAiModal] = useState<boolean>(false);
+  const [report, setReport] = useState<ScoreReport | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState("");
+  const [openAiModal, setOpenAiModal] = useState(false);
 
-  const selectedExam = useMemo(
-    () => exams.find((e) => e.exam_id === selectedExamId) || null,
-    [exams, selectedExamId]
-  );
+  const options = scope === "exam" ? exams : rooms;
+  const hasOptions = options.length > 0;
 
-  // Phân bố phổ điểm chuẩn hóa về thang 10
-  const distribution = useMemo(() => {
-    const bands = [
-      { label: "< 4.0 (Yếu)", count: 0, color: "bg-rose-500" },
-      { label: "4.0 - 4.9 (Chưa đạt)", count: 0, color: "bg-amber-500" },
-      { label: "5.0 - 6.4 (Trung bình)", count: 0, color: "bg-sky-500" },
-      { label: "6.5 - 7.9 (Khá)", count: 0, color: "bg-indigo-500" },
-      { label: "8.0 - 10 (Giỏi)", count: 0, color: "bg-emerald-500" },
-    ];
+  useEffect(() => {
+    if (!selectedId || !hasOptions) return;
 
-    if (!selectedExam || selectedExam.total_submissions === 0) return bands;
+    let ignore = false;
+    fetch(
+      `/api/instructor/analytics?scope=${scope}&id=${encodeURIComponent(selectedId)}`,
+      { cache: "no-store" },
+    )
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok || !data.success) {
+          throw new Error(data.message || "Không thể tải báo cáo phổ điểm.");
+        }
+        return data.report as ScoreReport;
+      })
+      .then((data) => {
+        if (!ignore) setReport(data);
+      })
+      .catch((error: unknown) => {
+        if (!ignore) {
+          setReport(null);
+          setErrorMessage(
+            error instanceof Error ? error.message : "Không thể tải báo cáo phổ điểm.",
+          );
+        }
+      })
+      .finally(() => {
+        if (!ignore) setLoading(false);
+      });
 
-    for (const sub of selectedExam.submissions) {
-      const maxSc = selectedExam.max_score || 10;
-      const norm10 = maxSc > 0 ? (sub.score / maxSc) * 10 : sub.score;
-      if (norm10 < 4) bands[0].count += 1;
-      else if (norm10 < 5) bands[1].count += 1;
-      else if (norm10 < 6.5) bands[2].count += 1;
-      else if (norm10 < 8) bands[3].count += 1;
-      else bands[4].count += 1;
+    return () => {
+      ignore = true;
+    };
+  }, [scope, selectedId, hasOptions]);
+
+  const handleScopeChange = (nextScope: ReportScope) => {
+    if (nextScope === scope) return;
+    const selectionExists =
+      nextScope === "exam"
+        ? exams.some((exam) => exam.exam_id === selectedId)
+        : rooms.some((room) => room.room_id === selectedId);
+    setScope(nextScope);
+    setReport(null);
+    setLoading(true);
+    setErrorMessage("");
+    if (!selectionExists) {
+      setSelectedId(
+        nextScope === "exam"
+          ? exams[0]?.exam_id || ""
+          : rooms[0]?.room_id || "",
+      );
     }
-
-    return bands;
-  }, [selectedExam]);
+  };
 
   const handleExportExcel = () => {
-    if (!selectedExam || selectedExam.submissions.length === 0) return;
-
-    const rows = selectedExam.submissions.map((s, idx) => ({
-      STT: idx + 1,
-      "Họ và tên": s.student_name,
-      Email: s.student_email,
-      "Điểm số": s.score,
-      "Thang điểm": selectedExam.max_score,
-      "Số câu đúng": s.total_correct,
-      "Số câu sai": s.total_wrong,
-      "Thời gian (giây)": s.duration_seconds,
-      "Thời điểm nộp": new Date(s.submit_time).toLocaleString("vi-VN"),
+    if (!report || report.submissions.length === 0) return;
+    const rows = report.submissions.map((submission, index) => ({
+      STT: index + 1,
+      "Họ và tên": submission.student_name,
+      Email: submission.student_email,
+      "Điểm số": submission.score,
+      "Thang điểm": report.max_score,
+      "Số câu đúng": submission.total_correct,
+      "Số câu sai": submission.total_wrong,
+      "Thời gian (giây)": submission.duration_seconds,
+      "Thời điểm nộp": new Date(submission.submit_time).toLocaleString("vi-VN"),
     }));
-
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "BangDiem");
-    const safeTitle = selectedExam.title
+    const worksheet = XLSX.utils.json_to_sheet(rows);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, "BangDiem");
+    const safeTitle = report.title
       .replace(/[^a-zA-Z0-9\u00C0-\u1EF9\s_-]/g, "")
       .trim()
       .slice(0, 40);
-    XLSX.writeFile(wb, `PhoDiem_${safeTitle || "DeThi"}.xlsx`);
+    XLSX.writeFile(workbook, `PhoDiem_${safeTitle || "BaoCao"}.xlsx`);
   };
 
-  if (exams.length === 0) {
+  if (exams.length === 0 && rooms.length === 0) {
     return (
-      <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-12 text-center space-y-3 shadow-xs">
-        <div className="w-14 h-14 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center mx-auto text-2xl">
-          📊
-        </div>
+      <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-12 text-center shadow-xs">
+        <div className="text-3xl mb-3">📊</div>
         <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
-          Chưa có đề thi nào để thống kê
+          Chưa có đề thi hoặc phòng thi để thống kê
         </h2>
-        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-          Hãy tạo và phát hành đề thi, sau đó mở phòng thi trực tuyến để AI tổng hợp phổ điểm và lỗ hổng kiến thức của lớp.
-        </p>
-        <div className="pt-2">
-          <Link
-            href="/instructor/exams"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 px-5 py-2.5 text-xs font-bold shadow-xs transition hover:opacity-90"
-          >
-            + Tạo đề thi ngay
-          </Link>
-        </div>
       </div>
     );
   }
 
-  const maxBandCount = Math.max(1, ...distribution.map((b) => b.count));
+  const maxBandCount = Math.max(1, ...(report?.distribution.map((band) => band.count) || []));
 
   return (
     <div className="space-y-6 pb-10">
-      {/* 1. Thanh chọn đề thi & Hành động */}
-      <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex-1 min-w-0 space-y-1">
-          <label
-            htmlFor="exam-analytics-select"
-            className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block"
-          >
-            Chọn đề thi cần xem phổ điểm &amp; báo cáo AI
-          </label>
-          <select
-            id="exam-analytics-select"
-            value={selectedExamId}
-            onChange={(e) => setSelectedExamId(e.target.value)}
-            className="w-full max-w-2xl rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-          >
-            {exams.map((exam) => (
-              <option key={exam.exam_id} value={exam.exam_id}>
-                {exam.title} — {exam.subject_name} ({exam.total_submissions} bài nộp)
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {selectedExam && (
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={handleExportExcel}
-              disabled={selectedExam.total_submissions === 0}
-              className="px-4 py-2.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 disabled:opacity-40 text-xs font-bold transition cursor-pointer"
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+          <div className="flex-1 space-y-3">
+            <div className="flex gap-2" role="group" aria-label="Phạm vi báo cáo">
+              {(["exam", "room"] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => handleScopeChange(value)}
+                  disabled={value === "exam" ? exams.length === 0 : rooms.length === 0}
+                  aria-pressed={scope === value}
+                  className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
+                    scope === value
+                      ? "bg-indigo-600 text-white"
+                      : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+                  } disabled:opacity-40`}
+                >
+                  {value === "exam" ? "Theo đề thi" : "Theo phòng thi"}
+                </button>
+              ))}
+            </div>
+            <label
+              htmlFor="analytics-report-select"
+              className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400"
             >
-              📥 Xuất Excel bảng điểm
-            </button>
-            <button
-              type="button"
-              onClick={() => setOpenAiModal(true)}
-              className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-xs font-bold shadow-md shadow-indigo-600/20 transition cursor-pointer"
+              {scope === "exam" ? "Chọn đề thi" : "Chọn phòng thi"}
+            </label>
+            <select
+              id="analytics-report-select"
+              value={selectedId}
+              onChange={(event) => {
+                setSelectedId(event.target.value);
+                setReport(null);
+                setLoading(true);
+                setErrorMessage("");
+              }}
+              disabled={!hasOptions}
+              className="w-full max-w-2xl rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-sm font-semibold text-slate-900 dark:text-white"
             >
-              🤖 Phân Tích AI Lớp Học &amp; Câu Sai Nhiều
-            </button>
+              {scope === "exam"
+                ? exams.map((exam) => (
+                    <option key={exam.exam_id} value={exam.exam_id}>
+                      {exam.title} — {exam.subject_name}
+                    </option>
+                  ))
+                : rooms.map((room) => (
+                    <option key={room.room_id} value={room.room_id}>
+                      {room.room_code} — {room.exam_title} (
+                      {room.status === "finished"
+                        ? "Đã kết thúc"
+                        : room.status === "in_progress"
+                          ? "Đang thi"
+                          : "Chờ thi"}
+                      )
+                    </option>
+                  ))}
+            </select>
           </div>
-        )}
-      </div>
 
-      {selectedExam && (
-        <>
-          {/* Cảnh báo điều kiện ràng buộc PB15 khi số mẫu ít */}
-          {selectedExam.total_submissions > 0 &&
-            selectedExam.total_submissions < 3 && (
-              <div className="rounded-2xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/30 px-4 py-3 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2.5">
-                <span className="text-base shrink-0">⚠️</span>
-                <span>
-                  <strong>Lưu ý độ tin cậy dữ liệu (PB15):</strong> Đề thi hiện mới có{" "}
-                  <strong>{selectedExam.total_submissions}</strong> lượt nộp bài chính thức. Khi có từ{" "}
-                  <strong>3 thí sinh</strong> trở lên hoàn thành bài thi, phân tích phổ điểm và đề xuất củng cố của AI sẽ khách quan hơn.
-                </span>
-              </div>
-            )}
-
-          {/* 2. 4 Thẻ thống kê KPI */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                Tổng bài nộp
-              </span>
-              <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white mt-1">
-                {selectedExam.total_submissions}{" "}
-                <span className="text-xs font-normal text-slate-400">bài</span>
-              </div>
-              <p className="text-xs text-slate-500 mt-1">
-                Đề gồm {selectedExam.total_questions} câu
-              </p>
-            </div>
-
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                Điểm trung bình
-              </span>
-              <div className="text-2xl sm:text-3xl font-black text-indigo-600 dark:text-indigo-400 mt-1">
-                {selectedExam.average_score}{" "}
-                <span className="text-xs font-normal text-slate-400">
-                  / {selectedExam.max_score}
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 mt-1">
-                Ngưỡng đạt: {selectedExam.pass_score} điểm
-              </p>
-            </div>
-
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                Biên độ điểm
-              </span>
-              <div className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white mt-1">
-                {selectedExam.lowest_score}đ ➔ {selectedExam.highest_score}đ
-              </div>
-              <p className="text-xs text-slate-500 mt-1">Thấp nhất – Cao nhất</p>
-            </div>
-
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                Tỷ lệ đạt chuẩn
-              </span>
-              <div
-                className={`text-2xl sm:text-3xl font-black mt-1 ${
-                  selectedExam.pass_rate >= 70
-                    ? "text-emerald-600 dark:text-emerald-400"
-                    : selectedExam.pass_rate >= 50
-                      ? "text-amber-600 dark:text-amber-400"
-                      : "text-rose-600 dark:text-rose-400"
-                }`}
+          {report && (
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={handleExportExcel}
+                disabled={report.submissions.length === 0}
+                className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-2.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 disabled:opacity-40"
               >
-                {selectedExam.pass_rate}%
-              </div>
-              <p className="text-xs text-slate-500 mt-1">
-                Đạt từ {selectedExam.pass_score} điểm trở lên
-              </p>
+                📥 Xuất Excel bảng điểm
+              </button>
+              <button
+                type="button"
+                onClick={() => setOpenAiModal(true)}
+                className="rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 px-4 py-2.5 text-xs font-bold text-white"
+              >
+                🤖 Phân tích AI
+              </button>
             </div>
+          )}
+        </div>
+      </section>
+
+      {errorMessage && (
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          {errorMessage}
+        </div>
+      )}
+      {loading && (
+        <div aria-live="polite" className="rounded-xl bg-white dark:bg-slate-900 p-8 text-center text-sm text-slate-500">
+          Đang tải báo cáo từ dữ liệu hệ thống...
+        </div>
+      )}
+
+      {!loading && report && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
+              {report.title}
+            </h2>
+            <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-3 py-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
+              {report.room_status === "finished"
+                ? "Phòng đã chốt"
+                : report.room_status
+                  ? "Phòng chưa kết thúc — chỉ hiển thị điểm đã chốt"
+                  : "Điểm phòng chỉ tính sau khi phòng kết thúc"}
+            </span>
           </div>
 
-          {/* 3. Biểu đồ phổ điểm & Bảng kết quả */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <MetricCard
+              label="Tổng bài đã chấm"
+              value={report.summary.total_graded}
+              hint={`Mẫu số điểm: ${report.denominator.scored} bài đã chốt`}
+            />
+            <MetricCard
+              label="Điểm trung bình"
+              value={report.summary.average_score}
+              suffix={`/ ${report.max_score}`}
+              hint={`Tính trên ${report.denominator.scored} bài đã chốt`}
+              accent="text-indigo-600 dark:text-indigo-400"
+            />
+            <MetricCard
+              label="Số bài vắng"
+              value={report.summary.absent ?? "—"}
+              hint={
+                report.summary.absent === null
+                  ? "Chưa đủ dữ liệu roster hoặc phòng chưa kết thúc"
+                  : `Roster: ${report.denominator.registered ?? 0} học viên đăng ký`
+              }
+              accent="text-rose-600 dark:text-rose-400"
+            />
+            <MetricCard
+              label="Số bài chưa chấm"
+              value={report.summary.ungraded}
+              hint="Bài in_progress; chưa tính vào phổ điểm đã chốt"
+              accent="text-amber-600 dark:text-amber-400"
+            />
+          </div>
+
+          {!report.roster_available ? (
+            <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
+              Chưa có lộ trình chứa đề thi này để xác định roster vắng; chỉ số vắng được để trống, không suy đoán từ số bài làm.
+            </p>
+          ) : (
+            <p className="text-xs text-slate-500">
+              Roster lấy từ {report.roster_roadmap_count} lộ trình chứa đề thi;{" "}
+              {report.denominator.registered} học viên duy nhất đã đăng ký. Mỗi học viên
+              chỉ có tối đa một kết quả trong báo cáo.
+            </p>
+          )}
+
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Biểu đồ phân bố điểm */}
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xs space-y-4">
+            <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xs space-y-4">
               <div>
                 <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                  Phân Bố Phổ Điểm (Quy đổi thang 10)
+                  Phổ điểm (quy đổi thang 10)
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Số lượng thí sinh theo từng ngưỡng năng lực
+                <p className="mt-1 text-xs text-slate-500">
+                  Tỷ lệ dùng mẫu số {report.denominator.scored} bài đã chấm; điểm 0 và 10
+                  nằm trong các khoảng đầu/cuối.
                 </p>
               </div>
-
-              <div className="space-y-3 pt-1">
-                {distribution.map((band) => {
-                  const pct =
-                    selectedExam.total_submissions > 0
-                      ? Math.round(
-                          (band.count / selectedExam.total_submissions) * 100
-                        )
-                      : 0;
-                  const barWidth = Math.round((band.count / maxBandCount) * 100);
-                  return (
-                    <div key={band.label} className="space-y-1">
-                      <div className="flex items-center justify-between text-xs font-semibold">
-                        <span className="text-slate-700 dark:text-slate-300">
-                          {band.label}
-                        </span>
-                        <span className="text-slate-500">
-                          {band.count} em ({pct}%)
-                        </span>
-                      </div>
-                      <div className="w-full h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                        <div
-                          className={`h-full rounded-full ${band.color} transition-all duration-500`}
-                          style={{ width: `${barWidth}%` }}
-                        />
-                      </div>
+              {report.distribution.map((band, index) => {
+                const percentage = report.denominator.scored
+                  ? Math.round((band.count / report.denominator.scored) * 100)
+                  : 0;
+                const width = Math.round((band.count / maxBandCount) * 100);
+                return (
+                  <div key={band.label} className="space-y-1">
+                    <div className="flex justify-between gap-2 text-xs font-semibold">
+                      <span className="text-slate-700 dark:text-slate-300">{band.label}</span>
+                      <span className="shrink-0 text-slate-500">
+                        {band.count} bài ({percentage}%)
+                      </span>
                     </div>
-                  );
-                })}
+                    <div className="h-2.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                      <div
+                        className={`h-full rounded-full ${bandColors[index]}`}
+                        style={{ width: `${width}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+              <div className="border-t border-slate-100 dark:border-slate-800 pt-3 text-xs text-slate-500">
+                Tổng trên biểu đồ: {report.distribution.reduce((sum, band) => sum + band.count, 0)} /{" "}
+                {report.denominator.scored} bài đã chốt.
               </div>
-            </div>
+            </section>
 
-            {/* Bảng chi tiết thí sinh */}
-            <div className="lg:col-span-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xs">
-              <div className="flex items-center justify-between mb-4">
+            <section className="lg:col-span-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xs">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                    Bảng Điểm Thí Sinh ({selectedExam.total_submissions})
+                    Đối chiếu roster &amp; kết quả ({report.participants.length})
                   </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Tổng hợp từ các phòng thi trực tuyến (đã loại bỏ lượt tự luyện)
+                  <p className="mt-1 text-xs text-slate-500">
+                    Đã chấm: {report.denominator.scored} · Chưa chấm: {report.denominator.ungraded} · Vắng:{" "}
+                    {report.denominator.absent ?? "chưa xác định"}
                   </p>
                 </div>
+                <span className="text-xs text-slate-500">
+                  Tỷ lệ đạt {report.summary.pass_rate}% trên {report.denominator.scored} bài đã chốt
+                </span>
               </div>
-
-              {selectedExam.submissions.length === 0 ? (
-                <div className="py-12 text-center text-xs text-slate-500 border border-dashed border-slate-200 dark:border-slate-800 rounded-xl">
-                  Chưa có học sinh nào nộp bài cho đề thi này.
+              {report.participants.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-200 dark:border-slate-800 py-10 text-center text-xs text-slate-500">
+                  Chưa có dữ liệu đối chiếu trong phạm vi này.
                 </div>
               ) : (
                 <div className="overflow-x-auto">
@@ -315,44 +425,42 @@ export default function InstructorAnalyticsView({
                     <thead>
                       <tr className="border-b border-slate-100 dark:border-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-400">
                         <th className="pb-2.5 pr-3">Thí sinh</th>
+                        <th className="pb-2.5 pr-3">Trạng thái</th>
                         <th className="pb-2.5 pr-3">Đúng / Sai</th>
-                        <th className="pb-2.5 pr-3">Điểm</th>
-                        <th className="pb-2.5 text-right">Nộp lúc</th>
+                        <th className="pb-2.5 text-right">Điểm đã chốt</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
-                      {selectedExam.submissions.map((sub) => (
-                        <tr
-                          key={sub.attempt_id}
-                          className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
-                        >
+                      {report.participants.map((participant) => (
+                        <tr key={participant.student_id}>
                           <td className="py-3 pr-3">
                             <div className="font-semibold text-slate-900 dark:text-white">
-                              {sub.student_name}
+                              {participant.student_name}
                             </div>
                             <div className="text-[11px] text-slate-400">
-                              {sub.student_email}
+                              {participant.student_email}
                             </div>
                           </td>
-                          <td className="py-3 pr-3 font-medium">
-                            <span className="text-emerald-600 dark:text-emerald-400">
-                              {sub.total_correct} đúng
-                            </span>{" "}
-                            /{" "}
-                            <span className="text-rose-600 dark:text-rose-400">
-                              {sub.total_wrong} sai
+                          <td className="py-3 pr-3">
+                            <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                              {participantStatusLabels[participant.status]}
                             </span>
                           </td>
-                          <td className="py-3 pr-3 font-black text-indigo-600 dark:text-indigo-400">
-                            {sub.score} / {selectedExam.max_score}
+                          <td className="py-3 pr-3">
+                            {participant.total_correct === null ? (
+                              "—"
+                            ) : (
+                              <>
+                                <span className="text-emerald-600">{participant.total_correct} đúng</span>
+                                {" / "}
+                                <span className="text-rose-600">{participant.total_wrong} sai</span>
+                              </>
+                            )}
                           </td>
-                          <td className="py-3 text-right text-slate-500 text-[11px]">
-                            {new Date(sub.submit_time).toLocaleString("vi-VN", {
-                              day: "2-digit",
-                              month: "2-digit",
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
+                          <td className="py-3 text-right font-black text-indigo-600 dark:text-indigo-400">
+                            {participant.score === null
+                              ? "—"
+                              : `${participant.score} / ${report.max_score}`}
                           </td>
                         </tr>
                       ))}
@@ -360,18 +468,44 @@ export default function InstructorAnalyticsView({
                   </table>
                 </div>
               )}
-            </div>
+            </section>
           </div>
         </>
       )}
 
-      {/* Modal Báo cáo AI Chẩn đoán lớp học */}
       <ExamAiAnalyticsModal
         isOpen={openAiModal}
         onClose={() => setOpenAiModal(false)}
-        examId={selectedExam?.exam_id || null}
-        examTitle={selectedExam?.title}
+        examId={report?.exam_id || null}
+        examTitle={report?.exam_title}
       />
+    </div>
+  );
+}
+
+function MetricCard({
+  label,
+  value,
+  hint,
+  suffix,
+  accent = "text-slate-900 dark:text-white",
+}: {
+  label: string;
+  value: string | number;
+  hint: string;
+  suffix?: string;
+  accent?: string;
+}) {
+  return (
+    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
+      <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
+        {label}
+      </span>
+      <div className={`mt-1 text-2xl sm:text-3xl font-black ${accent}`}>
+        {value}{" "}
+        {suffix && <span className="text-xs font-normal text-slate-400">{suffix}</span>}
+      </div>
+      <p className="mt-1 text-xs text-slate-500">{hint}</p>
     </div>
   );
 }

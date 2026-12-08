@@ -3,11 +3,9 @@ import Link from "next/link";
 import mongoose from "mongoose";
 import { getCurrentUser } from "@/lib/auth-guards";
 import { connectDB } from "@/lib/db";
-import { Exam, ExamAttempt } from "@/models";
+import { Exam, ExamRoom } from "@/models";
 import RoleDashboardShell from "@/components/dashboard/role-dashboard-shell";
-import InstructorAnalyticsView, {
-  type IExamAnalyticsOverview,
-} from "@/components/instructor/instructor-analytics-view";
+import InstructorAnalyticsView from "@/components/instructor/instructor-analytics-view";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +20,7 @@ export default async function InstructorAnalyticsPage() {
 
   await connectDB();
 
-  const examFilter =
+  const examFilter: Record<string, unknown> =
     user.role === "admin"
       ? {}
       : { created_by: new mongoose.Types.ObjectId(user.id) };
@@ -30,99 +28,21 @@ export default async function InstructorAnalyticsPage() {
   const exams = await Exam.find(examFilter)
     .populate("subject_id", "subject_name")
     .sort({ createdAt: -1 })
+    .select("title max_score pass_score subject_id")
     .lean();
 
   const examIds = exams.map((e) => e._id);
-  const attempts =
-    examIds.length > 0
-      ? await ExamAttempt.find({
-          exam_id: { $in: examIds },
-          attempt_type: { $ne: "practice" },
-          status: { $in: ["submitted", "timed_out"] },
-        })
-          .populate("user_id", "name email")
-          .select(
-            "exam_id user_id score total_correct total_wrong duration_seconds submit_time createdAt"
-          )
-          .sort({ submit_time: -1, createdAt: -1 })
-          .lean()
-      : [];
-
-  const attemptsByExam = new Map<
-    string,
-    Array<{
-      attempt_id: string;
-      student_name: string;
-      student_email: string;
-      score: number;
-      total_correct: number;
-      total_wrong: number;
-      duration_seconds: number;
-      submit_time: string;
-    }>
-  >();
-
-  for (const att of attempts) {
-    if (!att.exam_id) continue;
-    const eId = String(att.exam_id);
-    const list = attemptsByExam.get(eId) || [];
-    const student = att.user_id as { name?: string; email?: string } | null;
-    list.push({
-      attempt_id: String(att._id),
-      student_name: student?.name || "Thí sinh",
-      student_email: student?.email || "",
-      score: typeof att.score === "number" ? att.score : 0,
-      total_correct: att.total_correct || 0,
-      total_wrong: att.total_wrong || 0,
-      duration_seconds: att.duration_seconds || 0,
-      submit_time: (att.submit_time || att.createdAt).toISOString(),
-    });
-    attemptsByExam.set(eId, list);
-  }
-
-  const examItems: IExamAnalyticsOverview[] = exams.map((exam) => {
-    const eId = String(exam._id);
-    const subjectObj = exam.subject_id as { subject_name?: string } | null;
-    const rows = attemptsByExam.get(eId) || [];
-    const maxScore = exam.max_score || 10;
-    const passScore = exam.pass_score || 5;
-
-    const totalSubmissions = rows.length;
-    const avgScore =
-      totalSubmissions > 0
-        ? Math.round(
-            (rows.reduce((sum, r) => sum + r.score, 0) / totalSubmissions) * 10
-          ) / 10
-        : 0;
-    const highestScore =
-      totalSubmissions > 0 ? Math.max(...rows.map((r) => r.score)) : 0;
-    const lowestScore =
-      totalSubmissions > 0 ? Math.min(...rows.map((r) => r.score)) : 0;
-    const passRate =
-      totalSubmissions > 0
-        ? Math.round(
-            (rows.filter((r) => r.score >= passScore).length /
-              totalSubmissions) *
-              100
-          )
-        : 0;
-
-    return {
-      exam_id: eId,
-      title: exam.title,
-      subject_name: subjectObj?.subject_name || "Môn học chung",
-      total_questions: exam.total_questions || exam.questions?.length || 0,
-      max_score: maxScore,
-      pass_score: passScore,
-      is_published: Boolean(exam.is_published),
-      total_submissions: totalSubmissions,
-      average_score: avgScore,
-      highest_score: highestScore,
-      lowest_score: lowestScore,
-      pass_rate: passRate,
-      submissions: rows,
-    };
-  });
+  const roomFilter: Record<string, unknown> =
+    user.role === "admin"
+      ? { exam_id: { $in: examIds } }
+      : { teacher_id: new mongoose.Types.ObjectId(user.id), exam_id: { $in: examIds } };
+  const rooms = examIds.length
+    ? await ExamRoom.find(roomFilter)
+        .select("_id room_code status exam_id")
+        .sort({ createdAt: -1 })
+        .lean()
+    : [];
+  const examTitles = new Map(exams.map((exam) => [String(exam._id), exam.title]));
 
   return (
     <RoleDashboardShell
@@ -138,7 +58,23 @@ export default async function InstructorAnalyticsPage() {
         </Link>
       }
     >
-      <InstructorAnalyticsView exams={examItems} />
+      <InstructorAnalyticsView
+        exams={exams.map((exam) => {
+          const subject = exam.subject_id as { subject_name?: string } | null;
+          return {
+            exam_id: String(exam._id),
+            title: exam.title,
+            subject_name: subject?.subject_name || "Môn học chung",
+          };
+        })}
+        rooms={rooms.map((room) => ({
+          room_id: String(room._id),
+          room_code: room.room_code,
+          status: room.status,
+          exam_id: String(room.exam_id),
+          exam_title: examTitles.get(String(room.exam_id)) || "Đề thi",
+        }))}
+      />
     </RoleDashboardShell>
   );
 }
