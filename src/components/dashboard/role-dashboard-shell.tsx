@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import LogoutButton from "@/components/auth/logout-button";
+import NotificationBell from "@/components/dashboard/notification-bell";
 import FloatingAiWidget from "@/components/ai-agent/floating-ai-widget";
 
 interface UserProfile {
@@ -340,6 +341,8 @@ export default function RoleDashboardShell({
 
           {/* Right Action Bar */}
           <div className="flex items-center gap-2 sm:gap-3">
+            {user.role === "student" && <NotificationBell />}
+
             <Link
               href="/"
               className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition"

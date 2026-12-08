@@ -102,6 +102,25 @@ export async function POST(request: Request) {
       );
     }
 
+    // Kiểm tra quyền dự thi: nếu phòng có danh sách mời thì chỉ học viên được mời mới được vào
+    if (
+      Array.isArray(roomDoc.invited_students) &&
+      roomDoc.invited_students.length > 0
+    ) {
+      const isInvited = roomDoc.invited_students.some(
+        (id: mongoose.Types.ObjectId) => String(id) === String(userObjId)
+      );
+      if (!isInvited) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: "Bạn không nằm trong danh sách dự thi của phòng này.",
+          },
+          { status: 403 }
+        );
+      }
+    }
+
     const now = new Date();
     if (
       roomDoc.status === "waiting" &&

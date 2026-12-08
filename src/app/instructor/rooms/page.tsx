@@ -2,7 +2,6 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth-guards";
 import RoleDashboardShell from "@/components/dashboard/role-dashboard-shell";
 import InstructorRoomsManager from "@/components/rooms/instructor-rooms-manager";
-import Link from "next/link";
 
 export const metadata = {
   title: "Quản lý phòng thi | PQP AI-Quizz",
@@ -33,14 +32,6 @@ export default async function InstructorRoomsPage({
       user={user}
       title="Quản lý phòng thi"
       hideRoleSubtitle
-      actions={
-        <Link
-          href="/instructor/exams"
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 font-medium text-xs transition"
-        >
-          <span>← Ngân hàng đề thi</span>
-        </Link>
-      }
     >
       <InstructorRoomsManager initialExamId={examId} />
     </RoleDashboardShell>

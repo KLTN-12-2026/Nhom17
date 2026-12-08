@@ -5,6 +5,7 @@ import { connectDB } from "@/lib/db";
 import { checkApiAuthorization } from "@/lib/auth-guards";
 import { Exam, ExamAttempt, ExamRoom } from "@/models";
 import { finalizeAllExpiredRooms } from "@/lib/exam-grading";
+import { syncRoomNotifications } from "@/lib/room-notifications";
 
 const createRoomSchema = z.object({
   exam_id: z.string().min(1, "Vui lòng chọn đề thi"),
@@ -23,7 +24,7 @@ const createRoomSchema = z.object({
 function generateRandomRoomCode(): string {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let suffix = "";
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 3; i++) {
     suffix += chars.charAt(Math.floor(Math.random() * chars.length));
   }
   return `PQP${suffix}`;
@@ -57,7 +58,7 @@ export async function GET(request: Request) {
     const queryFilter: Record<string, unknown> = { ...teacherFilter };
     if (
       statusFilter &&
-      ["waiting", "in_progress", "finished"].includes(statusFilter)
+      ["waiting", "in_progress", "finished", "cancelled"].includes(statusFilter)
     ) {
       queryFilter.status = statusFilter;
     }
@@ -93,14 +94,32 @@ export async function GET(request: Request) {
       submittedMap.set(String(item._id), item.count);
     }
 
-    const formattedRooms = rooms.map((room) => ({
-      ...room,
-      _id: String(room._id),
-      candidates_count: Array.isArray(room.candidates)
-        ? room.candidates.length
-        : 0,
-      submitted_count: submittedMap.get(String(room._id)) || 0,
-    }));
+    const formattedRooms = rooms.map((room) => {
+      const invitedIds = Array.isArray(room.invited_students)
+        ? room.invited_students.map((id: mongoose.Types.ObjectId) => String(id))
+        : [];
+      const uniqueCandidateIds = new Set(
+        (Array.isArray(room.candidates) ? room.candidates : [])
+          .map((c: { user_id?: mongoose.Types.ObjectId }) =>
+            c.user_id ? String(c.user_id) : ""
+          )
+          .filter(Boolean)
+      );
+      const candidatesCount =
+        invitedIds.length > 0
+          ? invitedIds.filter((id) => uniqueCandidateIds.has(id)).length
+          : uniqueCandidateIds.size;
+
+      return {
+        ...room,
+        _id: String(room._id),
+        candidates_count: candidatesCount,
+        invited_count: invitedIds.length,
+        invited_students: invitedIds,
+        require_camera: Boolean(room.require_camera),
+        submitted_count: submittedMap.get(String(room._id)) || 0,
+      };
+    });
 
     const allRoomsForStats =
       statusFilter && statusFilter !== "all"
@@ -189,16 +208,16 @@ export async function POST(request: Request) {
     }
 
     let finalRoomCode = parsed.room_code
-      ? parsed.room_code.trim().toUpperCase().replace(/\s+/g, "-")
+      ? parsed.room_code.trim().toUpperCase()
       : "";
 
     if (finalRoomCode) {
-      if (!/^[A-Z0-9_-]{3,20}$/.test(finalRoomCode)) {
+      if (!/^[A-Z0-9]{6}$/.test(finalRoomCode)) {
         return NextResponse.json(
           {
             success: false,
             message:
-              "Mã phòng chỉ được chứa chữ cái không dấu, số, dấu gạch ngang (-) hoặc gạch dưới (_) từ 3-20 ký tự",
+              "Mã phòng phải gồm đúng 6 ký tự chữ in hoa và số (VD: PQP839)",
           },
           { status: 400 }
         );
@@ -230,22 +249,25 @@ export async function POST(request: Request) {
     let startTime = now;
     let endTime = new Date(now.getTime() + durationMinutes * 60 * 1000);
 
-    if (parsed.start_time || parsed.end_time) {
-      if (!parsed.start_time || !parsed.end_time) {
+    if (parsed.start_time) {
+      startTime = new Date(parsed.start_time);
+      if (Number.isNaN(startTime.getTime())) {
         return NextResponse.json(
-          { success: false, message: "Vui lòng nhập đầy đủ ngày giờ bắt đầu và kết thúc." },
+          { success: false, message: "Định dạng ngày giờ bắt đầu không hợp lệ." },
           { status: 400 }
         );
       }
 
-      startTime = new Date(parsed.start_time);
-      endTime = new Date(parsed.end_time);
-
-      if (Number.isNaN(startTime.getTime()) || Number.isNaN(endTime.getTime())) {
-        return NextResponse.json(
-          { success: false, message: "Định dạng ngày giờ bắt đầu hoặc kết thúc không hợp lệ." },
-          { status: 400 }
-        );
+      if (parsed.end_time) {
+        endTime = new Date(parsed.end_time);
+        if (Number.isNaN(endTime.getTime())) {
+          return NextResponse.json(
+            { success: false, message: "Định dạng ngày giờ kết thúc không hợp lệ." },
+            { status: 400 }
+          );
+        }
+      } else {
+        endTime = new Date(startTime.getTime() + durationMinutes * 60 * 1000);
       }
 
       if (endTime.getTime() <= startTime.getTime()) {
@@ -279,9 +301,13 @@ export async function POST(request: Request) {
       end_time: endTime,
       status: "waiting",
       invited_students: validInvitedIds,
-      require_camera: Boolean(parsed.require_camera),
+      require_camera: parsed.require_camera ?? true,
       candidates: [],
     });
+
+    if (validInvitedIds.length > 0) {
+      await syncRoomNotifications();
+    }
 
     const populatedRoom = await ExamRoom.findById(newRoom._id)
       .populate({
