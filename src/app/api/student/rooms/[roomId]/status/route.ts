@@ -55,6 +55,16 @@ export async function GET(
 
     await finalizeRoomAndPendingAttempts(roomDoc);
 
+    const nowMs = Date.now();
+    if (
+      roomDoc.status === "waiting" &&
+      roomDoc.start_time &&
+      nowMs >= new Date(roomDoc.start_time).getTime() &&
+      (!roomDoc.end_time || nowMs < new Date(roomDoc.end_time).getTime())
+    ) {
+      roomDoc.status = "in_progress";
+    }
+
     const userObjId = new mongoose.Types.ObjectId(user.id);
     const myAttempt = await ExamAttempt.findOne({
       room_id: roomDoc._id,

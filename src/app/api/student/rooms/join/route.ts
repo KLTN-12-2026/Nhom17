@@ -82,6 +82,16 @@ export async function POST(request: Request) {
       });
     }
 
+    if (roomDoc.status === "cancelled") {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Phòng thi này đã bị hủy bởi giảng viên.",
+        },
+        { status: 400 }
+      );
+    }
+
     if (roomDoc.status === "finished") {
       return NextResponse.json(
         {
@@ -93,6 +103,14 @@ export async function POST(request: Request) {
     }
 
     const now = new Date();
+    if (
+      roomDoc.status === "waiting" &&
+      roomDoc.start_time &&
+      now.getTime() >= new Date(roomDoc.start_time).getTime() &&
+      (!roomDoc.end_time || now.getTime() < new Date(roomDoc.end_time).getTime())
+    ) {
+      roomDoc.status = "in_progress";
+    }
 
     // Thêm hoặc cập nhật trạng thái kết nối thí sinh trong phòng
     const candidateIdx = roomDoc.candidates.findIndex(
