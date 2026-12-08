@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { z } from "zod";
 import { connectDB } from "@/lib/db";
 import { checkApiAuthorization } from "@/lib/auth-guards";
+import { assertInstructorCanAccessExam } from "@/lib/specialization-guard";
 import { Exam, ExamAttempt, ExamRoom } from "@/models";
 import {
   finalizeRoomAndPendingAttempts,
@@ -58,6 +59,14 @@ export async function GET(
         { success: false, message: "Bạn không có quyền xem phòng thi này" },
         { status: 403 }
       );
+    }
+
+    if (user.role === "instructor") {
+      const roomExam = await Exam.findById(roomDoc.exam_id)
+        .select("subject_id subject_ids")
+        .lean();
+      const specError = await assertInstructorCanAccessExam(user, roomExam);
+      if (specError) return specError;
     }
 
     // Tự động chốt phòng & chấm bài nếu đã quá giờ
@@ -183,6 +192,16 @@ export async function PATCH(
         { success: false, message: "Bạn không có quyền điều khiển phòng thi này" },
         { status: 403 }
       );
+    }
+
+    if (user.role === "instructor") {
+      const roomExam = await Exam.findById(room.exam_id)
+        .select("subject_id subject_ids")
+        .lean();
+      const specError = await assertInstructorCanAccessExam(user, roomExam, {
+        mode: action === "start" ? "write" : "read",
+      });
+      if (specError) return specError;
     }
 
     if (action === "start") {
@@ -373,6 +392,16 @@ export async function DELETE(
       );
     }
 
+    if (user.role === "instructor") {
+      const roomExam = await Exam.findById(room.exam_id)
+        .select("subject_id subject_ids")
+        .lean();
+      const specError = await assertInstructorCanAccessExam(user, roomExam, {
+        mode: "write",
+      });
+      if (specError) return specError;
+    }
+
     if (room.status === "in_progress") {
       return NextResponse.json(
         {
@@ -400,4 +429,3 @@ export async function DELETE(
     );
   }
 }
-

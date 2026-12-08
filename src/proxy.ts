@@ -1,9 +1,8 @@
-//src\middleware.ts
 import { getToken } from "next-auth/jwt";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-export async function middleware(req: NextRequest) {
+export async function proxy(req: NextRequest) {
   let token = null;
   try {
     token = await getToken({
@@ -14,11 +13,47 @@ export async function middleware(req: NextRequest) {
     token = null;
   }
 
-  const { pathname } = req.nextUrl;
+  const { pathname, searchParams } = req.nextUrl;
+  const isTokenLocked = Boolean(token?.isLocked || (token && !token.id));
+
+  const clearSessionCookies = (response: NextResponse) => {
+    response.cookies.delete("next-auth.session-token");
+    response.cookies.delete("__Secure-next-auth.session-token");
+    return response;
+  };
+
+  if (token && isTokenLocked) {
+    if (pathname === "/auth/login") {
+      if (searchParams.get("error") !== "AccountLocked") {
+        const lockedUrl = new URL("/auth/login", req.url);
+        lockedUrl.searchParams.set("error", "AccountLocked");
+        return clearSessionCookies(NextResponse.redirect(lockedUrl));
+      }
+      return clearSessionCookies(NextResponse.next());
+    }
+
+    const lockedUrl = new URL("/auth/login", req.url);
+    lockedUrl.searchParams.set("error", "AccountLocked");
+    return clearSessionCookies(NextResponse.redirect(lockedUrl));
+  }
 
   // 1. Nếu người dùng đã đăng nhập mà cố tình vào trang Đăng nhập / Đăng ký
   // -> Tự động chuyển hướng về Dashboard tương ứng với vai trò của họ
   if (token && (pathname === "/auth/login" || pathname === "/auth/register")) {
+    if (
+      pathname === "/auth/login" &&
+      (searchParams.has("callbackUrl") ||
+        searchParams.get("error") === "AccountLocked" ||
+        searchParams.get("locked") === "1")
+    ) {
+      if (searchParams.get("error") !== "AccountLocked") {
+        const lockedUrl = new URL("/auth/login", req.url);
+        lockedUrl.searchParams.set("error", "AccountLocked");
+        return clearSessionCookies(NextResponse.redirect(lockedUrl));
+      }
+      return clearSessionCookies(NextResponse.next());
+    }
+
     if (token.role === "admin") {
       return NextResponse.redirect(new URL("/admin", req.url));
     }

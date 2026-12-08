@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import { NextResponse } from "next/server";
 import { checkApiAuthorization } from "@/lib/auth-guards";
+import { assertInstructorCanAccessQuestions } from "@/lib/specialization-guard";
 import { connectDB } from "@/lib/db";
 import { Question } from "@/models";
 
@@ -13,7 +14,7 @@ export async function PATCH(request: Request) {
     "instructor",
     "admin",
   ]);
-  if (errorResponse) return errorResponse;
+  if (errorResponse || !user) return errorResponse;
 
   try {
     const body = await request.json();
@@ -41,6 +42,14 @@ export async function PATCH(request: Request) {
     }
 
     await connectDB();
+
+    const specError = await assertInstructorCanAccessQuestions(
+      user,
+      questionIds as string[],
+      { mode: "write" },
+    );
+    if (specError) return specError;
+
     const filter: Record<string, unknown> = {
       _id: {
         $in: questionIds.map((id) => new mongoose.Types.ObjectId(id)),

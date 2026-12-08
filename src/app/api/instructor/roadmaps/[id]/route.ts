@@ -3,6 +3,10 @@ import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
 import { checkApiAuthorization } from "@/lib/auth-guards";
 import {
+  assertInstructorCanAccessSubjects,
+  getApprovedSubjectIdsForUser,
+} from "@/lib/specialization-guard";
+import {
   getRoadmapContents,
   roadmapInputSchema,
   toRoadmapContents,
@@ -53,6 +57,21 @@ export async function PUT(request: Request, { params }: RouteContext) {
         { status: 404 },
       );
     }
+
+    const approved = await getApprovedSubjectIdsForUser(user);
+    const currentSpecError = await assertInstructorCanAccessSubjects(
+      user,
+      [String(roadmap.subject_id)],
+      { mode: "write", approved },
+    );
+    if (currentSpecError) return currentSpecError;
+
+    const targetSpecError = await assertInstructorCanAccessSubjects(
+      user,
+      [parsed.data.subject_id],
+      { mode: "write", approved },
+    );
+    if (targetSpecError) return targetSpecError;
 
     const referenceError = await validateRoadmapReferences(
       parsed.data.contents,
@@ -143,6 +162,13 @@ export async function DELETE(_request: Request, { params }: RouteContext) {
         { status: 404 },
       );
     }
+
+    const specError = await assertInstructorCanAccessSubjects(
+      user,
+      [String(roadmap.subject_id)],
+      { mode: "write" },
+    );
+    if (specError) return specError;
 
     const [learnerCount, orderCount] = await Promise.all([
       LearningProgress.countDocuments({ roadmap_id: roadmap._id }),

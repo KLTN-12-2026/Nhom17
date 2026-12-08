@@ -1,6 +1,10 @@
 import { connectDB } from "@/lib/db";
 import { Question } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
+import {
+  assertInstructorCanAccessTopic,
+  getApprovedSubjectIdsForUser,
+} from "@/lib/specialization-guard";
 import { NextResponse } from "next/server";
 
 interface IncomingQuestion {
@@ -24,7 +28,7 @@ interface IncomingQuestion {
  */
 export async function POST(request: Request) {
   const { user, errorResponse } = await checkApiAuthorization(["instructor", "admin"]);
-  if (errorResponse) return errorResponse;
+  if (errorResponse || !user) return errorResponse;
 
   try {
     const body = await request.json();
@@ -120,6 +124,18 @@ export async function POST(request: Request) {
     }
 
     await connectDB();
+
+    const uniqueTopicIds = Array.from(
+      new Set(validatedDocs.map((doc) => String(doc.topic_id)).filter(Boolean))
+    );
+    const approved = await getApprovedSubjectIdsForUser(user);
+    for (const tid of uniqueTopicIds) {
+      const specError = await assertInstructorCanAccessTopic(user, tid, {
+        mode: "write",
+        approved,
+      });
+      if (specError) return specError;
+    }
 
     const createdQuestions = await Question.insertMany(validatedDocs);
 

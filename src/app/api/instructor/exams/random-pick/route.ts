@@ -1,6 +1,7 @@
 import { connectDB } from "@/lib/db";
 import { Question, Topic } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
+import { assertInstructorCanAccessSubjects } from "@/lib/specialization-guard";
 import { NextResponse } from "next/server";
 import mongoose from "mongoose";
 
@@ -9,8 +10,8 @@ import mongoose from "mongoose";
  * Bốc ngẫu nhiên câu hỏi từ ngân hàng môn học đã chọn theo chuyên đề và ma trận độ khó (Dễ/Vừa/Khó)
  */
 export async function POST(request: Request) {
-  const { errorResponse } = await checkApiAuthorization(["instructor", "admin"]);
-  if (errorResponse) return errorResponse;
+  const { user, errorResponse } = await checkApiAuthorization(["instructor", "admin"]);
+  if (errorResponse || !user) return errorResponse;
 
   try {
     await connectDB();
@@ -55,6 +56,13 @@ export async function POST(request: Request) {
         { status: 400 },
       );
     }
+
+    const specError = await assertInstructorCanAccessSubjects(
+      user,
+      validSubjectIds.map(String),
+      { mode: "write" },
+    );
+    if (specError) return specError;
 
     // Xác định danh sách topic_id cần lọc (trong các môn học đã chọn, bao gồm cả các chuyên đề con)
     const rawTopicIds: string[] = Array.isArray(topic_ids) && topic_ids.length > 0

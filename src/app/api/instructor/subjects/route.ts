@@ -1,23 +1,36 @@
 import { connectDB } from "@/lib/db";
 import { Subject, Topic, Question } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
+import { getApprovedSubjectIdsForUser } from "@/lib/specialization-guard";
 import { NextResponse } from "next/server";
 
 /**
  * GET /api/instructor/subjects
- * Lấy danh sách các môn học và chủ đề kèm số lượng câu hỏi để hiển thị theo dạng Gói/Thư mục
+ * Lấy danh sách các môn học và chủ đề kèm số lượng câu hỏi (Giáo viên chỉ thấy các môn đã được phê duyệt chuyên môn)
  */
 export async function GET() {
-  const { errorResponse } = await checkApiAuthorization(["instructor", "admin"]);
-  if (errorResponse) return errorResponse;
+  const { user, errorResponse } = await checkApiAuthorization(["instructor", "admin"]);
+  if (errorResponse || !user) return errorResponse;
 
   await connectDB();
 
-  const subjects = await Subject.find({})
+  const approved = await getApprovedSubjectIdsForUser(user);
+  if (approved && approved.ids.length === 0) {
+    return NextResponse.json({
+      success: true,
+      subjects: [],
+      topics: [],
+    });
+  }
+
+  const subjectFilter = approved ? { _id: { $in: approved.ids } } : {};
+  const topicFilter = approved ? { subject_id: { $in: approved.ids } } : {};
+
+  const subjects = await Subject.find(subjectFilter)
     .populate("created_by", "name email")
     .sort({ subject_name: 1 })
     .lean();
-  const topics = await Topic.find({})
+  const topics = await Topic.find(topicFilter)
     .populate("created_by", "name email")
     .sort({ level: 1, topic_name: 1 })
     .lean();
@@ -107,17 +120,18 @@ export async function GET() {
 
 /**
  * POST /api/instructor/subjects
- * Tạo mới một môn học cho giáo viên
+ * Chỉ Quản trị viên (Admin) được tạo môn học mới
  */
 export async function POST(request: Request) {
   const { user, errorResponse } = await checkApiAuthorization(["instructor", "admin"]);
   if (errorResponse) return errorResponse;
 
-  if (user?.role === "admin") {
+  if (user?.role !== "admin") {
     return NextResponse.json(
       {
         success: false,
-        message: "Admin chỉ có quyền xem và khóa/mở khóa danh mục, không được tạo mới.",
+        message:
+          "Chỉ Quản trị viên mới có quyền tạo môn học mới. Giáo viên vui lòng đăng ký chuyên môn trong Hồ sơ cá nhân.",
       },
       { status: 403 }
     );
@@ -166,5 +180,3 @@ export async function POST(request: Request) {
     );
   }
 }
-
-

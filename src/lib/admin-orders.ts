@@ -59,7 +59,7 @@ export async function getAdminOrdersPayload(): Promise<AdminOrdersPayload> {
 
   const [rawOrders, rawStudents, rawRoadmaps, rawProgress] = await Promise.all([
     Order.find({}).sort({ createdAt: -1 }).lean(),
-    User.find({ role: "student" })
+    User.find({ role: "student", is_deleted: { $ne: true } })
       .select("name email")
       .sort({ name: 1 })
       .lean(),

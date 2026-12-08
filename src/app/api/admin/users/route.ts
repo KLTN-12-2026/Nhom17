@@ -1,14 +1,15 @@
 import { connectDB } from "@/lib/db";
 import { User } from "@/models/User";
 import { checkApiAuthorization } from "@/lib/auth-guards";
-import { adminCreateUserSchema } from "@/lib/validations/auth";
+import { getApprovedSpecializationsByUser } from "@/lib/specializations";
+import { adminCreateUserSchema, escapeRegex } from "@/lib/validations/auth";
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 
 /**
  * GET /api/admin/users
- * Lấy danh sách tài khoản kèm bộ lọc tìm kiếm (tên, email, số điện thoại), vai trò và trạng thái
+ * Lấy danh sách tài khoản kèm bộ lọc tìm kiếm (tên, email, số điện thoại), vai trò, trạng thái và thùng rác
  */
 export async function GET(req: Request) {
   const { user, errorResponse } = await checkApiAuthorization(["admin"]);
@@ -20,17 +21,21 @@ export async function GET(req: Request) {
   const search = searchParams.get("search")?.trim() || "";
   const role = searchParams.get("role")?.trim() || "";
   const status = searchParams.get("status")?.trim() || "";
+  const trash = searchParams.get("trash") === "true";
 
   await connectDB();
 
-  // Xây dựng điều kiện lọc linh hoạt
-  const filter: Record<string, unknown> = {};
+  // Xây dựng điều kiện lọc linh hoạt (danh sách thường loại tài khoản trong thùng rác)
+  const filter: Record<string, unknown> = {
+    is_deleted: trash ? true : { $ne: true },
+  };
 
   if (search) {
+    const safeSearch = escapeRegex(search);
     filter.$or = [
-      { name: { $regex: search, $options: "i" } },
-      { email: { $regex: search, $options: "i" } },
-      { phone_number: { $regex: search, $options: "i" } },
+      { name: { $regex: safeSearch, $options: "i" } },
+      { email: { $regex: safeSearch, $options: "i" } },
+      { phone_number: { $regex: safeSearch, $options: "i" } },
     ];
   }
 
@@ -43,9 +48,15 @@ export async function GET(req: Request) {
   }
 
   const users = await User.find(filter)
-    .select("name email phone_number role status is_active createdAt avatar_url")
-    .sort({ createdAt: -1 })
+    .select(
+      "name email phone_number school_name date_of_birth role status is_active is_deleted deleted_at locked_at createdAt avatar_url",
+    )
+    .sort(trash ? { deleted_at: -1, createdAt: -1 } : { createdAt: -1 })
     .lean();
+
+  const specializations = await getApprovedSpecializationsByUser(
+    users.filter(({ role }) => role === "instructor").map(({ _id }) => _id),
+  );
 
   return NextResponse.json({
     success: true,
@@ -54,7 +65,10 @@ export async function GET(req: Request) {
       role: user?.role,
     },
     total: users.length,
-    users,
+    users: users.map((item) => ({
+      ...item,
+      specializations: specializations.get(String(item._id)) ?? [],
+    })),
   });
 }
 
@@ -75,11 +89,18 @@ export async function POST(req: Request) {
     await connectDB();
 
     // Kiểm tra xem email đã tồn tại hay chưa
-    const existing = await User.findOne({ email: data.email });
+    const existing = await User.findOne({ email: data.email })
+      .select("_id is_deleted")
+      .lean();
     if (existing) {
       return NextResponse.json(
-        { success: false, error: "Địa chỉ email này đã tồn tại trong hệ thống. Vui lòng chọn email khác!" },
-        { status: 409 }
+        {
+          success: false,
+          error: existing.is_deleted
+            ? "Địa chỉ email này thuộc tài khoản đang nằm trong Thùng rác. Vui lòng mở tab Thùng rác để khôi phục!"
+            : "Địa chỉ email này đã tồn tại trong hệ thống. Vui lòng chọn email khác!",
+        },
+        { status: 409 },
       );
     }
 
@@ -93,6 +114,8 @@ export async function POST(req: Request) {
       role: data.role,
       status: data.status,
       is_active: data.status === "active",
+      is_deleted: false,
+      locked_at: data.status === "disabled" ? new Date() : null,
     });
 
     return NextResponse.json(
