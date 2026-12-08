@@ -1144,9 +1144,6 @@ function ExamCreatorContent({
               <h2 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-white leading-tight truncate">
                 {initialExam ? "Chỉnh Sửa Đề Thi" : "Tạo Đề Thi Mới"}
               </h2>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                Thiết lập ngân hàng môn, thời gian, câu hỏi thủ công, bốc ngẫu nhiên ma trận và chia điểm
-              </p>
             </div>
           </div>
 
@@ -1164,57 +1161,32 @@ function ExamCreatorContent({
         {/* ========================================================================= */}
         <div className="px-3 sm:px-6 pt-2 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-850/40 shrink-0">
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar scroll-smooth">
-            <button
-              type="button"
-              onClick={() => setActiveTab("config")}
-              className={`pb-2.5 px-3 text-xs font-medium border-b-2 transition flex items-center gap-1.5 cursor-pointer shrink-0 ${activeTab === "config"
-                  ? "border-slate-900 dark:border-white text-slate-900 dark:text-white font-semibold"
-                  : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-                }`}
-            >
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-              </svg>
-              <span>1. Cấu Hình Đề Thi</span>
-            </button>
+            {activeTab === "config" && (
+              <div className="pb-2.5 px-3 text-xs font-semibold border-b-2 border-slate-900 dark:border-white text-slate-900 dark:text-white flex items-center gap-1.5 shrink-0">
+                <span>1. Cấu Hình Đề Thi</span>
+              </div>
+            )}
 
-            <button
-              type="button"
-              onClick={() => setActiveTab("add_questions")}
-              className={`pb-2.5 px-3 text-xs font-medium border-b-2 transition flex items-center gap-1.5 cursor-pointer shrink-0 ${activeTab === "add_questions"
-                  ? "border-slate-900 dark:border-white text-slate-900 dark:text-white font-semibold"
-                  : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-                }`}
-            >
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
-              </svg>
-              <span>2. Thêm Câu Hỏi Vào Đề</span>
-              <span className="px-1.5 py-0.5 rounded text-[10px] bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-medium">
-                Kho {bankQuestions.length}
-              </span>
-            </button>
+            {activeTab === "add_questions" && (
+              <div className="pb-2.5 px-3 text-xs font-semibold border-b-2 border-slate-900 dark:border-white text-slate-900 dark:text-white flex items-center gap-1.5 shrink-0">
+                <span>2. Thêm Câu Hỏi Vào Đề</span>
+                <span className="px-1.5 py-0.5 rounded text-[10px] bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-medium">
+                  Kho {bankQuestions.length}
+                </span>
+              </div>
+            )}
 
-            <button
-              type="button"
-              onClick={() => setActiveTab("review")}
-              className={`pb-2.5 px-3 text-xs font-medium border-b-2 transition flex items-center gap-1.5 cursor-pointer shrink-0 ${activeTab === "review"
-                  ? "border-slate-900 dark:border-white text-slate-900 dark:text-white font-semibold"
-                  : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-                }`}
-            >
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
-              </svg>
-              <span>3. Câu Hỏi Đã Chọn &amp; Sắp Xếp</span>
-              <span className={`px-2 py-0.5 rounded text-[10px] font-medium ${examQuestions.length > 0
-                  ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900"
-                  : "bg-slate-200/70 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
-                }`}>
-                {examQuestions.length} câu
-              </span>
-            </button>
+            {activeTab === "review" && (
+              <div className="pb-2.5 px-3 text-xs font-semibold border-b-2 border-slate-900 dark:border-white text-slate-900 dark:text-white flex items-center gap-1.5 shrink-0">
+                <span>3. Câu Hỏi Đã Chọn</span>
+                <span className={`px-2 py-0.5 rounded text-[10px] font-medium ${examQuestions.length > 0
+                    ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900"
+                    : "bg-slate-200/70 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                  }`}>
+                  {examQuestions.length} câu
+                </span>
+              </div>
+            )}
           </div>
         </div>
 
@@ -1367,39 +1339,10 @@ function ExamCreatorContent({
                 </div>
               </div>
 
-              {/* Tùy chọn phân bổ điểm thông minh */}
-              <div className="p-3.5 bg-slate-50 dark:bg-slate-850/50 border border-slate-200/80 dark:border-slate-800 rounded-xl flex items-center justify-between">
-                <div>
-                  <span className="text-xs font-semibold text-slate-900 dark:text-white block">
-                    Tự Động Chia Đều Điểm Theo Thang {maxScore} điểm
-                  </span>
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 block">
-                    {examQuestions.length > 0
-                      ? `Hiện có ${examQuestions.length} câu • Dự kiến: ${(maxScore / examQuestions.length).toFixed(2)} đ/câu`
-                      : "Khi thêm câu hỏi, hệ thống sẽ tự động chia đều điểm số để tổng đúng bằng thang điểm tối đa."}
-                  </span>
-                </div>
-                <label className="relative inline-flex items-center cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={autoDistributeScores}
-                    onChange={(e) => {
-                      const isAuto = e.target.checked;
-                      setAutoDistributeScores(isAuto);
-                      if (isAuto && examQuestions.length > 0) {
-                        setExamQuestions((prev) => distributeScores(prev, maxScore));
-                      }
-                    }}
-                    className="sr-only peer"
-                  />
-                  <div className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-slate-900 dark:peer-checked:bg-white dark:peer-checked:after:bg-slate-900"></div>
-                </label>
-              </div>
-
               {/* Các thiết lập xáo đề, đảo đáp án, xem kết quả */}
               <div className="space-y-3">
                 <h4 className="text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
-                  Cấu Hình Đề Thi Thông Minh &amp; Chống Gian Lận
+                  Cấu Hình Đề
                 </h4>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -1459,17 +1402,6 @@ function ExamCreatorContent({
                 </div>
               </div>
 
-              {/* Nút chuyển tiếp */}
-              <div className="pt-2 flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("add_questions")}
-                  className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 font-semibold text-xs shadow-2xs flex items-center justify-center gap-2 cursor-pointer transition"
-                >
-                  <span>Tiếp tục: Thêm câu hỏi vào đề</span>
-                  <span>➔</span>
-                </button>
-              </div>
             </div>
           )}
 
@@ -1708,13 +1640,9 @@ function ExamCreatorContent({
               {addMode === "random" && (
                 <div className="bg-slate-50 dark:bg-slate-850/60 border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 rounded-xl space-y-4 max-w-2xl mx-auto w-full">
                   <div>
-                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-                      <span>🎲</span>
-                      <span>Bốc Ngẫu Nhiên Câu Hỏi Theo Ma Trận Đề Thi</span>
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                      Bốc Ngẫu Nhiên Câu Hỏi
                     </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      Hệ thống tự động bốc ngẫu nhiên câu hỏi không trùng lặp từ ngân hàng môn học và phân bổ điểm đều theo thang {maxScore} điểm.
-                    </p>
                   </div>
 
                   {randomPickMessage && (
@@ -1788,41 +1716,6 @@ function ExamCreatorContent({
                         />
                       </div>
                     </div>
-
-                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between text-[11px] text-slate-500 gap-1">
-                      <span>Phạm vi: <strong className="text-slate-800 dark:text-slate-200">{randomActiveScopeName}</strong></span>
-                      <span>Khả dụng: <strong className="text-slate-800 dark:text-slate-200">{randomTopicStats.total} câu</strong> (Dễ: {randomTopicStats.easy}, Vừa: {randomTopicStats.medium}, Khó: {randomTopicStats.hard})</span>
-                    </div>
-                  </div>
-
-                  {/* Nút chọn nhanh cấu trúc đề thi */}
-                  <div>
-                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1.5">
-                      Chọn Nhanh Khung Đề Thi Mẫu:
-                    </span>
-                    <div className="flex flex-wrap gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => applyPreset("15p")}
-                        className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-                      >
-                        ⚡ Đề 15 phút (5 câu)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => applyPreset("45p")}
-                        className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-                      >
-                        ⏱️ Đề 45 phút (10 câu)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => applyPreset("thpt")}
-                        className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-                      >
-                        🎓 Đề thi thử (20 câu)
-                      </button>
-                    </div>
                   </div>
 
                   {/* 3 ô nhập số lượng Dễ / Vừa / Khó */}
@@ -1893,67 +1786,9 @@ function ExamCreatorContent({
                   className="bg-slate-50 dark:bg-slate-850/60 border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 rounded-xl space-y-3.5 max-w-2xl mx-auto w-full"
                 >
                   <div>
-                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-                      <span>✍️</span>
-                      <span>Soạn Câu Hỏi Mới Trực Tiếp Vào Đề Thi</span>
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                      Soạn Câu Hỏi Mới
                     </h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Câu hỏi sẽ được lưu đồng thời vào Ngân hàng câu hỏi của môn và đưa trực tiếp vào đề thi này.
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                        1. Chuyên đề lớn <span className="text-rose-500">*</span>
-                      </label>
-                      <select
-                        value={newQChapterId}
-                        required
-                        onChange={(e) => {
-                          const chId = e.target.value;
-                          setNewQChapterId(chId);
-                          const subs = availableTopics.filter((t) => {
-                            const pid =
-                              typeof t.parent_id === "object" && t.parent_id
-                                ? String((t.parent_id as { _id?: string })._id)
-                                : String(t.parent_id || "");
-                            return pid === chId;
-                          });
-                          setNewQSubtopicId(subs[0]?._id || "");
-                        }}
-                        className="w-full text-xs py-2 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-medium focus:outline-none cursor-pointer truncate"
-                      >
-                        <option value="">-- Chọn chuyên đề --</option>
-                        {chapters.map((c) => (
-                          <option key={c._id} value={c._id}>
-                            {c.topic_name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                        2. Dạng bài ôn thi
-                      </label>
-                      <select
-                        value={newQSubtopicId}
-                        disabled={newQSubtopics.length === 0}
-                        onChange={(e) => setNewQSubtopicId(e.target.value)}
-                        className="w-full text-xs py-2 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-medium focus:outline-none disabled:opacity-40 cursor-pointer truncate"
-                      >
-                        {newQSubtopics.length > 0 ? (
-                          newQSubtopics.map((s) => (
-                            <option key={s._id} value={s._id}>
-                              {s.topic_name}
-                            </option>
-                          ))
-                        ) : (
-                          <option value="">(Chưa chọn chuyên đề)</option>
-                        )}
-                      </select>
-                    </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2052,7 +1887,7 @@ function ExamCreatorContent({
                       disabled={isCreatingNewQuestion}
                       className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 font-semibold text-xs shadow-2xs transition cursor-pointer flex items-center justify-center gap-2"
                     >
-                      {isCreatingNewQuestion ? "Đang lưu câu hỏi..." : "Lưu Vào Ngân Hàng & Đưa Vào Đề Thi"}
+                      {isCreatingNewQuestion ? "Đang thêm vào đề..." : "Thêm Vào Đề Thi"}
                     </button>
                   </div>
                 </form>
@@ -2064,45 +1899,7 @@ function ExamCreatorContent({
           {activeTab === "review" && (
             <div className="space-y-4">
               {/* Thống kê & Nút chia đều điểm */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-slate-50 dark:bg-slate-850/60 border border-slate-200/80 dark:border-slate-800 rounded-xl">
-                <div>
-                  <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-900 dark:text-white">
-                    Cơ cấu đề thi ({currentExamStats.total} câu)
-                  </h4>
-                  <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs text-slate-600 dark:text-slate-400 mt-1">
-                    <span>🟢 Dễ: <strong>{currentExamStats.easy}</strong></span>
-                    <span>🟡 Vừa: <strong>{currentExamStats.medium}</strong></span>
-                    <span>🔴 Khó: <strong>{currentExamStats.hard}</strong></span>
-                    <span className="text-slate-300 hidden sm:inline">•</span>
-                    <span>Tổng điểm: <strong className="text-slate-900 dark:text-white font-bold">{currentExamStats.totalScore} / {maxScore} đ</strong></span>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleSortByDifficulty}
-                    title="Sắp xếp câu hỏi từ Dễ đến Khó"
-                    className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium text-xs hover:bg-slate-50 dark:hover:bg-slate-700 transition cursor-pointer flex items-center gap-1"
-                  >
-                    <span>📊</span>
-                    <span>Xếp: Dễ ➔ Khó</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setExamQuestions((prev) => distributeScores(prev, maxScore));
-                      setAutoDistributeScores(true);
-                    }}
-                    title="Tự động chia đều điểm các câu theo thang điểm tối đa"
-                    className="px-3 py-1.5 rounded-lg bg-slate-900 text-white dark:bg-white dark:text-slate-900 font-semibold text-xs shadow-2xs hover:opacity-90 transition cursor-pointer flex items-center gap-1"
-                  >
-                    <span>⚖️</span>
-                    <span>Chia đều điểm (Thang {maxScore})</span>
-                  </button>
-                </div>
-              </div>
+              {/* Danh sách câu hỏi đã chọn */}
 
               {examQuestions.length === 0 ? (
                 <div className="py-16 text-center text-slate-400 border border-dashed border-slate-200 dark:border-slate-800 rounded-2xl">
@@ -2122,9 +1919,6 @@ function ExamCreatorContent({
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="w-5 h-5 rounded-md bg-slate-900 text-white dark:bg-white dark:text-slate-900 font-bold text-[11px] flex items-center justify-center shrink-0">
                             {idx + 1}
-                          </span>
-                          <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 truncate max-w-[200px]">
-                            {q.topic_name || "Chuyên đề"}
                           </span>
                           <span
                             className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${q.question_snapshot.difficulty_level === "easy"
@@ -2159,27 +1953,6 @@ function ExamCreatorContent({
                               onChange={(e) => handleUpdateSingleScore(idx, parseFloat(e.target.value) || 0)}
                               className="w-14 text-xs font-bold text-center py-1 px-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
                             />
-                          </div>
-
-                          <div className="flex items-center border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden">
-                            <button
-                              type="button"
-                              disabled={idx === 0}
-                              onClick={() => handleMoveQuestion(idx, "up")}
-                              className="px-2 py-1 text-xs text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
-                              title="Chuyển lên"
-                            >
-                              ▲
-                            </button>
-                            <button
-                              type="button"
-                              disabled={idx === examQuestions.length - 1}
-                              onClick={() => handleMoveQuestion(idx, "down")}
-                              className="px-2 py-1 text-xs text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
-                              title="Chuyển xuống"
-                            >
-                              ▼
-                            </button>
                           </div>
 
                           <button
@@ -2234,15 +2007,39 @@ function ExamCreatorContent({
         {/* ========================================================================= */}
         {/* FOOTER MODAL - ACTIONS */}
         {/* ========================================================================= */}
-        <div className="px-4 sm:px-6 py-3.5 border-t border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 shrink-0">
-          <div className="text-[11px] sm:text-xs text-slate-500 text-center sm:text-left flex flex-wrap items-center justify-center sm:justify-start gap-1 sm:gap-1.5">
-            <span>Tổng cộng: <strong className="text-slate-900 dark:text-white">{examQuestions.length} câu</strong></span>
-            <span>•</span>
-            <span>Thang điểm: <strong className={currentExamStats.totalScore === maxScore ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}>{currentExamStats.totalScore} / {maxScore} đ</strong></span>
-            <span>•</span>
-            <span>Thời lượng: <strong>{durationMinutes} phút</strong></span>
+        <div className="px-4 sm:px-6 py-3.5 border-t border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2">
+            {activeTab !== "config" && (
+              <button
+                type="button"
+                onClick={() => setActiveTab(activeTab === "review" ? "add_questions" : "config")}
+                disabled={isSubmitting}
+                className="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-medium text-xs hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer"
+              >
+                ← Quay lại
+              </button>
+            )}
+            {activeTab === "config" && (
+              <button
+                type="button"
+                onClick={() => setActiveTab("add_questions")}
+                disabled={isSubmitting}
+                className="px-3.5 py-2 rounded-lg bg-slate-900 text-white dark:bg-white dark:text-slate-900 font-medium text-xs hover:opacity-90 transition cursor-pointer"
+              >
+                Tiếp tục: Thêm câu hỏi vào đề →
+              </button>
+            )}
+            {activeTab === "add_questions" && (
+              <button
+                type="button"
+                onClick={() => setActiveTab("review")}
+                disabled={isSubmitting}
+                className="px-3.5 py-2 rounded-lg bg-slate-900 text-white dark:bg-white dark:text-slate-900 font-medium text-xs hover:opacity-90 transition cursor-pointer"
+              >
+                Tiếp tục: Câu hỏi đã chọn ({examQuestions.length}) →
+              </button>
+            )}
           </div>
-
           <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
             <button
               type="button"

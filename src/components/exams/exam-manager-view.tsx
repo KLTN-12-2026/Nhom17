@@ -199,18 +199,6 @@ export default function ExamManagerView({ currentUser }: ExamManagerViewProps) {
 
   return (
     <div className="space-y-6">
-      {currentUser?.name && (
-        <div className="flex items-center justify-between text-xs text-slate-500 font-medium px-1">
-          <div className="flex items-center gap-2">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-            <span>Khu vực biên soạn của: <strong className="text-slate-800 dark:text-slate-200 font-medium">{currentUser.name}</strong></span>
-          </div>
-          <span className="text-[11px] px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
-            {currentUser.role === "admin" ? "Toàn quyền quản trị" : "Giáo viên bộ môn"}
-          </span>
-        </div>
-      )}
-
       {/* 4 Metrics Ribbon */}
       <div className="border border-slate-200/80 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-900 overflow-hidden">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200/80 dark:divide-slate-800">
@@ -224,7 +212,6 @@ export default function ExamManagerView({ currentUser }: ExamManagerViewProps) {
             <div className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
               {stats.total}
             </div>
-            <div className="mt-1 text-[11px] text-slate-500">Tất cả bộ đề trong hệ thống</div>
           </div>
 
           <div className="p-4 sm:p-5">
@@ -237,7 +224,6 @@ export default function ExamManagerView({ currentUser }: ExamManagerViewProps) {
             <div className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
               {stats.published}
             </div>
-            <div className="mt-1 text-[11px] text-slate-500">Sẵn sàng tổ chức thi</div>
           </div>
 
           <div className="p-4 sm:p-5">
@@ -250,7 +236,6 @@ export default function ExamManagerView({ currentUser }: ExamManagerViewProps) {
             <div className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
               {stats.draft}
             </div>
-            <div className="mt-1 text-[11px] text-slate-500">Đang hoàn thiện nội dung</div>
           </div>
 
           <div className="p-4 sm:p-5">
@@ -263,7 +248,6 @@ export default function ExamManagerView({ currentUser }: ExamManagerViewProps) {
             <div className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
               {stats.totalQuestionsInAll}
             </div>
-            <div className="mt-1 text-[11px] text-slate-500">Có snapshot bảo lưu độc lập</div>
           </div>
         </div>
       </div>
@@ -411,25 +395,6 @@ export default function ExamManagerView({ currentUser }: ExamManagerViewProps) {
                       <span className="text-[10px] text-slate-400 block font-medium">Thang điểm</span>
                       <strong className="text-slate-800 dark:text-slate-200 font-semibold">{exam.max_score}đ</strong>
                     </div>
-                  </div>
-
-                  {/* Feature badges */}
-                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500 mb-4">
-                    {exam.shuffle_questions && (
-                      <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-medium">
-                        Xáo câu
-                      </span>
-                    )}
-                    {exam.shuffle_options && (
-                      <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-medium">
-                        Đảo đáp án
-                      </span>
-                    )}
-                    {exam.allow_view_result_immediately && (
-                      <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-medium">
-                        Xem đáp án ngay
-                      </span>
-                    )}
                   </div>
                 </div>
 
