@@ -668,11 +668,11 @@ Bạn là Cố vấn Phương pháp Sư phạm & Khảo thí AI của hệ thố
 Dưới đây là báo cáo thống kê kết quả làm bài của cả lớp cho đề thi: "${exam_title}":
 ${JSON.stringify(promptData, null, 2)}
 
-Hãy phân tích tổng hợp báo cáo chuyên sâu dành cho GIÁO VIÊN bộ môn để giáo viên nắm được:
-1. Đánh giá tổng quan năng lực của cả lớp.
-2. Những mảng kiến thức và hiểu lầm phổ biến mà nhiều học sinh trong lớp bị vấp phải (chỉ ra nguyên nhân tâm lý hoặc bẫy đề thi).
-3. Đề xuất chiến lược sư phạm cụ thể để giáo viên kịp thời củng cố trên lớp (thời lượng, dạng bài cần giảng lại).
-4. Các chuyên đề ưu tiên số 1 cần ôn lại trước khi thi thật.
+Hãy phân tích **khách quan, chi tiết, bám sát 100% số liệu thực tế** (KHÔNG bịa đặt hay suy diễn ngoài dữ liệu) dành cho GIÁO VIÊN bộ môn:
+1. Đánh giá khách quan kết quả lớp dựa trên tỷ lệ đúng/sai thực tế và quy mô mẫu (nếu ít thí sinh phải nêu rõ giới hạn cỡ mẫu).
+2. Chỉ rõ từng câu hỏi hoặc mảng kiến thức học sinh sai nhiều, kèm phương án nhiễu học sinh chọn nhầm và lý do dễ nhầm.
+3. Đề xuất biện pháp giảng dạy/ôn tập cụ thể, thiết thực cho từng lỗ hổng đã ghi nhận.
+4. Liệt kê các chuyên đề ưu tiên cần củng cố (nếu có dữ liệu sai).
 
 Yêu cầu xuất ra JSON duy nhất:
 {

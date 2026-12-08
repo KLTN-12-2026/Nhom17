@@ -392,7 +392,8 @@ export default function InstructorRoomLiveView({
     return (
       c.connection_status === "submitted" ||
       att?.status === "submitted" ||
-      att?.status === "timed_out"
+      att?.status === "timed_out" ||
+      att?.status === "revoked"
     );
   }).length;
 

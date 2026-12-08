@@ -83,7 +83,7 @@ export async function GET(request: Request) {
       {
         $match: {
           room_id: { $in: roomIds },
-          status: { $in: ["submitted", "timed_out"] },
+          status: { $in: ["submitted", "timed_out", "revoked"] },
         },
       },
       { $group: { _id: "$room_id", count: { $sum: 1 } } },

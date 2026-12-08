@@ -47,12 +47,24 @@ export async function GET(
       );
     }
 
-    // Lấy tất cả bài thi chính thức đã nộp của đề thi này (không gộp bài tự ôn tập)
-    const attempts = await ExamAttempt.find({
+    const url = new URL(request.url);
+    const roomId = url.searchParams.get("roomId");
+    const validRoomId =
+      roomId && mongoose.Types.ObjectId.isValid(roomId)
+        ? new mongoose.Types.ObjectId(roomId)
+        : null;
+
+    // Lấy tất cả bài thi chính thức đã nộp/đình chỉ của đề thi này (lọc theo phòng nếu có roomId)
+    const attemptQuery: Record<string, unknown> = {
       exam_id: new mongoose.Types.ObjectId(id),
       attempt_type: { $ne: "practice" },
-      status: { $in: ["submitted", "timed_out"] },
-    })
+      status: { $in: ["submitted", "timed_out", "revoked"] },
+    };
+    if (validRoomId) {
+      attemptQuery.room_id = validRoomId;
+    }
+
+    const attempts = await ExamAttempt.find(attemptQuery)
       .populate({
         path: "answers.question_id",
         select: "content difficulty_level topic_id options",

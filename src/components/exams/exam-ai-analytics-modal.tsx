@@ -7,6 +7,7 @@ interface ExamAiAnalyticsModalProps {
   isOpen: boolean;
   onClose: () => void;
   examId: string | null;
+  roomId?: string | null;
   examTitle?: string;
 }
 
@@ -14,6 +15,7 @@ export default function ExamAiAnalyticsModal({
   isOpen,
   onClose,
   examId,
+  roomId,
   examTitle,
 }: ExamAiAnalyticsModalProps) {
   const [loading, setLoading] = useState<boolean>(true);
@@ -49,7 +51,8 @@ export default function ExamAiAnalyticsModal({
       setError("");
 
       try {
-        const res = await fetch(`/api/instructor/exams/${examId}/ai-analytics`);
+        const query = roomId ? `?roomId=${encodeURIComponent(roomId)}` : "";
+        const res = await fetch(`/api/instructor/exams/${examId}/ai-analytics${query}`);
         const resData = await res.json();
         if (!isCancelled) {
           if (resData.success) {
@@ -74,7 +77,7 @@ export default function ExamAiAnalyticsModal({
     return () => {
       isCancelled = true;
     };
-  }, [isOpen, examId]);
+  }, [isOpen, examId, roomId]);
 
   if (!isOpen) return null;
 
@@ -149,39 +152,6 @@ export default function ExamAiAnalyticsModal({
                   <span>{analytics.small_sample_warning}</span>
                 </div>
               )}
-
-              {/* 1. LƯỚI 4 THẺ THỐNG KÊ LỚP HỌC */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
-                <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Học sinh đã nộp</span>
-                  <span className="text-lg sm:text-xl font-black text-slate-900 dark:text-white">
-                    {summary.total_candidates} <span className="text-xs font-normal text-slate-500">em</span>
-                  </span>
-                </div>
-
-                <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Điểm trung bình</span>
-                  <span className="text-lg sm:text-xl font-black text-indigo-600 dark:text-indigo-400">
-                    {summary.average_score} <span className="text-xs font-normal text-slate-500">/ 10đ</span>
-                  </span>
-                </div>
-
-                <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Phổ điểm</span>
-                  <span className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
-                    {summary.lowest_score}đ ➔ {summary.highest_score}đ
-                  </span>
-                </div>
-
-                <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Tỷ lệ đạt chuẩn</span>
-                  <span className={`text-lg sm:text-xl font-black ${
-                    summary.pass_rate >= 70 ? "text-emerald-600" : summary.pass_rate >= 50 ? "text-amber-600" : "text-rose-600"
-                  }`}>
-                    {summary.pass_rate}%
-                  </span>
-                </div>
-              </div>
 
               {/* 2. KHỐI NHẬN ĐỊNH SƯ PHẠM CỦA AI */}
               {report && (
@@ -387,35 +357,7 @@ export default function ExamAiAnalyticsModal({
         {/* ========================================================================= */}
         {/* FOOTER MODAL */}
         {/* ========================================================================= */}
-        <div className="px-4 sm:px-6 py-3 sm:py-4 border-t border-slate-200/80 dark:border-slate-800 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 shrink-0">
-          {examId ? (
-            <button
-              type="button"
-              onClick={() => {
-                const targetExamId = examId;
-                const targetTitle = data?.exam?.title || examTitle || "đề thi này";
-                onClose();
-                window.dispatchEvent(
-                  new CustomEvent("open-ai-agent-chat", {
-                    detail: {
-                      prompt: `Hãy phân tích chi tiết phổ điểm, các câu hỏi học sinh làm sai nhiều nhất và gợi ý phương pháp giảng dạy cho đề thi "${targetTitle}" (Mã đề: ${targetExamId}).`,
-                      contextType: "exam",
-                      contextId: targetExamId,
-                    },
-                  })
-                );
-              }}
-              className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-xs shadow-md shadow-blue-600/20 transition flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <span>💬 Mở Trợ Lý AI Giảng Dạy về đề này</span>
-              <span>➔</span>
-            </button>
-          ) : (
-            <span className="text-xs text-slate-500 text-center sm:text-left">
-              Báo cáo tự động tổng hợp từ dữ liệu bài thi học sinh
-            </span>
-          )}
-
+        <div className="px-4 sm:px-6 py-3 sm:py-4 border-t border-slate-200/80 dark:border-slate-800 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-xs flex items-center justify-end shrink-0">
           <button
             type="button"
             onClick={onClose}
