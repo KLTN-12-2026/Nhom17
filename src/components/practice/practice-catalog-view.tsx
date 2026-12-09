@@ -3,7 +3,6 @@
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import SubjectCombobox from "@/components/subjects/subject-combobox";
 import StudyMaterialsPanel from "@/components/materials/study-materials-panel";
 
 interface SubtopicProgress {
