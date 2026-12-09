@@ -11,7 +11,7 @@ export const runtime = "nodejs";
 const uploadKinds = new Set<RoadmapUploadKind>(["cover", "material"]);
 
 export async function POST(request: Request) {
-  const { errorResponse } = await checkApiAuthorization([
+  const { user, errorResponse } = await checkApiAuthorization([
     "instructor",
     "admin",
   ]);
@@ -28,7 +28,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const uploaded = await saveRoadmapFile(file, kind as RoadmapUploadKind);
+    const uploaded = await saveRoadmapFile(file, kind as RoadmapUploadKind, user.id);
     return NextResponse.json({ success: true, ...uploaded });
   } catch (error) {
     if (error instanceof RoadmapUploadError) {

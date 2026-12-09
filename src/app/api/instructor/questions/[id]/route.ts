@@ -7,6 +7,7 @@ import {
 } from "@/lib/specialization-guard";
 import { NextResponse } from "next/server";
 import mongoose from "mongoose";
+import { resolveRoadmapQuestionSource } from "@/lib/roadmap-question-source";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -137,6 +138,16 @@ export async function PUT(request: Request, context: RouteParams) {
     if (access_scope === "public" || access_scope === "roadmap_only") {
       updateData.access_scope = access_scope;
     }
+    const nextScope = updateData.access_scope ?? existingQuestion.access_scope;
+    if (nextScope === "public") updateData.source_roadmap_id = null;
+    if (nextScope === "roadmap_only" && (existingQuestion.source_roadmap_id || body.source_roadmap_id || existingQuestion.access_scope !== nextScope)) {
+      const source = await resolveRoadmapQuestionSource(
+        user, body.source_roadmap_id || String(existingQuestion.source_roadmap_id || ""),
+        [String(topic_id || existingQuestion.topic_id)],
+      );
+      if (source.error) return source.error;
+      updateData.source_roadmap_id = source.sourceId;
+    }
 
     const updatedQuestion = await Question.findByIdAndUpdate(id, updateData, { new: true })
       .populate("topic_id", "topic_name subject_id")
@@ -202,6 +213,13 @@ export async function PATCH(request: Request, context: RouteParams) {
     );
     if (specError) return specError;
 
+    if (scope === "roadmap_only") {
+      const source = await resolveRoadmapQuestionSource(user, body.source_roadmap_id || String(question.source_roadmap_id || ""), [String(question.topic_id)]);
+      if (source.error) return source.error;
+      question.source_roadmap_id = source.sourceId;
+    } else {
+      question.source_roadmap_id = null;
+    }
     question.access_scope = scope;
     await question.save();
 

@@ -9,6 +9,7 @@ import {
 } from "@/lib/roadmaps";
 import { Roadmap } from "@/models";
 import { z } from "zod";
+import { validateChapterPublication } from "@/lib/roadmap-chapters";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -51,8 +52,9 @@ export async function PATCH(request: Request, { params }: RouteContext) {
     }
 
     if (isPublished) {
-      const stages = getRoadmapStages(roadmap);
-      const contents = getRoadmapContents(roadmap);
+      const storedRoadmap = roadmap.toObject();
+      const stages = getRoadmapStages(storedRoadmap);
+      const contents = getRoadmapContents(storedRoadmap);
       const validationError = await validateRoadmapReferences(
         contents.map((content) => ({
           _id: content._id ? String(content._id) : undefined,
@@ -61,6 +63,8 @@ export async function PATCH(request: Request, { params }: RouteContext) {
           order: content.order,
           exam_id: content.exam_id ? String(content.exam_id) : undefined,
           topic_id: content.topic_id ? String(content.topic_id) : undefined,
+          study_material_id: content.study_material_id ? String(content.study_material_id) : undefined,
+          required: content.required !== false,
           resource_url: content.resource_url || "",
           file_name: content.file_name || "",
         })),
@@ -75,15 +79,22 @@ export async function PATCH(request: Request, { params }: RouteContext) {
           { status: 400 },
         );
       }
+      if (roadmap.chapter_unlocking) {
+        const error = await validateChapterPublication(storedRoadmap, user);
+        if (error) return NextResponse.json({ success: false, message: error }, { status: 400 });
+      }
     }
 
-    const updateResult = await Roadmap.updateOne(filter, {
-      $set: { is_published: isPublished },
+    const updateResult = await Roadmap.updateOne({ ...filter, updatedAt: roadmap.updatedAt }, {
+      $set: {
+        is_published: isPublished,
+        ...(isPublished && roadmap.chapter_unlocking ? { chapter_config_locked: true } : {}),
+      },
     });
     if (updateResult.matchedCount === 0) {
       return NextResponse.json(
-        { success: false, message: "Không tìm thấy lộ trình hoặc bạn không có quyền cập nhật." },
-        { status: 404 },
+        { success: false, message: "Lộ trình vừa thay đổi. Vui lòng tải lại trước khi xuất bản." },
+        { status: 409 },
       );
     }
 

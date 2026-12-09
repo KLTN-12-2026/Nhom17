@@ -18,6 +18,15 @@ interface DifficultyBreakdown {
   hard: number;
 }
 
+const difficultyOptions = [
+  { id: "all", label: "Tất cả mức độ" },
+  { id: "easy", label: "Nhận biết" },
+  { id: "medium", label: "Thông hiểu" },
+  { id: "hard", label: "Vận dụng cao" },
+] as const;
+
+type PracticeDifficulty = (typeof difficultyOptions)[number]["id"];
+
 interface LinkedRoadmapInfo {
   _id: string;
   title: string;
@@ -95,10 +104,16 @@ export default function PracticeCatalogView({
 
   // Modal khởi tạo lượt ôn tập
   const [modalTopic, setModalTopic] = useState<SubtopicItem | null>(null);
-  const [modalQuestionCount, setModalQuestionCount] = useState<number>(10);
-  const [modalDifficulty, setModalDifficulty] = useState<string>("all");
+  const [modalQuestionCount, setModalQuestionCount] = useState<number | "all">(10);
+  const [modalDifficulty, setModalDifficulty] = useState<PracticeDifficulty>("all");
   const [startingSession, setStartingSession] = useState<boolean>(false);
   const [startError, setStartError] = useState<string>("");
+  const availableQuestionCount = modalDifficulty === "all"
+    ? modalTopic?.question_count ?? 0
+    : modalTopic?.difficulty_breakdown[modalDifficulty] ?? 0;
+  const selectedQuestionCount = modalQuestionCount === "all"
+    ? availableQuestionCount
+    : Math.min(modalQuestionCount, availableQuestionCount);
 
   // Tải danh sách môn học và cây chuyên đề ban đầu khi mount
   useEffect(() => {
@@ -109,12 +124,20 @@ export default function PracticeCatalogView({
         const query = new URLSearchParams();
         if (initialSubjectId) query.set("subject_id", initialSubjectId);
         if (initialTopicId) query.set("topic_id", initialTopicId);
+        if (initialRoadmapId && initialContentId) {
+          query.set("roadmap_id", initialRoadmapId);
+          query.set("content_id", initialContentId);
+        }
         const queryString = query.toString();
         const endpoint = queryString
           ? `/api/student/practice/topics?${queryString}`
           : "/api/student/practice/topics";
         const res = await fetch(endpoint);
         const data = await res.json();
+
+        if (!isCancelled && (!res.ok || !data.success)) {
+          setSubjectLoadError(data.message || "Không tải được chuyên đề tự luyện.");
+        }
 
         if (!isCancelled && data.success) {
           const loadedChapters = (data.chapters || []) as ChapterItem[];
@@ -140,7 +163,7 @@ export default function PracticeCatalogView({
 
             if (target && target.question_count > 0) {
               setModalTopic(target);
-              setModalQuestionCount(Math.min(target.question_count, 10));
+              setModalQuestionCount(10);
               setModalDifficulty("all");
               setStartError("");
             } else {
@@ -166,7 +189,7 @@ export default function PracticeCatalogView({
     return () => {
       isCancelled = true;
     };
-  }, [initialSubjectId, initialTopicId]);
+  }, [initialSubjectId, initialTopicId, initialRoadmapId, initialContentId]);
 
   // Đổi môn học
   const handleSelectSubject = async (subId: string) => {
@@ -219,16 +242,14 @@ export default function PracticeCatalogView({
   // Mở modal bắt đầu tự luyện cho 1 dạng bài
   const openStartModal = (subtopic: SubtopicItem) => {
     setModalTopic(subtopic);
-    // Nếu kho câu hỏi ít hơn 10 thì mặc định là toàn bộ số câu hỏi
-    const defaultCount = subtopic.question_count < 10 ? Math.max(1, subtopic.question_count) : 10;
-    setModalQuestionCount(defaultCount);
+    setModalQuestionCount(10);
     setModalDifficulty("all");
     setStartError("");
   };
 
   // Gửi yêu cầu bắt đầu phiên làm bài
   const handleStartPractice = async () => {
-    if (!modalTopic) return;
+    if (!modalTopic || selectedQuestionCount === 0) return;
     try {
       setStartingSession(true);
       setStartError("");
@@ -238,7 +259,7 @@ export default function PracticeCatalogView({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           topic_id: modalTopic._id,
-          question_count: modalQuestionCount,
+          question_count: selectedQuestionCount,
           difficulty: modalDifficulty,
           ...(initialRoadmapId &&
           initialContentId &&
@@ -373,7 +394,7 @@ export default function PracticeCatalogView({
             <select
               value={selectedSubjectId}
               onChange={(event) => handleSelectSubject(event.target.value)}
-              disabled={loading || subjects.length === 0}
+              disabled={loading || subjects.length === 0 || Boolean(initialRoadmapId && initialContentId)}
               className="min-w-0 flex-1 cursor-pointer rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:cursor-default disabled:opacity-70 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             >
               {!selectedSubjectId && (
@@ -767,7 +788,7 @@ export default function PracticeCatalogView({
                   {modalTopic.topic_name}
                 </h3>
                 <p className="text-xs text-slate-500 mt-1">
-                  Kho dạng bài này hiện có <strong>{modalTopic.question_count} câu hỏi</strong>. Bạn có thể chọn số lượng câu và mức độ mong muốn.
+                  Kho dạng bài này hiện có <strong>{modalTopic.question_count} câu hỏi</strong>.
                 </p>
               </div>
               <button
@@ -778,64 +799,65 @@ export default function PracticeCatalogView({
               </button>
             </div>
 
-            {/* Lựa chọn số câu hỏi */}
+            {/* Mức độ câu hỏi */}
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2.5">
-                Số lượng câu hỏi muốn luyện:
+                Mức độ nhận thức
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {[
-                  ...[5, 10, 15]
-                    .filter((preset) => preset < modalTopic.question_count)
-                    .map((preset) => ({ count: preset, isAll: false })),
-                  ...(modalTopic.question_count > 0
-                    ? [{ count: modalTopic.question_count, isAll: true }]
-                    : []),
-                ].map(({ count, isAll }) => {
-                  const isSelected = modalQuestionCount === count;
+                {difficultyOptions.map(({ id, label }) => {
+                  const count = id === "all" ? modalTopic.question_count : modalTopic.difficulty_breakdown[id];
+                  const isSelected = modalDifficulty === id;
                   return (
                     <button
-                      key={isAll ? "all" : `preset-${count}`}
+                      key={id}
                       type="button"
-                      onClick={() => setModalQuestionCount(count)}
-                      className={`py-2.5 px-2 rounded-xl text-xs font-bold border transition cursor-pointer text-center ${
+                      aria-pressed={isSelected}
+                      disabled={count === 0 || startingSession}
+                      onClick={() => {
+                        setModalDifficulty(id);
+                        setStartError("");
+                      }}
+                      className={`py-2 px-2 rounded-xl text-xs font-medium border transition cursor-pointer text-center disabled:cursor-default disabled:opacity-50 ${
                         isSelected
-                          ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
-                          : "bg-slate-50 dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100"
+                          ? "bg-indigo-50 dark:bg-indigo-950/60 border-indigo-500 text-indigo-700 dark:text-indigo-300 font-bold"
+                          : "bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100"
                       }`}
                     >
-                      {isAll ? `Tất cả (${count})` : `${count} câu`}
+                      {label} ({count})
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            {/* Mức độ câu hỏi */}
+            {/* Lựa chọn số câu hỏi */}
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2.5">
-                Mức độ nhận thức:
+                Số lượng câu hỏi muốn luyện
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {[
-                  { id: "all", label: "Tất cả mức độ" },
-                  { id: "easy", label: "Nhận biết" },
-                  { id: "medium", label: "Thông hiểu" },
-                  { id: "hard", label: "Vận dụng cao" },
-                ].map((diff) => {
-                  const isSelected = modalDifficulty === diff.id;
+                  ...[5, 10, 15]
+                    .filter((count) => count < availableQuestionCount)
+                    .map((count) => ({ count, choice: count })),
+                  { count: availableQuestionCount, choice: "all" as const },
+                ].map(({ count, choice }) => {
+                  const isSelected = selectedQuestionCount === count;
                   return (
                     <button
-                      key={diff.id}
+                      key={choice}
                       type="button"
-                      onClick={() => setModalDifficulty(diff.id)}
-                      className={`py-2 px-2 rounded-xl text-xs font-medium border transition cursor-pointer text-center ${
+                      aria-pressed={isSelected}
+                      disabled={startingSession}
+                      onClick={() => setModalQuestionCount(choice)}
+                      className={`py-2.5 px-2 rounded-xl text-xs font-bold border transition cursor-pointer text-center ${
                         isSelected
-                          ? "bg-indigo-50 dark:bg-indigo-950/60 border-indigo-500 text-indigo-700 dark:text-indigo-300 font-bold"
-                          : "bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100"
+                          ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
+                          : "bg-slate-50 dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100"
                       }`}
                     >
-                      {diff.label}
+                      {choice === "all" ? `Tất cả (${count})` : `${count} câu`}
                     </button>
                   );
                 })}
@@ -884,7 +906,7 @@ export default function PracticeCatalogView({
               <button
                 type="button"
                 onClick={handleStartPractice}
-                disabled={startingSession}
+                disabled={startingSession || selectedQuestionCount === 0}
                 className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold shadow-lg shadow-indigo-600/30 transition active:scale-95 cursor-pointer flex items-center gap-2"
               >
                 {startingSession ? (

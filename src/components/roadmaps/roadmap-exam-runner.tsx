@@ -14,6 +14,7 @@ interface ExamQuestion {
 
 interface ExamResult {
   score: number;
+  max_score: number;
   total_correct: number;
   total_wrong: number;
   total_questions: number;
@@ -27,6 +28,7 @@ interface ExamSession {
     title: string;
     duration_minutes: number;
     pass_score: number;
+    pass_score_out_of: number;
   };
   questions: ExamQuestion[];
 }
@@ -34,10 +36,12 @@ interface ExamSession {
 export default function RoadmapExamRunner({
   roadmapId,
   examId,
+  contentId,
   onClose,
 }: {
   roadmapId: string;
   examId: string;
+  contentId: string;
   onClose: () => void;
 }) {
   const [session, setSession] = useState<ExamSession | null>(null);
@@ -54,7 +58,7 @@ export default function RoadmapExamRunner({
 
   useEffect(() => {
     let ignore = false;
-    fetch(`/api/student/roadmaps/${roadmapId}/exams/${examId}/start`, {
+    fetch(`/api/student/roadmaps/${roadmapId}/exams/${examId}/start?content_id=${encodeURIComponent(contentId)}`, {
       method: "POST",
     })
       .then(async (response) => {
@@ -68,7 +72,7 @@ export default function RoadmapExamRunner({
           exam: data.exam,
           questions: data.questions || [],
         });
-        setSecondsLeft(data.exam.duration_minutes * 60);
+        setSecondsLeft(data.remaining_seconds);
       })
       .catch((cause: unknown) => {
         if (!ignore) {
@@ -83,7 +87,7 @@ export default function RoadmapExamRunner({
     return () => {
       ignore = true;
     };
-  }, [examId, roadmapId]);
+  }, [contentId, examId, roadmapId]);
 
   const submitExam = useCallback(async () => {
     if (!session || submitting || result) return;
@@ -91,7 +95,7 @@ export default function RoadmapExamRunner({
     setError("");
     try {
       const response = await fetch(
-        `/api/student/roadmaps/${roadmapId}/exams/${examId}/submit`,
+        `/api/student/roadmaps/${roadmapId}/exams/${examId}/submit?content_id=${encodeURIComponent(contentId)}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -117,7 +121,7 @@ export default function RoadmapExamRunner({
     } finally {
       setSubmitting(false);
     }
-  }, [examId, roadmapId, result, selectedAnswers, session, submitting]);
+  }, [contentId, examId, roadmapId, result, selectedAnswers, session, submitting]);
 
   useEffect(() => {
     if (!session || result || secondsLeft === null || submitting) return;
@@ -165,7 +169,7 @@ export default function RoadmapExamRunner({
             </h2>
             {session && !result && (
               <p className="mt-1 text-xs text-slate-500">
-                {answeredCount}/{session.questions.length} câu đã trả lời
+                {answeredCount}/{session.questions.length} câu đã trả lời · Điểm đạt {session.exam.pass_score}/{session.exam.pass_score_out_of}
               </p>
             )}
           </div>
@@ -208,7 +212,7 @@ export default function RoadmapExamRunner({
                 {result.timed_out ? "Đã hết giờ" : "Kết quả bài thi"}
               </p>
               <p className="mt-3 text-5xl font-black text-slate-900 dark:text-white">
-                {result.score.toFixed(1)}
+                {result.score.toFixed(1)}/{result.max_score}
               </p>
               <p className="mt-2 text-sm text-slate-500">
                 {result.total_correct}/{result.total_questions} câu đúng

@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo } from "react";
 import Link from "next/link";
+import RoadmapSourceSelect, { type RoadmapSourceOption } from "./roadmap-source-select";
 import {
   parseQuestionsFromText,
   parseQuestionsFromExcel,
@@ -44,6 +45,7 @@ interface QuestionCreationModalProps {
   onClose: () => void;
   subjects: SubjectItem[];
   topics: TopicItem[];
+  roadmaps?: RoadmapSourceOption[];
   currentSubjectId?: string;
   defaultTopicId?: string;
   defaultTab?: "manual" | "file" | "ai";
@@ -56,6 +58,7 @@ export default function QuestionCreationModal({
   onClose,
   subjects,
   topics,
+  roadmaps = [],
   currentSubjectId,
   defaultTopicId = "",
   defaultTab = "manual",
@@ -196,6 +199,9 @@ export default function QuestionCreationModal({
   const [manualContent, setManualContent] = useState("");
   const [manualDifficulty, setManualDifficulty] = useState<"easy" | "medium" | "hard">("medium");
   const [accessScope, setAccessScope] = useState<"public" | "roadmap_only">("public");
+  const [roadmapSourceId, setRoadmapSourceId] = useState("");
+  const sourceRoadmapId = roadmaps.some((roadmap) => roadmap._id === roadmapSourceId && roadmap.subject_id === activeSubjectId)
+    ? roadmapSourceId : undefined;
   const [manualStatus, setManualStatus] = useState<"public" | "private">("public");
   const [manualExplanation, setManualExplanation] = useState("");
   const [manualOptions, setManualOptions] = useState<Option[]>([
@@ -259,6 +265,7 @@ export default function QuestionCreationModal({
           explanation: manualExplanation.trim(),
           is_ai_generated: false,
           access_scope: accessScope,
+          source_roadmap_id: sourceRoadmapId,
           options: manualOptions,
         }),
       });
@@ -410,6 +417,7 @@ export default function QuestionCreationModal({
           topic_id: selectedTopicId,
           is_ai_generated: false,
           access_scope: accessScope,
+          source_roadmap_id: sourceRoadmapId,
           status: importStatus,
           questions: validSelected.map((q) => ({
             content: q.content,
@@ -574,6 +582,7 @@ export default function QuestionCreationModal({
           topic_id: selectedTopicId,
           is_ai_generated: true,
           access_scope: accessScope,
+          source_roadmap_id: sourceRoadmapId,
           status: aiStatus,
           questions: selectedList.map((q) => ({
             content: q.content,
@@ -719,6 +728,8 @@ export default function QuestionCreationModal({
               <option value="public">Công khai (Demo / Tự luyện miễn phí)</option>
               <option value="roadmap_only">Độc quyền Lộ trình (Mở khi mua)</option>
             </select>
+            {accessScope === "roadmap_only" && <RoadmapSourceSelect roadmaps={roadmaps} subjectId={activeSubjectId}
+              value={sourceRoadmapId ?? ""} onChange={setRoadmapSourceId} />}
           </div>
         </div>
 

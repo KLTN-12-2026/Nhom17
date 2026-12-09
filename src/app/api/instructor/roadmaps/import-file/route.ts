@@ -10,6 +10,7 @@ import {
   saveRoadmapFile,
 } from "@/lib/roadmap-files";
 import { Exam, Question, Subject, Topic } from "@/models";
+import { resolveRoadmapQuestionSource } from "@/lib/roadmap-question-source";
 
 export const runtime = "nodejs";
 
@@ -121,7 +122,12 @@ export async function POST(request: Request) {
       );
     }
 
-    const uploaded = await saveRoadmapFile(file, "assessment");
+    const source = parsed.data.access_scope === "roadmap_only"
+      ? await resolveRoadmapQuestionSource(user, formData.get("roadmap_id"), [parsed.data.topic_id])
+      : null;
+    if (source?.error) return source.error;
+
+    const uploaded = await saveRoadmapFile(file, "assessment", user.id);
     uploadedUrl = uploaded.url;
     const createdQuestions = await Question.insertMany(
       parsed.data.questions.map((question) => ({
@@ -132,10 +138,11 @@ export async function POST(request: Request) {
         status:
           question.status ||
           parsed.data.status ||
-          (parsed.data.mode === "exam" ? "private" : "public"),
+          "public",
         explanation: question.explanation,
         is_ai_generated: false,
         access_scope: parsed.data.access_scope,
+        source_roadmap_id: source?.sourceId ?? null,
         options: question.options,
       })),
     );

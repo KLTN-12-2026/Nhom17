@@ -1,5 +1,13 @@
 //src\models\ExamAttempt.tss
 import mongoose, { models, Schema, Document } from "mongoose";
+import type { IExamQuestion } from "./Exam";
+
+export interface IRoadmapExamSnapshot {
+  title: string;
+  duration_minutes: number;
+  max_score: number;
+  questions: IExamQuestion[];
+}
 
 export interface IStudentAnswer {
   _id?: mongoose.Types.ObjectId;
@@ -41,6 +49,10 @@ export interface IExamAttempt extends Document {
   room_id?: mongoose.Types.ObjectId | null; // phongthi_id (null nếu luyện thi tự do)
   roadmap_id?: mongoose.Types.ObjectId | null; // lotrinh_id (nếu bắt đầu từ lộ trình)
   roadmap_content_id?: mongoose.Types.ObjectId | null; // muc nội dung tự luyện trong lộ trình
+  roadmap_stage_id?: mongoose.Types.ObjectId | null;
+  roadmap_pass_score?: number;
+  roadmap_passed?: boolean;
+  roadmap_exam_snapshot?: IRoadmapExamSnapshot;
   attempt_type: "practice" | "official";
   score: number; // diem_so
   total_correct: number; // so_cau_dung
@@ -197,6 +209,10 @@ const ExamAttemptSchema = new Schema<IExamAttempt>(
       type: Schema.Types.ObjectId,
       default: null,
     },
+    roadmap_stage_id: { type: Schema.Types.ObjectId, default: null },
+    roadmap_pass_score: Number,
+    roadmap_passed: Boolean,
+    roadmap_exam_snapshot: { type: Schema.Types.Mixed, select: false },
     attempt_type: {
       type: String,
       enum: ["practice", "official"],
@@ -258,6 +274,11 @@ const ExamAttemptSchema = new Schema<IExamAttempt>(
 // Index phục vụ tra cứu lịch sử thi và thống kê nhanh
 ExamAttemptSchema.index({ user_id: 1, exam_id: 1, createdAt: -1 });
 ExamAttemptSchema.index({ room_id: 1, status: 1 });
+ExamAttemptSchema.index({ roadmap_id: 1, user_id: 1, roadmap_passed: 1 });
+ExamAttemptSchema.index(
+  { user_id: 1, roadmap_id: 1, roadmap_content_id: 1 },
+  { unique: true, partialFilterExpression: { roadmap_stage_id: { $type: "objectId" }, attempt_type: "official", status: "in_progress" } },
+);
 // Đảm bảo mỗi học viên chỉ có tối đa 1 phiên thi trong 1 phòng thi chính thức
 ExamAttemptSchema.index(
   { room_id: 1, user_id: 1 },
@@ -266,6 +287,11 @@ ExamAttemptSchema.index(
     partialFilterExpression: { room_id: { $type: "objectId" } },
   }
 );
+
+const cachedAttemptModel = models.ExamAttempt;
+if (cachedAttemptModel && !cachedAttemptModel.schema.path("roadmap_exam_snapshot")) {
+  mongoose.deleteModel("ExamAttempt");
+}
 
 export const ExamAttempt =
   models.ExamAttempt ||

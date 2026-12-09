@@ -7,6 +7,8 @@ import { getCompletableRoadmapContents, getRoadmapContents } from "@/lib/roadmap
 import { getAccessibleRoadmapExam } from "@/lib/student-roadmap-exam";
 import { ExamAttempt, LearningProgress } from "@/models";
 import type { IExamQuestion } from "@/models/Exam";
+import type { IExamAttempt } from "@/models/ExamAttempt";
+import { recordChapterProgress } from "@/lib/roadmap-chapters";
 
 type RouteContext = {
   params: Promise<{ id: string; examId: string }>;
@@ -46,7 +48,8 @@ export async function POST(request: Request, { params }: RouteContext) {
     }
 
     await connectDB();
-    const access = await getAccessibleRoadmapExam(id, examId, user.id);
+    const contentId = new URL(request.url).searchParams.get("content_id");
+    const access = await getAccessibleRoadmapExam(id, examId, user.id, contentId);
     if ("error" in access && access.error) {
       return NextResponse.json(
         { success: false, message: access.error.message },
@@ -54,19 +57,40 @@ export async function POST(request: Request, { params }: RouteContext) {
       );
     }
 
-    const attempt = await ExamAttempt.findOne({
+    const attemptFilter = {
       _id: parsed.data.attempt_id,
       user_id: user.id,
       exam_id: examId,
       attempt_type: "official",
-    });
+      room_id: null,
+      ...(access.chapter ? {
+        roadmap_id: access.roadmap._id, roadmap_stage_id: access.chapter.stageId, roadmap_content_id: access.chapter.contentId,
+      } : { roadmap_stage_id: null }),
+    };
+    const attempt = await ExamAttempt.findOne(attemptFilter).select("+roadmap_exam_snapshot");
     if (!attempt) {
       return NextResponse.json(
         { success: false, message: "Không tìm thấy lượt làm đề thi." },
         { status: 404 },
       );
     }
+    const exam = attempt.roadmap_exam_snapshot ?? access.exam;
+    const examMaxScore = exam.max_score || 10;
+    const passScore = attempt.roadmap_pass_score ?? access.exam.pass_score;
+    const chapterResult = async (graded: Pick<IExamAttempt, "score" | "total_correct" | "total_wrong" | "status" | "duration_seconds" | "roadmap_passed">) => {
+      await recordChapterProgress(access.roadmap, user.id);
+      return NextResponse.json({
+        success: true, score: graded.score, max_score: examMaxScore,
+        total_correct: graded.total_correct, total_wrong: graded.total_wrong,
+        total_questions: exam.questions.length, pass_score: passScore, pass_score_out_of: 10,
+        passed: graded.roadmap_passed === true, timed_out: graded.status === "timed_out",
+        duration_seconds: graded.duration_seconds,
+      });
+    };
     if (attempt.status !== "in_progress") {
+      if (access.chapter && (attempt.status === "submitted" || attempt.status === "timed_out")) {
+        return await chapterResult(attempt);
+      }
       return NextResponse.json(
         { success: false, message: "Lượt làm đề thi này đã được nộp." },
         { status: 409 },
@@ -74,7 +98,7 @@ export async function POST(request: Request, { params }: RouteContext) {
     }
 
     const questions = new Map<string, IExamQuestion>(
-      access.exam.questions.map((question: IExamQuestion) => [
+      exam.questions.map((question: IExamQuestion) => [
         String(question.question_id),
         question,
       ]),
@@ -117,7 +141,6 @@ export async function POST(request: Request, { params }: RouteContext) {
     }
 
     const totalQuestions = questions.size;
-    const examMaxScore = access.exam.max_score || 10;
     const defaultQuestionScore =
       totalQuestions > 0 ? examMaxScore / totalQuestions : 0;
 
@@ -152,13 +175,30 @@ export async function POST(request: Request, { params }: RouteContext) {
       },
     );
 
-    const score = Math.min(examMaxScore, Math.round(earnedScore * 10) / 10);
+    const score = Math.min(examMaxScore, access.chapter ? earnedScore : Math.round(earnedScore * 10) / 10);
     const durationSeconds = Math.max(
       0,
       Math.floor((Date.now() - attempt.start_time.getTime()) / 1000),
     );
     const timedOut =
-      durationSeconds > access.exam.duration_minutes * 60;
+      durationSeconds > exam.duration_minutes * 60;
+
+    if (access.chapter) {
+      const settled = await ExamAttempt.findOneAndUpdate(
+        { ...attemptFilter, status: "in_progress" },
+        { $set: {
+          answers: gradedAnswers, total_correct: totalCorrect, total_wrong: totalQuestions - totalCorrect,
+          score, duration_seconds: durationSeconds, submit_time: new Date(),
+          status: timedOut ? "timed_out" : "submitted",
+          roadmap_passed: !timedOut && score >= (passScore * examMaxScore) / 10,
+        } },
+        { returnDocument: "after" },
+      ).lean() ?? await ExamAttempt.findOne(attemptFilter).lean();
+      if (!settled || (settled.status !== "submitted" && settled.status !== "timed_out")) {
+        return NextResponse.json({ success: false, message: "Lượt thi không còn khả dụng." }, { status: 409 });
+      }
+      return await chapterResult(settled);
+    }
 
     attempt.answers = gradedAnswers;
     attempt.total_correct = totalCorrect;

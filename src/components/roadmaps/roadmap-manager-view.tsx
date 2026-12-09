@@ -17,6 +17,8 @@ interface RoadmapContent {
   order: number;
   exam_id?: string;
   topic_id?: string;
+  study_material_id?: string;
+  required?: boolean;
   resource_url?: string;
   file_name?: string;
 }
@@ -27,6 +29,7 @@ interface RoadmapStage {
   stage_title: string;
   order: number;
   description?: string;
+  pass_score?: number;
   contents: RoadmapContent[];
 }
 
@@ -45,6 +48,8 @@ interface RoadmapItem {
   price: number;
   cover_image: string;
   is_published: boolean;
+  chapter_unlocking?: boolean;
+  chapter_config_locked?: boolean;
   stages?: RoadmapStage[];
   contents: RoadmapContent[];
   learner_count: number;
@@ -81,6 +86,14 @@ interface RoadmapDraft {
   price: number;
   cover_image: string;
   stages: RoadmapStage[];
+  chapterUnlocking: boolean;
+  chapterConfigLocked: boolean;
+}
+
+interface MaterialOption {
+  _id: string;
+  title: string;
+  file_name: string;
 }
 
 interface RoadmapContentsEditorProps {
@@ -88,6 +101,9 @@ interface RoadmapContentsEditorProps {
   exams: ExamOption[];
   topics: TopicOption[];
   subjectId: string;
+  roadmapId?: string | null;
+  chapterUnlocking: boolean;
+  materials: MaterialOption[];
   onChange: (contents: RoadmapContent[]) => void;
 }
 
@@ -155,6 +171,9 @@ function RoadmapContentsEditor({
   exams,
   topics,
   subjectId,
+  roadmapId,
+  chapterUnlocking,
+  materials,
   onChange,
 }: RoadmapContentsEditorProps) {
   const [contentType, setContentType] = useState<ContentType>("practice");
@@ -164,6 +183,7 @@ function RoadmapContentsEditor({
   const [selectedExam, setSelectedExam] = useState("");
   const [selectedTopic, setSelectedTopic] = useState("");
   const [selectedLessonTopic, setSelectedLessonTopic] = useState("");
+  const [selectedMaterialId, setSelectedMaterialId] = useState("");
   const [lessonTitle, setLessonTitle] = useState("");
   const [materialFile, setMaterialFile] = useState<File | null>(null);
   const [assessmentFile, setAssessmentFile] = useState<File | null>(null);
@@ -184,6 +204,7 @@ function RoadmapContentsEditor({
     setSelectedExam("");
     setSelectedTopic("");
     setSelectedLessonTopic("");
+    setSelectedMaterialId("");
     setLessonTitle("");
     setMaterialFile(null);
     setAssessmentFile(null);
@@ -199,8 +220,13 @@ function RoadmapContentsEditor({
       const lessonTopic = topics.find(
         (item) => item._id === selectedLessonTopic,
       );
-      if (!lessonTopic && !materialFile) {
+      const material = materials.find((item) => item._id === selectedMaterialId);
+      if ((!lessonTopic || chapterUnlocking) && !materialFile && !material) {
         setItemError("Chọn bài học có sẵn hoặc tải lên tệp tài liệu.");
+        return;
+      }
+      if (material && materialFile) {
+        setItemError("Hãy chọn một nguồn tài liệu cho mục này.");
         return;
       }
 
@@ -211,6 +237,7 @@ function RoadmapContentsEditor({
           : null;
         const title =
           lessonTitle.trim() ||
+          material?.title ||
           lessonTopic?.topic_name ||
           materialFile?.name.replace(/\.[^.]+$/, "") ||
           "Tài liệu học tập";
@@ -218,8 +245,9 @@ function RoadmapContentsEditor({
           content_type: "lesson",
           title,
           topic_id: lessonTopic?._id,
+          study_material_id: material?._id,
           resource_url: uploaded?.url,
-          file_name: uploaded?.file_name,
+          file_name: uploaded?.file_name ?? material?.file_name,
           order: contents.length + 1,
         });
       } catch (cause) {
@@ -281,6 +309,10 @@ function RoadmapContentsEditor({
       setItemError("Tên đề thi cần ít nhất 3 ký tự.");
       return;
     }
+    if (importScope === "roadmap_only" && !roadmapId) {
+      setItemError("Lưu lộ trình dưới dạng bản nháp rồi mở lại để nhập câu hỏi độc quyền.");
+      return;
+    }
 
     setIsAddingContent(true);
     try {
@@ -292,6 +324,7 @@ function RoadmapContentsEditor({
       formData.set("exam_title", assessmentTitle.trim());
       formData.set("duration_minutes", String(assessmentDuration));
       formData.set("access_scope", importScope);
+      if (roadmapId) formData.set("roadmap_id", roadmapId);
       formData.set(
         "questions",
         JSON.stringify(
@@ -414,6 +447,14 @@ function RoadmapContentsEditor({
                 {content.file_name ? ` · ${content.file_name}` : ""}
               </p>
             </div>
+            {chapterUnlocking && content.content_type !== "exam" && (
+              <label className="inline-flex shrink-0 items-center gap-1 text-xs text-slate-600 dark:text-slate-300">
+                <input type="checkbox" checked={content.required !== false}
+                  onChange={(event) => onChange(contents.map((item, index) => index === contentIndex
+                    ? { ...item, required: event.target.checked } : item))} />
+                Bắt buộc
+              </label>
+            )}
             <button
               type="button"
               onClick={() => moveContent(contentIndex, -1)}
@@ -643,7 +684,14 @@ function RoadmapContentsEditor({
             )}
           {contentType === "lesson" && (
             <>
-              <select
+              {chapterUnlocking ? (
+                <select aria-label="Tài liệu từ chương trình học" value={selectedMaterialId}
+                  onChange={(event) => setSelectedMaterialId(event.target.value)}
+                  className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950">
+                  <option value="">Chọn tài liệu từ Chương trình học</option>
+                  {materials.map((item) => <option key={item._id} value={item._id}>{item.title}</option>)}
+                </select>
+              ) : <select
                 value={selectedLessonTopic}
                 onChange={(event) =>
                   setSelectedLessonTopic(event.target.value)
@@ -659,7 +707,7 @@ function RoadmapContentsEditor({
                         : ""}
                     </option>
                   ))}
-              </select>
+              </select>}
               <input
                 value={lessonTitle}
                 onChange={(event) => setLessonTitle(event.target.value)}
@@ -902,6 +950,8 @@ const emptyDraft = (): RoadmapDraft => ({
   description: "",
   price: 0,
   cover_image: "",
+  chapterUnlocking: true,
+  chapterConfigLocked: false,
   stages: [
     {
       _clientKey: createStageClientKey(),
@@ -944,6 +994,8 @@ function toDraft(roadmap: RoadmapItem): RoadmapDraft {
     description: roadmap.description || "",
     price: roadmap.price || 0,
     cover_image: roadmap.cover_image || "",
+    chapterUnlocking: Boolean(roadmap.chapter_unlocking),
+    chapterConfigLocked: Boolean(roadmap.chapter_config_locked),
     stages,
   };
 }
@@ -973,6 +1025,22 @@ export default function RoadmapManagerView() {
   const [editorError, setEditorError] = useState("");
   const [leaderboardRoadmap, setLeaderboardRoadmap] = useState<RoadmapItem | null>(null);
   const [previewRoadmap, setPreviewRoadmap] = useState<RoadmapItem | null>(null);
+  const [materialCatalog, setMaterialCatalog] = useState<{ subjectId: string; materials: MaterialOption[] } | null>(null);
+
+  useEffect(() => {
+    if (!editorOpen || !draft.subject_id || !draft.chapterUnlocking) return;
+    const controller = new AbortController();
+    const subjectId = draft.subject_id;
+    fetch(`/api/materials?subjectId=${encodeURIComponent(subjectId)}`, { signal: controller.signal })
+      .then((response) => response.json())
+      .then((data) => {
+        if (!controller.signal.aborted && data.success) setMaterialCatalog({ subjectId, materials: data.materials });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setEditorError("Không thể tải kho tài liệu của môn đã chọn.");
+      });
+    return () => controller.abort();
+  }, [draft.chapterUnlocking, draft.subject_id, editorOpen]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -1211,6 +1279,7 @@ export default function RoadmapManagerView() {
         stage_title: stage.stage_title,
         order: stage.order,
         description: stage.description || "",
+        pass_score: stage.pass_score ?? 7,
         contents: stage.contents,
       }));
       const response = await fetch(
@@ -1223,6 +1292,7 @@ export default function RoadmapManagerView() {
           body: JSON.stringify({
             ...draft,
             stages: sanitizedStages,
+            chapter_unlocking: draft.chapterUnlocking,
             is_published: willPublish,
           }),
         },
@@ -1249,6 +1319,7 @@ export default function RoadmapManagerView() {
   }
 
   async function togglePublish(roadmap: RoadmapItem) {
+    setPageError("");
     const nextStatus = !roadmap.is_published;
     const stageCount = roadmap.stages?.length ?? roadmap.stage_count ?? 1;
     if (nextStatus && (stageCount === 0 || roadmap.contents.length === 0)) {
@@ -1643,6 +1714,7 @@ export default function RoadmapManagerView() {
                     <select
                       required
                       value={draft.subject_id}
+                      disabled={draft.chapterConfigLocked}
                       onChange={(event) => {
                         const nextSubjectId = event.target.value;
                         const hadContents = draft.stages.some(
@@ -1735,6 +1807,7 @@ export default function RoadmapManagerView() {
                       min="0"
                       step="1000"
                       value={draft.price}
+                      disabled={draft.chapterConfigLocked}
                       onChange={(event) =>
                         setDraft((current) => ({
                           ...current,
@@ -1794,15 +1867,25 @@ export default function RoadmapManagerView() {
                 </div>
               </section>
 
-              <section className="space-y-4">
+              <fieldset disabled={draft.chapterConfigLocked} className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="font-bold text-slate-900 dark:text-white">
-                      Cấu trúc lộ trình theo từng giai đoạn
+                      {draft.chapterUnlocking ? "Cấu trúc lộ trình theo chương" : "Cấu trúc lộ trình theo từng giai đoạn"}
                     </h3>
                     <p className="mt-1 text-xs text-slate-500">
-                      Chia lộ trình thành các giai đoạn và gắn bài tự luyện, đề thi thử, tài liệu vào từng giai đoạn.
+                      {draft.chapterConfigLocked ? "Điểm đạt và nội dung được cố định sau lần xuất bản đầu tiên." : draft.chapterUnlocking ? "Mỗi chương cần một bài test và ít nhất một mục học bắt buộc." : "Gắn bài tự luyện, đề thi và tài liệu vào từng giai đoạn."}
                     </p>
+                    {editingRoadmapId && !draftPublished && !draft.chapterUnlocking &&
+                      !roadmaps.find((roadmap) => roadmap._id === editingRoadmapId)?.learner_count && (
+                        <button
+                          type="button"
+                          onClick={() => setDraft((current) => ({ ...current, chapterUnlocking: true }))}
+                          className="mt-2 text-xs font-semibold text-indigo-700 hover:underline dark:text-indigo-300"
+                        >
+                          Bật học theo chương
+                        </button>
+                      )}
                   </div>
                   <button
                     type="button"
@@ -1883,19 +1966,31 @@ export default function RoadmapManagerView() {
                       </label>
                     </div>
 
+                    {draft.chapterUnlocking && (
+                      <label className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                        Điểm đạt bài test / 10
+                        <input type="number" min="0.1" max="10" step="0.1" required value={stage.pass_score ?? 7}
+                          onChange={(event) => updateStage(stageIdx, { pass_score: event.target.valueAsNumber || 0 })}
+                          className="w-24 rounded-lg border border-slate-200 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-950" />
+                      </label>
+                    )}
+
                     <RoadmapContentsEditor
                       key={`${stage._clientKey || stage._id || stageIdx}-${draft.subject_id || "none"}`}
                       contents={stage.contents}
                       exams={roadmapExams}
                       topics={roadmapTopics}
                       subjectId={draft.subject_id}
+                      roadmapId={editingRoadmapId}
+                      chapterUnlocking={draft.chapterUnlocking}
+                      materials={materialCatalog?.subjectId === draft.subject_id ? materialCatalog.materials : []}
                       onChange={(nextContents) =>
                         updateStage(stageIdx, { contents: nextContents })
                       }
                     />
                   </div>
                 ))}
-              </section>
+              </fieldset>
 
               {editorError && (
                 <p
