@@ -8,6 +8,7 @@ import { checkApiAuthorization } from "@/lib/auth-guards";
 import { getInstructorSpecializationsPayload } from "@/lib/specializations";
 import { adminUpdateUserSchema } from "@/lib/validations/auth";
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
 import { z } from "zod";
@@ -214,7 +215,7 @@ export async function PATCH(req: Request, context: RouteContext) {
       { returnDocument: "after" },
     )
       .select(
-        "name email phone_number role status is_active is_deleted deleted_at locked_at createdAt",
+        "name email phone_number role status is_active is_deleted deleted_at locked_at createdAt updatedAt",
       )
       .lean();
 
@@ -231,6 +232,10 @@ export async function PATCH(req: Request, context: RouteContext) {
           ? `Đã khôi phục và mở khóa tài khoản [${targetUser.name}] thành công!`
           : `Đã khôi phục tài khoản [${targetUser.name}] (vẫn giữ trạng thái khóa).`
         : "Cập nhật tài khoản thành công!";
+
+    if (data.action === "restore") {
+      revalidatePath("/admin/users");
+    }
 
     return NextResponse.json({
       success: true,
@@ -342,7 +347,7 @@ export async function DELETE(_req: Request, context: RouteContext) {
       },
       { returnDocument: "after" },
     )
-      .select("name email role status is_active is_deleted deleted_at locked_at")
+      .select("name email role status is_active is_deleted deleted_at locked_at updatedAt")
       .lean();
 
     if (!updatedUser) {
@@ -352,6 +357,7 @@ export async function DELETE(_req: Request, context: RouteContext) {
       );
     }
 
+    revalidatePath("/admin/users");
     return NextResponse.json({
       success: true,
       message: `Đã chuyển tài khoản [${targetUser.name}] vào thùng rác và khóa quyền truy cập!`,

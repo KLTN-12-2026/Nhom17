@@ -722,6 +722,7 @@ export default function QuestionBankManager({
 
   // Open Unified Add / Import / AI Modal
   function handleOpenAddModal(targetTopicId?: string, defaultTab: "manual" | "file" | "ai" = "manual") {
+    void reloadMetadata();
     const defaultTopic = targetTopicId || selectedTopic?._id || topics[0]?._id || "";
     setTargetCreationTopicId(defaultTopic);
     setAddModalTab(defaultTab);
@@ -1730,6 +1731,7 @@ export default function QuestionBankManager({
           currentSubjectId={selectedSubject?._id}
           defaultTopicId={targetCreationTopicId}
           defaultTab={addModalTab}
+          showSpecializationLink={currentUser?.role === "instructor"}
           onSuccess={() => {
             if (viewLevel === "questions") {
               reloadQuestionsList();

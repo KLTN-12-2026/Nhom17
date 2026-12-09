@@ -319,6 +319,39 @@ export async function GET(request: Request) {
     const level1List = topics.filter((t) => Number(t.level) === 1 || !t.parent_id);
     const level2List = topics.filter((t) => Number(t.level) === 2 && t.parent_id);
 
+    const getPracticeTopic = (topic: (typeof topics)[number]) => {
+      const id = String(topic._id);
+      const stats = getBranchStats(id);
+      const progress = progressMap.get(id) ?? { attemptsCount: 0, highestScore: 0, lastScore: 0 };
+      const status = progress.attemptsCount === 0
+        ? "not_started"
+        : progress.highestScore >= 8 ? "mastered" : "in_progress";
+
+      return {
+        _id: id,
+        topic_name: topic.topic_name,
+        description: topic.description || "",
+        level: topic.level,
+        question_count: stats.total,
+        public_count: stats.public_count,
+        unlocked_roadmap_count: stats.unlocked_roadmap_count,
+        locked_roadmap_count: stats.locked_roadmap_count,
+        linked_roadmaps: stats.linked_roadmaps,
+        unlocked_roadmaps: stats.unlocked_roadmaps,
+        difficulty_breakdown: {
+          easy: stats.easy,
+          medium: stats.medium,
+          hard: stats.hard,
+        },
+        progress: {
+          attempts_count: progress.attemptsCount,
+          highest_score: progress.highestScore,
+          last_score: progress.lastScore,
+          status,
+        },
+      };
+    };
+
     let subjectTotalQuestions = 0;
     let subjectTotalLockedQuestions = 0;
 
@@ -326,43 +359,7 @@ export async function GET(request: Request) {
       const chapterIdStr = String(chapter._id);
       const subtopics = level2List
         .filter((sub) => String(sub.parent_id) === chapterIdStr)
-        .map((sub) => {
-          const subIdStr = String(sub._id);
-          const qStats = getBranchStats(subIdStr);
-          const prog = progressMap.get(subIdStr) || { attemptsCount: 0, highestScore: 0, lastScore: 0 };
-
-          subjectTotalQuestions += qStats.total;
-          subjectTotalLockedQuestions += qStats.locked_roadmap_count;
-
-          let masteryStatus: "not_started" | "in_progress" | "mastered" = "not_started";
-          if (prog.attemptsCount > 0) {
-            masteryStatus = prog.highestScore >= 8 ? "mastered" : "in_progress";
-          }
-
-          return {
-            _id: subIdStr,
-            topic_name: sub.topic_name,
-            description: sub.description || "",
-            level: 2,
-            question_count: qStats.total,
-            public_count: qStats.public_count,
-            unlocked_roadmap_count: qStats.unlocked_roadmap_count,
-            locked_roadmap_count: qStats.locked_roadmap_count,
-            linked_roadmaps: qStats.linked_roadmaps,
-            unlocked_roadmaps: qStats.unlocked_roadmaps,
-            difficulty_breakdown: {
-              easy: qStats.easy,
-              medium: qStats.medium,
-              hard: qStats.hard,
-            },
-            progress: {
-              attempts_count: prog.attemptsCount,
-              highest_score: prog.highestScore,
-              last_score: prog.lastScore,
-              status: masteryStatus,
-            },
-          };
-        });
+        .map(getPracticeTopic);
 
       // Số câu hỏi trực tiếp thuộc chapter (nếu có) + các dạng bài con
       const directQStats = countMap.get(chapterIdStr) || {
@@ -374,15 +371,14 @@ export async function GET(request: Request) {
         medium: 0,
         hard: 0,
       };
-      subjectTotalQuestions += directQStats.total;
-      subjectTotalLockedQuestions += directQStats.locked_roadmap_count;
-
       const totalChapterQuestions =
         directQStats.total +
         subtopics.reduce((acc, curr) => acc + curr.question_count, 0);
       const totalChapterLocked =
         directQStats.locked_roadmap_count +
         subtopics.reduce((acc, curr) => acc + curr.locked_roadmap_count, 0);
+      subjectTotalQuestions += totalChapterQuestions;
+      subjectTotalLockedQuestions += totalChapterLocked;
 
       const chapterProg = progressMap.get(chapterIdStr) || { attemptsCount: 0, highestScore: 0, lastScore: 0 };
 
@@ -394,12 +390,15 @@ export async function GET(request: Request) {
         total_questions: totalChapterQuestions,
         locked_questions: totalChapterLocked,
         subtopics,
+        practice_topic: subtopics.length === 0 ? getPracticeTopic(chapter) : null,
         progress: {
           attempts_count: chapterProg.attemptsCount,
           highest_score: chapterProg.highestScore,
         },
       };
     });
+
+    const requestedTopic = topics.find((topic) => String(topic._id) === requestedTopicId);
 
     return NextResponse.json({
       success: true,
@@ -410,6 +409,7 @@ export async function GET(request: Request) {
       })),
       selected_subject_id: String(activeSubject._id),
       chapters,
+      requested_topic: requestedTopic ? getPracticeTopic(requestedTopic) : null,
       stats: {
         totalQuestions: subjectTotalQuestions,
         totalLockedQuestions: subjectTotalLockedQuestions,
