@@ -1,4 +1,4 @@
-import mongoose, { Document, Schema, models } from "mongoose";
+import mongoose, { Document, Schema, models, type Model } from "mongoose";
 
 export interface IStudyMaterial extends Document {
   title: string;
@@ -67,6 +67,6 @@ const StudyMaterialSchema = new Schema<IStudyMaterial>(
   },
 );
 
-export const StudyMaterial =
+export const StudyMaterial: Model<IStudyMaterial> =
   models.StudyMaterial ||
   mongoose.model<IStudyMaterial>("StudyMaterial", StudyMaterialSchema);

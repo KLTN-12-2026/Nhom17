@@ -8,12 +8,13 @@ import {
   StudyMaterialFileError,
 } from "@/lib/material-files";
 import { StudyMaterial } from "@/models/StudyMaterial";
+import { getReadableStudyMaterials } from "@/lib/study-material-access";
 
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const { errorResponse } = await checkApiAuthorization([
+  const { user, errorResponse } = await checkApiAuthorization([
     "student",
     "instructor",
     "admin",
@@ -30,14 +31,16 @@ export async function GET(
 
   try {
     await connectDB();
-    const material = await StudyMaterial.findById(id).lean();
-    if (!material) {
+    const storedMaterial = await StudyMaterial.findById(id).lean();
+    const [readable] = storedMaterial ? await getReadableStudyMaterials(user, [storedMaterial]) : [];
+    if (!readable) {
       return NextResponse.json(
         { success: false, message: "Không tìm thấy tài liệu." },
         { status: 404 },
       );
     }
 
+    const { material } = readable;
     const buffer = await readStudyMaterialFile(material.stored_name);
     const { searchParams } = new URL(request.url);
     const forceDownload = searchParams.get("download") === "1";

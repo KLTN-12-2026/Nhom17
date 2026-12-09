@@ -2,10 +2,11 @@ import { NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { checkApiAuthorization } from "@/lib/auth-guards";
 import { connectDB } from "@/lib/db";
+import { getReadableStudyMaterials } from "@/lib/study-material-access";
 import { StudyMaterial } from "@/models/StudyMaterial";
 
 export async function GET(request: Request) {
-  const { errorResponse } = await checkApiAuthorization([
+  const { user, errorResponse } = await checkApiAuthorization([
     "student",
     "instructor",
     "admin",
@@ -40,52 +41,34 @@ export async function GET(request: Request) {
 
     await connectDB();
     const rawMaterials = await StudyMaterial.find(filter)
-      .populate("subject_id", "subject_name")
-      .populate("topic_id", "topic_name")
-      .populate("uploaded_by", "name email")
+      .populate<{ uploaded_by: { _id: mongoose.Types.ObjectId; name: string } | null }>(
+        "uploaded_by",
+        "name",
+      )
       .sort({ createdAt: -1 })
       .lean();
 
-    const materials = rawMaterials.map((m) => {
-      const sub = m.subject_id as unknown as {
-        _id?: unknown;
-        subject_name?: string;
-      } | null;
-      const top = m.topic_id as unknown as {
-        _id?: unknown;
-        topic_name?: string;
-      } | null;
-      const uploader = m.uploaded_by as unknown as {
-        _id?: unknown;
-        name?: string;
-        email?: string;
-      } | null;
+    const readableMaterials = await getReadableStudyMaterials(user, rawMaterials);
+    const materials = readableMaterials.map(({ material: m, subject, topic }) => ({
+      _id: String(m._id),
+      title: m.title,
+      subject_id: String(m.subject_id),
+      subject_name: subject?.subject_name || "",
+      topic_id: m.topic_id ? String(m.topic_id) : null,
+      topic_name: topic?.topic_name || "",
+      file_name: m.file_name,
+      file_size: m.file_size,
+      mime_type: m.mime_type,
+      uploaded_by: m.uploaded_by?._id
+        ? { _id: String(m.uploaded_by._id), name: m.uploaded_by.name || "" }
+        : null,
+      createdAt: m.createdAt ? new Date(m.createdAt).toISOString() : "",
+    }));
 
-      return {
-        _id: String(m._id),
-        title: m.title,
-        subject_id: sub?._id ? String(sub._id) : String(m.subject_id),
-        subject_name: sub?.subject_name || "",
-        topic_id: top?._id ? String(top._id) : m.topic_id ? String(m.topic_id) : null,
-        topic_name: top?.topic_name || "",
-        file_name: m.file_name,
-        file_size: m.file_size,
-        mime_type: m.mime_type,
-        uploaded_by: uploader?._id
-          ? {
-              _id: String(uploader._id),
-              name: uploader.name || "",
-              email: uploader.email || "",
-            }
-          : null,
-        createdAt: m.createdAt ? new Date(m.createdAt).toISOString() : "",
-      };
-    });
-
-    return NextResponse.json({
-      success: true,
-      materials,
-    });
+    return NextResponse.json(
+      { success: true, materials },
+      { headers: { "Cache-Control": "private, no-store" } },
+    );
   } catch (error) {
     console.error("GET /api/materials error:", error);
     return NextResponse.json(

@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { checkApiAuthorization } from "@/lib/auth-guards";
 import { connectDB } from "@/lib/db";
 import { safeDeleteStudyMaterialFile } from "@/lib/material-files";
+import { assertInstructorCanAccessSubjects } from "@/lib/specialization-guard";
 import { Subject, Topic } from "@/models";
 import { StudyMaterial } from "@/models/StudyMaterial";
 
@@ -43,6 +44,9 @@ export async function DELETE(
         { status: 403 },
       );
     }
+
+    const specializationError = await assertInstructorCanAccessSubjects(user, [material.subject_id]);
+    if (specializationError) return specializationError;
 
     const [subject, topic] = await Promise.all([
       Subject.findById(material.subject_id).select("is_locked").lean(),

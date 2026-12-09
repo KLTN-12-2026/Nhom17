@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { checkApiAuthorization } from "@/lib/auth-guards";
 import { connectDB } from "@/lib/db";
+import { assertInstructorCanAccessSubjects } from "@/lib/specialization-guard";
 import {
   safeDeleteStudyMaterialFile,
   saveStudyMaterialFile,
@@ -67,9 +68,12 @@ export async function POST(request: Request) {
       );
     }
 
+    const specializationError = await assertInstructorCanAccessSubjects(user, [subject._id]);
+    if (specializationError) return specializationError;
+
     if (topicId) {
       const topic = await Topic.findById(topicId).lean();
-      if (!topic || String(topic.subject_id) !== subjectId) {
+      if (!topic || String(topic.subject_id) !== String(subject._id)) {
         return NextResponse.json(
           {
             success: false,
@@ -103,19 +107,6 @@ export async function POST(request: Request) {
           { status: 403 },
         );
       }
-    } else if (
-      user.role !== "admin" &&
-      subject.created_by &&
-      String(subject.created_by) !== user.id
-    ) {
-      return NextResponse.json(
-        {
-          success: false,
-          message:
-            "Bạn chỉ được tải tài liệu chung lên môn học trong phạm vi quản lý của mình.",
-        },
-        { status: 403 },
-      );
     }
 
     const saved = await saveStudyMaterialFile(file);
@@ -124,7 +115,7 @@ export async function POST(request: Request) {
     const title = rawTitle || saved.file_name;
     const material = await StudyMaterial.create({
       title: title.slice(0, 200),
-      subject_id: new mongoose.Types.ObjectId(subjectId),
+      subject_id: subject._id,
       topic_id: topicId ? new mongoose.Types.ObjectId(topicId) : null,
       file_name: saved.file_name,
       stored_name: saved.stored_name,

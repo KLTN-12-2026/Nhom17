@@ -8,6 +8,7 @@ export interface StudyMaterialTopicOption {
   _id: string;
   topic_name: string;
   is_locked?: boolean;
+  canUpload?: boolean;
 }
 
 export interface StudyMaterialItem {
@@ -23,7 +24,6 @@ export interface StudyMaterialItem {
   uploaded_by?: {
     _id: string;
     name?: string;
-    email?: string;
   } | null;
   createdAt: string;
 }
@@ -163,8 +163,8 @@ export default function StudyMaterialsPanel({
     return map;
   }, [topics]);
 
-  const unlockedTopics = useMemo(
-    () => topics.filter((t) => !t.is_locked),
+  const uploadableTopics = useMemo(
+    () => topics.filter((topic) => !topic.is_locked && topic.canUpload),
     [topics],
   );
 
@@ -350,7 +350,7 @@ export default function StudyMaterialsPanel({
                 className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white outline-none focus:border-slate-400"
               >
                 <option value="">Tài liệu chung của môn học</option>
-                {unlockedTopics.map((t) => (
+                {uploadableTopics.map((t) => (
                   <option key={t._id} value={t._id}>
                     {t.topic_name}
                   </option>
@@ -400,8 +400,7 @@ export default function StudyMaterialsPanel({
                 !isTopicLocked &&
                 (currentUser?.role === "admin" ||
                   m.uploaded_by?._id === currentUser?.id);
-              const uploaderName =
-                m.uploaded_by?.name || m.uploaded_by?.email || "";
+              const uploaderName = m.uploaded_by?.name || "";
 
               return (
                 <div

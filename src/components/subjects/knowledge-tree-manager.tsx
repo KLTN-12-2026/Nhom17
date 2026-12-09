@@ -1407,10 +1407,14 @@ export default function KnowledgeTreeManager({
       {/* 3.5 STUDY MATERIALS PANEL */}
       {selectedSubject && (
         <StudyMaterialsPanel
+          key={selectedSubject._id}
           subjectId={selectedSubject._id}
           subjectName={selectedSubject.subject_name}
           isSubjectLocked={Boolean(selectedSubject.is_locked)}
-          topics={subjectTopics}
+          topics={subjectTopics.map((topic) => ({
+            ...topic,
+            canUpload: isAdminView || canManageTopic(topic),
+          }))}
           currentUser={currentUser}
           canUpload={!selectedSubject.is_locked}
         />
