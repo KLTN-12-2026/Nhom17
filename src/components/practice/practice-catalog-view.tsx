@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import StudyMaterialsPanel from "@/components/materials/study-materials-panel";
 
 interface SubtopicProgress {
   attempts_count: number;
@@ -731,6 +732,25 @@ export default function PracticeCatalogView({
             );
           })}
         </div>
+      )}
+
+      {/* 3.5 Tài Liệu Học Tập của Môn Học */}
+      {selectedSubjectId && (
+        <StudyMaterialsPanel
+          subjectId={selectedSubjectId}
+          subjectName={
+            subjects.find((s) => s._id === selectedSubjectId)?.subject_name ||
+            "Môn học"
+          }
+          topics={chapters.flatMap((c) => [
+            { _id: c._id, topic_name: c.topic_name },
+            ...c.subtopics.map((s) => ({
+              _id: s._id,
+              topic_name: `${c.topic_name} / ${s.topic_name}`,
+            })),
+          ])}
+          canUpload={false}
+        />
       )}
 
       {/* 4. Modal Tùy Chọn & Khởi Tạo Lượt Ôn Luyện */}

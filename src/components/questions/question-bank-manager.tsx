@@ -15,6 +15,9 @@ export interface CurrentUser {
 
 interface QuestionBankManagerProps {
   currentUser?: CurrentUser | null;
+  initialSubjectId?: string;
+  initialTopicId?: string;
+  initialAuthorId?: string;
 }
 
 interface Option {
@@ -94,7 +97,12 @@ interface TopicTreeNode extends TopicItem {
   };
 }
 
-export default function QuestionBankManager({ currentUser }: QuestionBankManagerProps = {}) {
+export default function QuestionBankManager({
+  currentUser,
+  initialSubjectId,
+  initialTopicId,
+  initialAuthorId,
+}: QuestionBankManagerProps = {}) {
   // Navigation view levels:
   // "subjects": xem danh mục các môn học
   // "topics": xem danh sách chuyên đề phân cấp trong môn đã chọn
@@ -119,6 +127,12 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
   const [selectedQuestionIds, setSelectedQuestionIds] = useState<string[]>([]);
   const [isUpdatingScope, setIsUpdatingScope] = useState(false);
   const [selectedStatus, setSelectedStatus] = useState<string>("all");
+  const [selectedAuthorId, setSelectedAuthorId] = useState<string>(
+    initialAuthorId || "all",
+  );
+  const [authorOptions, setAuthorOptions] = useState<
+    Array<{ _id: string; label: string }>
+  >([]);
 
   // Phân trang câu hỏi
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -126,9 +140,9 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
 
   // Reset trang về 1 khi đổi bộ lọc hoặc chuyên đề (theo khuyến nghị React, điều chỉnh state trong render thay vì useEffect)
   const [prevFilterKey, setPrevFilterKey] = useState<string>(
-    `${selectedTopic}_${selectedDifficulty}_${selectedSource}_${selectedScope}_${selectedStatus}_${searchQuery}`
+    `${selectedTopic}_${selectedDifficulty}_${selectedSource}_${selectedScope}_${selectedStatus}_${selectedAuthorId}_${searchQuery}`
   );
-  const currentFilterKey = `${selectedTopic}_${selectedDifficulty}_${selectedSource}_${selectedScope}_${selectedStatus}_${searchQuery}`;
+  const currentFilterKey = `${selectedTopic}_${selectedDifficulty}_${selectedSource}_${selectedScope}_${selectedStatus}_${selectedAuthorId}_${searchQuery}`;
   if (prevFilterKey !== currentFilterKey) {
     setPrevFilterKey(currentFilterKey);
     setCurrentPage(1);
@@ -191,8 +205,38 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
       .then((res) => res.json())
       .then((data) => {
         if (!ignore && data.success) {
-          setSubjects(data.subjects || []);
-          setTopics(data.topics || []);
+          const loadedSubjects: SubjectItem[] = data.subjects || [];
+          const loadedTopics: TopicItem[] = data.topics || [];
+          setSubjects(loadedSubjects);
+          setTopics(loadedTopics);
+
+          if (initialTopicId) {
+            const targetTopic = loadedTopics.find(
+              (t) => String(t._id) === String(initialTopicId),
+            );
+            if (targetTopic) {
+              const parentSubject =
+                loadedSubjects.find(
+                  (s) => String(s._id) === String(targetTopic.subject_id),
+                ) || null;
+              if (parentSubject) {
+                setSelectedSubject(parentSubject);
+              }
+              setSelectedTopic(targetTopic);
+              setViewLevel("questions");
+              return;
+            }
+          }
+
+          if (initialSubjectId) {
+            const targetSubject = loadedSubjects.find(
+              (s) => String(s._id) === String(initialSubjectId),
+            );
+            if (targetSubject) {
+              setSelectedSubject(targetSubject);
+              setViewLevel("topics");
+            }
+          }
         }
       })
       .catch((err) => {
@@ -207,7 +251,7 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
     return () => {
       ignore = true;
     };
-  }, []);
+  }, [initialSubjectId, initialTopicId]);
 
   // 2. Reload questions for user actions
   async function reloadQuestionsList() {
@@ -223,13 +267,33 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
       if (selectedStatus !== "all") params.set("status", selectedStatus);
       if (selectedSource === "ai") params.set("is_ai_generated", "true");
       if (selectedSource === "manual") params.set("is_ai_generated", "false");
+      if (selectedAuthorId !== "all") params.set("author_id", selectedAuthorId);
       if (selectedScope !== "all") params.set("access_scope", selectedScope);
       if (searchQuery.trim()) params.set("search", searchQuery.trim());
 
       const res = await fetch(`/api/instructor/questions?${params.toString()}`);
       const data = await res.json();
       if (data.success) {
-        setQuestions(data.questions || []);
+        const list: QuestionItem[] = data.questions || [];
+        setQuestions(list);
+        if (selectedAuthorId === "all") {
+          const map = new Map<string, string>();
+          for (const item of list) {
+            if (
+              typeof item.created_by === "object" &&
+              item.created_by !== null &&
+              item.created_by._id
+            ) {
+              map.set(
+                String(item.created_by._id),
+                item.created_by.name || item.created_by.email || "Giáo viên",
+              );
+            }
+          }
+          setAuthorOptions(
+            Array.from(map.entries()).map(([_id, label]) => ({ _id, label })),
+          );
+        }
       }
     } catch (err) {
       console.error("Lỗi khi tải câu hỏi:", err);
@@ -250,6 +314,7 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
     if (selectedStatus !== "all") params.set("status", selectedStatus);
     if (selectedSource === "ai") params.set("is_ai_generated", "true");
     if (selectedSource === "manual") params.set("is_ai_generated", "false");
+    if (selectedAuthorId !== "all") params.set("author_id", selectedAuthorId);
     if (selectedScope !== "all") params.set("access_scope", selectedScope);
     if (searchQuery.trim()) params.set("search", searchQuery.trim());
 
@@ -257,7 +322,26 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
       .then((res) => res.json())
       .then((data) => {
         if (!ignore && data.success) {
-          setQuestions(data.questions || []);
+          const list: QuestionItem[] = data.questions || [];
+          setQuestions(list);
+          if (selectedAuthorId === "all") {
+            const map = new Map<string, string>();
+            for (const item of list) {
+              if (
+                typeof item.created_by === "object" &&
+                item.created_by !== null &&
+                item.created_by._id
+              ) {
+                map.set(
+                  String(item.created_by._id),
+                  item.created_by.name || item.created_by.email || "Giáo viên",
+                );
+              }
+            }
+            setAuthorOptions(
+              Array.from(map.entries()).map(([_id, label]) => ({ _id, label })),
+            );
+          }
         }
       })
       .catch((err) => {
@@ -273,7 +357,7 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
       ignore = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewLevel, selectedTopic, selectedDifficulty, selectedSource, selectedScope, selectedStatus]);
+  }, [viewLevel, selectedTopic, selectedDifficulty, selectedSource, selectedScope, selectedStatus, selectedAuthorId]);
 
   // Topics belonging to current selected subject
   const currentSubjectTopics = useMemo(() => {
@@ -934,7 +1018,7 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
                   href={currentUser?.role === "admin" ? "/admin/subjects" : "/instructor/subjects"}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white dark:bg-white dark:text-slate-900 text-xs font-medium hover:opacity-90 transition cursor-pointer"
                 >
-                  <span>+</span> Thêm chuyên đề trong Cây Chủ Đề
+                  <span>+</span> Thêm chuyên đề trong Chương Trình Học
                 </Link>
               )}
             </div>
@@ -1202,6 +1286,20 @@ export default function QuestionBankManager({ currentUser }: QuestionBankManager
                 <option value="all">Tất cả trạng thái</option>
                 <option value="public">Công khai (Cho tự luyện)</option>
                 <option value="private">Riêng tư (Chỉ tạo đề)</option>
+              </select>
+
+              <select
+                aria-label="Lọc theo tác giả"
+                value={selectedAuthorId}
+                onChange={(e) => setSelectedAuthorId(e.target.value)}
+                className="text-xs py-1.5 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:outline-none"
+              >
+                <option value="all">Tất cả tác giả</option>
+                {authorOptions.map((a) => (
+                  <option key={a._id} value={a._id}>
+                    {a.label}
+                  </option>
+                ))}
               </select>
             </div>
           </div>

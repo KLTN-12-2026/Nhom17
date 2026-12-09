@@ -235,11 +235,11 @@ async function seed(db) {
   await db.collection("examattempts").insertOne({
     user_id: ids.instructor, exam_id: new ObjectId(), ...timestamp,
   });
-  return { ids, subjects: subjects.map(String), topic: String(topic) };
+  return { ids, subjects: subjects.map(String), topic: String(topic), child: String(child) };
 }
 
 async function checkFlows(db, base) {
-  const { ids, subjects, topic } = await seed(db);
+  const { ids, subjects, topic, child } = await seed(db);
   const admin = browser(base);
   const teacher = browser(base);
   const student = browser(base);
@@ -487,6 +487,98 @@ async function checkFlows(db, base) {
   const savedPdfLink = await admin.expect(evidenceUrl(secondEvidence._id), 303);
   assert.deepEqual(Buffer.from(await (await fetch(savedPdfLink)).arrayBuffer()), pdf);
   console.log("PASS authenticated PDF/image uploads, shared evidence, replacement and access controls");
+
+  await checkStudyMaterialFlows({ db, base, admin, teacher, student, otherTeacher, ids, subjectId: subjects[0], topic, child });
+}
+
+async function checkStudyMaterialFlows({ db, base, admin, teacher, student, otherTeacher, ids, subjectId, topic, child }) {
+  // Subjects created in the curriculum UI are owned by an administrator.
+  await db.collection("subjects").updateOne({ _id: new ObjectId(subjectId) }, { $set: { created_by: ids.admin } });
+  await db.collection("topics").updateOne({ _id: new ObjectId(child) }, { $set: { created_by: ids.instructor } });
+
+  const topicQuestions = "/api/instructor/questions?topic_id=" + topic;
+  const authored = await admin.expect(topicQuestions + "&author_id=" + ids.instructor);
+  assert.ok(authored.questions.length > 0);
+  assert.ok(authored.questions.every(({ created_by }) => created_by._id === String(ids.instructor)));
+  assert.equal((await admin.expect(topicQuestions + "&author_id=" + ids.admin)).questions.length, 0);
+  console.log("PASS curriculum question list filters by topic and author");
+
+  const uploads = "/api/instructor/materials";
+  const materialList = "/api/materials?subjectId=" + subjectId;
+  const content = "Sample study material for the curriculum";
+  const materialForm = (topicId, filename = "study-material.txt") => {
+    const form = new FormData();
+    form.set("subject_id", subjectId);
+    if (topicId) form.set("topic_id", topicId);
+    form.set("file", new File([content], filename, { type: "text/plain" }));
+    return form;
+  };
+
+  await teacher.expect(uploads, 400, "POST", materialForm(null, "unsupported.zip"));
+  const general = (await teacher.expect(uploads, 201, "POST", materialForm())).material_id;
+  const specific = (await teacher.expect(uploads, 201, "POST", materialForm(child))).material_id;
+  const generalFile = "/api/materials/" + general + "/file";
+  const topicFile = "/api/materials/" + specific + "/file";
+
+  const listed = await student.expect(materialList);
+  assert.equal(listed.materials.length, 2);
+  assert.ok(listed.materials.some(({ _id, topic_id }) => _id === general && topic_id === null));
+  const childMaterials = materialList + "&topicId=" + child;
+  assert.deepEqual((await student.expect(childMaterials)).materials.map(({ _id }) => _id), [specific]);
+  for (const { uploaded_by } of listed.materials) {
+    assert.deepEqual(uploaded_by, { _id: String(ids.instructor), name: "PR43 instructor" });
+  }
+  assert.equal(await student.expect(generalFile), content);
+  const download = await fetch(base + topicFile + "?download=1", {
+    headers: { cookie: [...student.jar].map(([name, value]) => name + "=" + value).join("; ") },
+  });
+  assert.equal(download.status, 200);
+  assert.match(download.headers.get("content-disposition"), /^attachment/);
+  assert.equal(await download.text(), content);
+  console.log("PASS approved teacher uploads to an admin-created subject; student lists, previews and downloads both scopes");
+
+  await browser(base).expect(materialList, 401);
+  await browser(base).expect(generalFile, 401);
+  await student.expect(uploads, 403, "POST", materialForm());
+  await otherTeacher.expect(uploads, 403, "POST", materialForm());
+  assert.deepEqual((await otherTeacher.expect(materialList)).materials, []);
+  await otherTeacher.expect(generalFile, 404);
+  await otherTeacher.expect(uploads + "/" + specific, 403, "DELETE");
+
+  const chapterLock = "/api/admin/topics/" + topic + "/lock";
+  await admin.expect(chapterLock, 200, "PATCH", { is_locked: true });
+  assert.deepEqual((await student.expect(materialList)).materials.map(({ _id }) => _id), [general]);
+  assert.deepEqual((await student.expect(childMaterials)).materials, []);
+  await student.expect(topicFile, 404);
+  assert.equal(await admin.expect(topicFile), content);
+  await admin.expect(chapterLock, 200, "PATCH", { is_locked: false });
+  assert.deepEqual((await student.expect(childMaterials)).materials.map(({ _id }) => _id), [specific]);
+  assert.equal(await student.expect(topicFile), content);
+
+  const childLock = "/api/admin/topics/" + child + "/lock";
+  await admin.expect(childLock, 200, "PATCH", { is_locked: true });
+  await admin.expect(chapterLock, 200, "PATCH", { is_locked: true });
+  await admin.expect(chapterLock, 200, "PATCH", { is_locked: false });
+  assert.deepEqual((await student.expect(childMaterials)).materials, []);
+  await student.expect(topicFile, 404);
+  await admin.expect(childLock, 200, "PATCH", { is_locked: false });
+  assert.equal(await student.expect(topicFile), content);
+  console.log("PASS locking a chapter hides materials on its child topic; reopening preserves independent child locks");
+
+  const subjectLock = "/api/admin/subjects/" + subjectId + "/lock";
+  await admin.expect(subjectLock, 200, "PATCH", { is_locked: true });
+  assert.deepEqual((await student.expect(materialList)).materials, []);
+  await student.expect(generalFile, 404);
+  await teacher.expect(uploads, 403, "POST", materialForm());
+  await admin.expect(subjectLock, 200, "PATCH", { is_locked: false });
+  assert.equal(await student.expect(generalFile), content);
+
+  await teacher.expect(uploads + "/" + general, 200, "DELETE");
+  await admin.expect(uploads + "/" + specific, 200, "DELETE");
+  assert.deepEqual((await student.expect(materialList)).materials, []);
+  await student.expect(generalFile, 404);
+  await student.expect(topicFile, 404);
+  console.log("PASS study material visibility, role permissions, lock and unlock, and delete");
 }
 
 if (process.argv[2] === "--serve") {

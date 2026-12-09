@@ -13,6 +13,7 @@ export * from "./EmailVerificationOtp";
 export * from "./Subject";
 export * from "./Topic";
 export * from "./Question";
+export * from "./StudyMaterial";
 
 // Phân hệ 3: Đề Thi & Phòng Thi Trực Tiếp
 export * from "./Exam";
