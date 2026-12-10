@@ -7,6 +7,8 @@ interface WebcamProctorViewProps {
   videoRef: React.RefObject<HTMLVideoElement | null>;
   canvasRef: React.RefObject<HTMLCanvasElement | null>;
   stream?: MediaStream | null;
+  demoVideoUrl?: string | null;
+  isDemoSource?: boolean;
   faceStatus: FaceProctorStatus;
   detectedFaces?: DetectedFace[];
   errorMessage: string | null;
@@ -22,6 +24,8 @@ export default function WebcamProctorView({
   videoRef,
   canvasRef,
   stream,
+  demoVideoUrl,
+  isDemoSource = false,
   faceStatus,
   detectedFaces = [],
   errorMessage,
@@ -37,11 +41,17 @@ export default function WebcamProctorView({
   // Đảm bảo video luôn được gắn luồng MediaStream khi component mount/remount
   React.useEffect(() => {
     const video = videoRef.current;
-    if (video && stream && video.srcObject !== stream) {
+    if (video && demoVideoUrl && video.src !== demoVideoUrl) {
+      video.srcObject = null;
+      video.src = demoVideoUrl;
+      video.load();
+      video.play().catch(() => {});
+    } else if (video && stream && video.srcObject !== stream) {
+      video.src = "";
       video.srcObject = stream;
       video.play().catch(() => { });
     }
-  }, [stream, videoRef]);
+  }, [stream, demoVideoUrl, videoRef]);
 
   // Cấu hình nhãn và màu sắc tương ứng theo trạng thái AI
   let badgeText = "Đang kết nối camera...";
@@ -74,6 +84,9 @@ export default function WebcamProctorView({
       badgeColor = "bg-red-950 text-red-400 border-red-800";
       pulseColor = "bg-red-600";
       break;
+  }
+  if (isDemoSource) {
+    badgeText = `DEMO • ${badgeText}`;
   }
 
   // Render các hộp nhận diện khuôn mặt động (Bounding Boxes)

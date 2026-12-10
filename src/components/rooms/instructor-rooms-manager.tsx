@@ -35,6 +35,8 @@ interface RoomItem {
   invited_students?: string[];
   require_camera?: boolean;
   submitted_count: number;
+  camera_required?: boolean;
+  demo_mode?: boolean;
   createdAt: string;
   exam_id?: {
     _id: string;
@@ -123,7 +125,8 @@ export default function InstructorRoomsManager({
     const d = new Date(Date.now() + 65 * 60 * 1000);
     return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   });
-  const [requireCamera, setRequireCamera] = useState(false);
+  const [cameraRequired, setCameraRequired] = useState(true);
+  const [demoMode, setDemoMode] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
   const [students, setStudents] = useState<StudentOption[]>([]);
@@ -307,7 +310,9 @@ export default function InstructorRoomsManager({
           duration_minutes: durationNum,
           start_time: new Date(startMs).toISOString(),
           end_time: new Date(endMs).toISOString(),
-          require_camera: true,
+          require_camera: cameraRequired,
+          camera_required: cameraRequired,
+          demo_mode: demoMode,
         }),
       });
       const data = await res.json();
@@ -649,6 +654,10 @@ export default function InstructorRoomsManager({
                   <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 line-clamp-1 mb-0.5">
                     Đề thi: {exam?.title || "Đề thi đã bị xóa"}
                   </p>
+                  <p className="mb-3 text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                    {room.demo_mode ? "DEMO • " : ""}
+                    Camera {room.camera_required === false ? "không bắt buộc" : "bắt buộc"}
+                  </p>
 
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-2.5 flex items-center flex-wrap gap-1.5">
                     <span>
@@ -877,6 +886,45 @@ export default function InstructorRoomsManager({
                       </strong>
                     </div>
                   )}
+                  <div className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 p-4">
+                    <label className="flex items-start gap-2.5 text-xs text-slate-700 dark:text-slate-200">
+                      <input
+                        type="checkbox"
+                        checked={cameraRequired}
+                        onChange={(event) =>
+                          setCameraRequired(event.target.checked)
+                        }
+                        className="mt-0.5 accent-blue-600"
+                      />
+                      <span>
+                        <strong>Yêu cầu camera thật</strong>
+                        <span className="block mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                          Khi bật, thí sinh phải cấp quyền và kết nối webcam trước khi làm bài.
+                        </span>
+                      </span>
+                    </label>
+                    <label className="flex items-start gap-2.5 text-xs text-slate-700 dark:text-slate-200">
+                      <input
+                        type="checkbox"
+                        checked={demoMode}
+                        onChange={(event) => {
+                          const enabled = event.target.checked;
+                          setDemoMode(enabled);
+                          setCameraRequired(!enabled);
+                        }}
+                        className="mt-0.5 accent-amber-600"
+                      />
+                      <span>
+                        <strong>Phòng Demo</strong>
+                        <span className="block mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                          Gắn nhãn Demo rõ ràng, mặc định không bắt buộc webcam thật và cho phép dùng video mẫu cục bộ.
+                        </span>
+                      </span>
+                    </label>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                    Lưu ý: Ca thi áp dụng đồng hồ đồng bộ theo giờ máy chủ từ lúc bạn bấm Phát đề cho tất cả thí sinh. Học viên vào muộn sẽ có thời gian còn lại ít hơn theo mốc kết thúc chung của phòng.
+                  </p>
                 </>
               )}
 

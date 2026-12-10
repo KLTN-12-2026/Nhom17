@@ -12,13 +12,26 @@ interface CandidateRecord {
   } | null;
   joined_at: string;
   connection_status: "connected" | "disconnected" | "submitted";
+  camera_status?:
+    | "not_checked"
+    | "camera"
+    | "demo"
+    | "no_device"
+    | "permission_denied"
+    | "busy"
+    | "unsupported"
+    | "skipped";
 }
 
 interface CandidateViolation {
+  _id?: string;
   violation_type: string;
   violation_time: string;
   violation_count: number;
   evidence_detail?: string;
+  description?: string;
+  review_status?: "pending" | "confirmed" | "false_positive";
+  reviewed_at?: string | null;
 }
 
 interface StudentAttemptInfo {
@@ -36,20 +49,6 @@ interface StudentAttemptInfo {
   violations?: CandidateViolation[];
 }
 
-interface LiveViolationItem {
-  id: string;
-  attempt_id: string;
-  candidate_id: string;
-  candidate_name: string;
-  violation_type: string;
-  description: string;
-  violation_count: number;
-  max_violations: number;
-  evidence_snapshot?: string | null;
-  timestamp: string;
-  is_revoked: boolean;
-}
-
 interface RoomDetail {
   _id: string;
   room_code: string;
@@ -57,6 +56,8 @@ interface RoomDetail {
   start_time: string;
   end_time: string;
   invited_students?: string[];
+  camera_required: boolean;
+  demo_mode: boolean;
   candidates: CandidateRecord[];
   exam_id?: {
     _id: string;
@@ -101,8 +102,35 @@ function getViolationLabel(type: string): string {
       return "Nhiều người trong camera";
     case "looking_away":
       return "Nhìn lệch màn hình";
+    case "fullscreen_exit":
+      return "Thoát toàn màn hình";
+    case "devtools_open":
+      return "Mở công cụ nhà phát triển";
+    case "copy_paste_attempt":
+      return "Thao tác sao chép/dán";
     default:
       return type || "Vi phạm";
+  }
+}
+
+function getCameraStatusLabel(status?: CandidateRecord["camera_status"]): string {
+  switch (status) {
+    case "camera":
+      return "Webcam thật";
+    case "demo":
+      return "Video mẫu Demo";
+    case "no_device":
+      return "Không có camera";
+    case "permission_denied":
+      return "Bị từ chối quyền";
+    case "busy":
+      return "Camera đang bận";
+    case "unsupported":
+      return "Không hỗ trợ camera";
+    case "skipped":
+      return "Đã bỏ qua theo cấu hình";
+    default:
+      return "Chưa kiểm tra";
   }
 }
 
@@ -115,11 +143,11 @@ export default function InstructorRoomLiveView({
   const [attemptsByStudent, setAttemptsByStudent] = useState<
     Record<string, StudentAttemptInfo>
   >({});
-  const [liveViolations, setLiveViolations] = useState<LiveViolationItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState("");
   const [actionLoading, setActionLoading] = useState(false);
   const [candidateActionLoading, setCandidateActionLoading] = useState<string | null>(null);
+  const [reviewLoadingId, setReviewLoadingId] = useState<string | null>(null);
   const [copiedType, setCopiedType] = useState<"code" | "link" | null>(null);
   const [serverOffsetMs, setServerOffsetMs] = useState(0);
   const [remainingSeconds, setRemainingSeconds] = useState(0);
@@ -137,21 +165,17 @@ export default function InstructorRoomLiveView({
   // Modal xem toàn bộ lịch sử vi phạm của thí sinh
   const [selectedStudentHistory, setSelectedStudentHistory] = useState<{
     studentName: string;
-    violations: CandidateViolation[];
+    candidateId: string;
   } | null>(null);
 
   const applyRoomPayload = useCallback(
     (data: {
       room: RoomDetail;
       attemptsByStudent?: Record<string, StudentAttemptInfo>;
-      live_violations?: LiveViolationItem[];
       server_now?: string;
     }) => {
       setRoom(data.room);
       setAttemptsByStudent(data.attemptsByStudent || {});
-      if (Array.isArray(data.live_violations)) {
-        setLiveViolations(data.live_violations);
-      }
       if (data.server_now) {
         const offset = new Date(data.server_now).getTime() - Date.now();
         setServerOffsetMs(offset);
@@ -317,6 +341,37 @@ export default function InstructorRoomLiveView({
     }
   };
 
+  const handleReviewViolation = async (
+    attemptId: string,
+    violationId: string,
+    reviewStatus: "confirmed" | "false_positive"
+  ) => {
+    const loadingKey = `${violationId}_${reviewStatus}`;
+    setReviewLoadingId(loadingKey);
+    try {
+      const res = await fetch(`/api/instructor/rooms/${roomId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "review_violation",
+          attempt_id: attemptId,
+          violation_id: violationId,
+          review_status: reviewStatus,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setErrorMsg(data.message || "Không thể cập nhật kết quả rà soát.");
+        return;
+      }
+      await fetchRoomState();
+    } catch {
+      setErrorMsg("Lỗi kết nối máy chủ khi rà soát cảnh báo.");
+    } finally {
+      setReviewLoadingId(null);
+    }
+  };
+
   const handleCopy = async (type: "code" | "link") => {
     if (!room) return;
     const text =
@@ -410,6 +465,14 @@ export default function InstructorRoomLiveView({
       : room.status === "in_progress"
         ? remainingSeconds
         : 0;
+  const selectedAttempt = selectedStudentHistory
+    ? attemptsByStudent[selectedStudentHistory.candidateId]
+    : undefined;
+  const selectedViolations = [...(selectedAttempt?.violations || [])].sort(
+    (left, right) =>
+      new Date(left.violation_time).getTime() -
+      new Date(right.violation_time).getTime()
+  );
 
   return (
     <div className="space-y-6">
@@ -425,6 +488,11 @@ export default function InstructorRoomLiveView({
                 ← Danh sách phòng
               </Link>
               <span className="text-slate-600">/</span>
+              {room.demo_mode && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-black bg-amber-500/20 text-amber-200 border border-amber-400/40">
+                  DEMO
+                </span>
+              )}
               {room.status === "waiting" && (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-400/30">
                   <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
@@ -561,7 +629,7 @@ export default function InstructorRoomLiveView({
               Danh Sách Thí Sinh Trong Phòng ({candidates.length})
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Tự động cập nhật kết nối, tiến độ làm bài và vi phạm mỗi 2 giây
+              Tự động cập nhật trạng thái làm bài và camera mỗi 2 giây. Chọn thí sinh để xem dòng thời gian cá nhân.
             </p>
           </div>
           <div className="flex items-center gap-3 text-xs">
@@ -592,7 +660,7 @@ export default function InstructorRoomLiveView({
                   <th className="px-5 py-3">#</th>
                   <th className="px-5 py-3">Học viên</th>
                   <th className="px-5 py-3">Trạng thái</th>
-                  <th className="px-5 py-3">Giám sát AI (Vi phạm)</th>
+                  <th className="px-5 py-3">Camera / Timeline cá nhân</th>
                   <th className="px-5 py-3">Tiến độ làm bài</th>
                   <th className="px-5 py-3 text-right">Điểm số</th>
                   <th className="px-5 py-3 text-right">Thao tác</th>
@@ -664,55 +732,38 @@ export default function InstructorRoomLiveView({
                         )}
                       </td>
 
-                      {/* Cột Giám Sát AI & Vi Phạm (PB12) */}
+                      {/* Camera status and per-candidate timeline */}
                       <td className="px-5 py-3.5">
-                        {attempt?.status === "revoked" ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setSelectedStudentHistory({
-                                studentName: u?.name || "Học viên",
-                                violations: attempt.violations || [],
-                              })
-                            }
-                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300 border border-rose-300 hover:bg-rose-200 cursor-pointer"
+                        <div className="flex flex-col items-start gap-1.5">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                              cand.camera_status === "camera"
+                                ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+                                : cand.camera_status === "demo"
+                                  ? "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
+                                  : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                            }`}
                           >
-                            ⛔ {vCount}/3 (Đã đình chỉ) ↗
-                          </button>
-                        ) : vCount >= 3 ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setSelectedStudentHistory({
-                                studentName: u?.name || "Học viên",
-                                violations: attempt?.violations || [],
-                              })
-                            }
-                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300 border border-rose-300 hover:bg-rose-200 cursor-pointer"
-                          >
-                            ⛔ {vCount}/3 vi phạm ↗
-                          </button>
-                        ) : vCount > 0 ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setSelectedStudentHistory({
-                                studentName: u?.name || "Học viên",
-                                violations: attempt?.violations || [],
-                              })
-                            }
-                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300 border border-amber-300 hover:bg-amber-100 cursor-pointer"
-                            title="Bấm để xem lịch sử vi phạm"
-                          >
-                            ⚠️ {vCount}/3 vi phạm ↗
-                          </button>
-                        ) : attempt?.status === "in_progress" ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300 border border-emerald-200">
-                            ✓ Hợp lệ (0)
+                            {room.demo_mode ? "DEMO • " : ""}
+                            {getCameraStatusLabel(cand.camera_status)}
                           </span>
-                        ) : (
-                          <span className="text-slate-400">—</span>
-                        )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSelectedStudentHistory({
+                                studentName: u?.name || "Học viên",
+                                candidateId: uid,
+                              })
+                            }
+                            className={`text-[11px] font-bold cursor-pointer ${
+                              vCount > 0
+                                ? "text-amber-700 dark:text-amber-300"
+                                : "text-blue-600 dark:text-blue-400"
+                            }`}
+                          >
+                            Xem dòng thời gian ({vCount})
+                          </button>
+                        </div>
                       </td>
 
                       <td className="px-5 py-3.5 min-w-[140px]">
@@ -859,18 +910,18 @@ export default function InstructorRoomLiveView({
         </div>
       )}
 
-      {/* Modal Lịch Sử Các Lần Vi Phạm Của Thí Sinh */}
+      {/* Per-candidate proctoring timeline */}
       {selectedStudentHistory && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs">
           <div className="w-full max-w-xl rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-2xl space-y-4 max-h-[85vh] flex flex-col">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div>
                 <h3 className="text-base font-black text-slate-900 dark:text-white">
-                  Nhật Ký Vi Phạm Quy Chế
+                  Dòng thời gian giám sát cá nhân
                 </h3>
                 <p className="text-xs text-slate-500">
                   Thí sinh: <strong className="text-slate-800 dark:text-slate-200">{selectedStudentHistory.studentName}</strong> (
-                  {selectedStudentHistory.violations.length} lần vi phạm)
+                  {selectedViolations.length} cảnh báo)
                 </p>
               </div>
               <button
@@ -883,48 +934,108 @@ export default function InstructorRoomLiveView({
             </div>
 
             <div className="flex-1 overflow-y-auto space-y-2.5 pr-1">
-              {selectedStudentHistory.violations.length === 0 ? (
+              {selectedViolations.length === 0 ? (
                 <p className="text-center py-8 text-xs text-slate-400">
-                  Không có ghi nhận vi phạm nào cho thí sinh này.
+                  Chưa có cảnh báo nào được ghi nhận cho thí sinh này.
                 </p>
               ) : (
-                selectedStudentHistory.violations.map((v, i) => (
+                selectedViolations.map((v, i) => (
                   <div
-                    key={i}
-                    className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 flex items-center justify-between gap-3 text-xs"
+                    key={v._id || `${v.violation_time}_${i}`}
+                    className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 space-y-3 text-xs"
                   >
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="px-2 py-0.5 rounded font-black text-[10px] bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
-                          Lần {v.violation_count || i + 1}
-                        </span>
-                        <span className="font-bold text-slate-900 dark:text-white">
-                          {getViolationLabel(v.violation_type)}
-                        </span>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="px-2 py-0.5 rounded font-black text-[10px] bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+                            Lần {v.violation_count || i + 1}
+                          </span>
+                          <span className="font-bold text-slate-900 dark:text-white">
+                            {getViolationLabel(v.violation_type)}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500">
+                          {new Date(v.violation_time).toLocaleString("vi-VN")}
+                        </p>
                       </div>
-                      <p className="text-[11px] text-slate-500">
-                        {new Date(v.violation_time).toLocaleTimeString("vi-VN")} -{" "}
-                        {new Date(v.violation_time).toLocaleDateString("vi-VN")}
-                      </p>
+                      <span
+                        className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-bold ${
+                          v.review_status === "confirmed"
+                            ? "bg-emerald-100 text-emerald-700"
+                            : v.review_status === "false_positive"
+                              ? "bg-slate-200 text-slate-700"
+                              : "bg-amber-100 text-amber-800"
+                        }`}
+                      >
+                        {v.review_status === "confirmed"
+                          ? "Đã xác nhận"
+                          : v.review_status === "false_positive"
+                            ? "Nhận diện nhầm"
+                            : "Chờ xem xét"}
+                      </span>
                     </div>
 
-                    {v.evidence_detail && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSelectedEvidence({
-                            candidateName: selectedStudentHistory.studentName,
-                            snapshot: v.evidence_detail || "",
-                            violationType: v.violation_type,
-                            time: v.violation_time,
-                            description: `Lần vi phạm thứ ${v.violation_count || i + 1}`,
-                          })
-                        }
-                        className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold hover:bg-slate-100 transition cursor-pointer shrink-0"
-                      >
-                        📷 Xem ảnh
-                      </button>
-                    )}
+                    <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                      {v.description || "Không có mô tả bổ sung."}
+                    </p>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      {v.evidence_detail && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedEvidence({
+                              candidateName: selectedStudentHistory.studentName,
+                              snapshot: v.evidence_detail || "",
+                              violationType: v.violation_type,
+                              time: v.violation_time,
+                              description:
+                                v.description ||
+                                `Cảnh báo lần ${v.violation_count || i + 1}`,
+                            })
+                          }
+                          className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold hover:bg-slate-100 transition cursor-pointer shrink-0"
+                        >
+                          📷 Xem ảnh
+                        </button>
+                      )}
+                      {v._id && selectedAttempt?.attempt_id && (
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={Boolean(reviewLoadingId)}
+                            onClick={() =>
+                              handleReviewViolation(
+                                selectedAttempt.attempt_id,
+                                v._id || "",
+                                "confirmed"
+                              )
+                            }
+                            className="rounded-lg border border-emerald-300 px-2.5 py-1.5 text-[10px] font-bold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
+                          >
+                            {reviewLoadingId === `${v._id}_confirmed`
+                              ? "Đang lưu..."
+                              : "Xác nhận"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={Boolean(reviewLoadingId)}
+                            onClick={() =>
+                              handleReviewViolation(
+                                selectedAttempt.attempt_id,
+                                v._id || "",
+                                "false_positive"
+                              )
+                            }
+                            className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-[10px] font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-50"
+                          >
+                            {reviewLoadingId === `${v._id}_false_positive`
+                              ? "Đang lưu..."
+                              : "Đánh dấu nhận diện nhầm"}
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 ))
               )}

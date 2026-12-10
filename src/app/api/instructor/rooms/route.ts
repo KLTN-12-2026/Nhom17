@@ -23,6 +23,8 @@ const createRoomSchema = z.object({
   end_time: z.string().optional(),
   invited_students: z.array(z.string()).optional(),
   require_camera: z.boolean().optional(),
+  camera_required: z.boolean().optional(),
+  demo_mode: z.boolean().default(false),
 });
 
 function generateRandomRoomCode(): string {
@@ -143,7 +145,9 @@ export async function GET(request: Request) {
         candidates_count: candidatesCount,
         invited_count: invitedIds.length,
         invited_students: invitedIds,
-        require_camera: Boolean(room.require_camera),
+        require_camera: room.require_camera ?? room.camera_required ?? true,
+        camera_required: room.camera_required ?? room.require_camera ?? true,
+        demo_mode: Boolean(room.demo_mode),
         submitted_count: submittedMap.get(String(room._id)) || 0,
       };
     });
@@ -327,6 +331,9 @@ export async function POST(request: Request) {
       .filter((id) => mongoose.Types.ObjectId.isValid(id))
       .map((id) => new mongoose.Types.ObjectId(id));
 
+    const resolvedCameraRequired =
+      parsed.camera_required ?? parsed.require_camera ?? true;
+
     const newRoom = await ExamRoom.create({
       room_code: finalRoomCode,
       exam_id: exam._id,
@@ -335,8 +342,10 @@ export async function POST(request: Request) {
       end_time: endTime,
       status: "waiting",
       invited_students: validInvitedIds,
-      require_camera: parsed.require_camera ?? true,
+      require_camera: resolvedCameraRequired,
       candidates: [],
+      camera_required: resolvedCameraRequired,
+      demo_mode: parsed.demo_mode,
     });
 
     if (validInvitedIds.length > 0) {
