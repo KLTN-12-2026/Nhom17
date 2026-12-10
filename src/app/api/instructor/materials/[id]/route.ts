@@ -4,7 +4,7 @@ import { checkApiAuthorization } from "@/lib/auth-guards";
 import { connectDB } from "@/lib/db";
 import { safeDeleteStudyMaterialFile } from "@/lib/material-files";
 import { assertInstructorCanAccessSubjects } from "@/lib/specialization-guard";
-import { Subject, Topic } from "@/models";
+import { Roadmap, Subject, Topic } from "@/models";
 import { StudyMaterial } from "@/models/StudyMaterial";
 
 export async function DELETE(
@@ -64,6 +64,9 @@ export async function DELETE(
         },
         { status: 403 },
       );
+    }
+    if (await Roadmap.exists({ chapter_config_locked: true, "stages.contents.study_material_id": material._id })) {
+      return NextResponse.json({ success: false, message: "Tài liệu đang được dùng trong lộ trình đã xuất bản." }, { status: 409 });
     }
 
     await StudyMaterial.findByIdAndDelete(id);

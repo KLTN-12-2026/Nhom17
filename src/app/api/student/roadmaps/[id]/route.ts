@@ -10,6 +10,7 @@ import {
   getRoadmapStages,
 } from "@/lib/roadmaps";
 import { Exam, LearningProgress, Order, Roadmap, Subject, Topic } from "@/models";
+import { CHAPTER_LOCKED_MESSAGE, getChapterProgress, recordChapterProgress } from "@/lib/roadmap-chapters";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -122,6 +123,9 @@ export async function GET(_request: Request, { params }: RouteContext) {
     }
 
     const roadmapStages = getRoadmapStages(roadmap);
+    const chapterProgress = roadmap.chapter_unlocking
+      ? await getChapterProgress(roadmap, userId, progress?.completed_content_ids ?? [])
+      : null;
     const roadmapContents = getRoadmapContents(roadmap);
     const examIds = roadmapContents
       .filter((content) => content.content_type === "exam" && content.exam_id)
@@ -183,31 +187,37 @@ export async function GET(_request: Request, { params }: RouteContext) {
       resource_url:
         content.content_type !== "lesson"
           ? ""
-          : getRoadmapMaterialFilename(content.resource_url || "")
+          : content.study_material_id || getRoadmapMaterialFilename(content.resource_url || "")
             ? `/api/student/roadmaps/${roadmap._id}/materials/${content._id}`
             : content.resource_url || "",
       file_name:
         content.content_type === "lesson" ? content.file_name || "" : "",
       completed:
-        content.content_type !== "lesson" &&
-        completedContentIds.has(String(content._id)),
+        chapterProgress?.completedIds.has(String(content._id)) ??
+        (content.content_type !== "lesson" && completedContentIds.has(String(content._id))),
+      required: content.content_type === "exam" || content.required !== false,
     });
 
-    const contents = roadmapContents.map((content) => serializeContent(content));
     const stages = roadmapStages.map((stage, stageIndex) => ({
       _id: stage._id ? String(stage._id) : `stage-${stageIndex + 1}`,
       stage_title: stage.stage_title,
       order: stage.order,
-      description: stage.description || "",
-      contents: (stage.contents || []).map((content, idx) =>
+      description: chapterProgress?.stages[stageIndex].locked ? "" : stage.description || "",
+      locked: chapterProgress?.stages[stageIndex].locked ?? false,
+      completed: chapterProgress?.stages[stageIndex].completed ?? false,
+      lock_reason: chapterProgress?.stages[stageIndex].locked ? CHAPTER_LOCKED_MESSAGE : "",
+      pass_score: stage.pass_score ?? 7,
+      contents: (chapterProgress?.stages[stageIndex].locked ? [] : stage.contents).map((content, idx) =>
         serializeContent(content, idx + 1),
       ),
     }));
+    const contents = chapterProgress ? stages.flatMap((stage) => stage.contents) : roadmapContents.map((content) => serializeContent(content));
 
     return NextResponse.json({
       success: true,
       roadmap: {
         _id: String(roadmap._id),
+        chapter_unlocking: Boolean(chapterProgress),
         title: roadmap.title,
         subject_id: String(roadmap.subject_id),
         subject_name: subject?.subject_name || "",
@@ -218,8 +228,9 @@ export async function GET(_request: Request, { params }: RouteContext) {
         contents,
         stage_count: stages.length,
         content_count: contents.length,
-        progress_content_count: progressContentCount,
-        completion_percentage: completionPercentage,
+        progress_content_count: chapterProgress?.total ?? progressContentCount,
+        completed_content_count: chapterProgress?.done,
+        completion_percentage: chapterProgress?.percentage ?? completionPercentage,
       },
     });
   } catch (error) {
@@ -303,6 +314,17 @@ export async function POST(request: Request, { params }: RouteContext) {
         { success: false, message: "Nội dung không thuộc lộ trình này." },
         { status: 404 },
       );
+    }
+    if (roadmap.chapter_unlocking) {
+      const state = await getChapterProgress(roadmap, userId, progress?.completed_content_ids ?? []);
+      if (state.byContent.get(content_id)?.locked !== false) {
+        return NextResponse.json({ success: false, message: CHAPTER_LOCKED_MESSAGE }, { status: 403 });
+      }
+      if (content.content_type !== "lesson" || !completed) {
+        return NextResponse.json({ success: false, message: "Chỉ có thể đánh dấu tài liệu đã học. Bài luyện và bài test được máy chủ ghi nhận." }, { status: 400 });
+      }
+      const updated = await recordChapterProgress(roadmap, userId, content._id);
+      return NextResponse.json({ success: true, completion_percentage: updated.percentage, completed_content_ids: [...updated.completedIds] });
     }
     if (content.content_type === "lesson") {
       return NextResponse.json(

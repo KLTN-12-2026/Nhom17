@@ -8,6 +8,7 @@ import {
   getStudentQuestionAccessContext,
 } from "@/lib/question-access";
 import { getRoadmapContents } from "@/lib/roadmaps";
+import { chapterQuestionFilter, getChapterItemAccess } from "@/lib/roadmap-chapters";
 import mongoose from "mongoose";
 
 /**
@@ -70,12 +71,13 @@ export async function POST(request: Request) {
       allSubjectTopics,
     );
 
+    let chapterRoadmap: mongoose.Types.ObjectId | undefined;
     if (fromRoadmap) {
       const roadmap = await Roadmap.findOne({
         _id: roadmap_id,
         subject_id: topic.subject_id,
         is_published: true,
-      }).select("contents stages").lean();
+      }).select("contents stages price chapter_unlocking").lean();
       const content = roadmap && getRoadmapContents(roadmap).find(
         (item) => String(item._id) === content_id && item.content_type === "practice",
       );
@@ -87,6 +89,12 @@ export async function POST(request: Request) {
           { success: false, message: "Không tìm thấy bài tự luyện phù hợp trong lộ trình." },
           { status: 404 },
         );
+      }
+      if (roadmap?.chapter_unlocking) {
+        if (user.role !== "student") return NextResponse.json({ success: false, message: "Chỉ học viên làm bài trong chương." }, { status: 403 });
+        const access = await getChapterItemAccess(roadmap, user.id, content_id);
+        if ("status" in access) return NextResponse.json({ success: false, message: access.message }, { status: access.status });
+        chapterRoadmap = roadmap._id;
       }
     }
 
@@ -100,16 +108,13 @@ export async function POST(request: Request) {
       status: { $ne: "private" },
     };
 
-    if (
-      difficulty &&
-      difficulty !== "all" &&
-      ["easy", "medium", "hard"].includes(difficulty)
-    ) {
-      baseFilter.difficulty_level = difficulty;
-    }
+    const filterByDifficulty = ["easy", "medium", "hard"].includes(difficulty);
+    const difficultyFilter = filterByDifficulty ? { difficulty_level: difficulty } : {};
 
     const matchQuery: Record<string, unknown> = { ...baseFilter };
-    if (user.role === "student") {
+    if (chapterRoadmap) {
+      Object.assign(matchQuery, chapterQuestionFilter(chapterRoadmap));
+    } else if (user.role === "student") {
       const accessContext = await getStudentQuestionAccessContext(
         user.id,
         String(topic.subject_id),
@@ -130,11 +135,18 @@ export async function POST(request: Request) {
     }
 
     // Kiểm tra số lượng câu hỏi khả dụng
-    const totalAvailable = await Question.countDocuments(matchQuery);
+    const questionFilter = { ...matchQuery, ...difficultyFilter };
+    const totalAvailable = await Question.countDocuments(questionFilter);
     if (totalAvailable === 0) {
-      if (user.role === "student") {
-        const totalInBank = await Question.countDocuments(baseFilter);
-        if (totalInBank > 0) {
+      if (filterByDifficulty && await Question.exists(matchQuery)) {
+        return NextResponse.json(
+          { success: false, message: "Dạng bài này chưa có câu hỏi khả dụng ở mức đã chọn. Hãy chọn mức khác hoặc Tất cả mức độ." },
+          { status: 400 },
+        );
+      }
+      if (user.role === "student" && !chapterRoadmap) {
+        const hasQuestionsInBank = await Question.exists({ ...baseFilter, ...difficultyFilter });
+        if (hasQuestionsInBank) {
           return NextResponse.json(
             {
               success: false,
@@ -164,7 +176,7 @@ export async function POST(request: Request) {
 
     // Bốc ngẫu nhiên câu hỏi bằng aggregate $sample
     const sampledQuestions = await Question.aggregate([
-      { $match: matchQuery },
+      { $match: questionFilter },
       { $sample: { size: sampleSize } },
     ]);
 

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import QuestionCreationModal from "@/components/questions/question-creation-modal";
+import RoadmapSourceSelect, { type RoadmapSourceOption } from "./roadmap-source-select";
 import Link from "next/link";
 import { getAdminUserProfileHref } from "@/lib/admin-links";
 
@@ -42,6 +43,7 @@ interface QuestionItem {
   status?: "public" | "private";
   is_ai_generated: boolean;
   access_scope?: "public" | "roadmap_only";
+  source_roadmap_id?: string | null;
   explanation?: string;
   options: Option[];
   topic_id?: TopicInfo;
@@ -175,6 +177,10 @@ export default function QuestionBankManager({
   const [editTopicId, setEditTopicId] = useState("");
   const [editDifficulty, setEditDifficulty] = useState<"easy" | "medium" | "hard">("medium");
   const [editAccessScope, setEditAccessScope] = useState<"public" | "roadmap_only">("public");
+  const [editSourceId, setEditSourceId] = useState("");
+  const [bulkSourceId, setBulkSourceId] = useState("");
+  const [scopeError, setScopeError] = useState("");
+  const [roadmapSources, setRoadmapSources] = useState<RoadmapSourceOption[]>([]);
   const [editContent, setEditContent] = useState("");
   const [editStatus, setEditStatus] = useState<"public" | "private">("public");
   const [editExplanation, setEditExplanation] = useState("");
@@ -184,6 +190,19 @@ export default function QuestionBankManager({
     { option_label: "C", content: "", is_correct: false },
     { option_label: "D", content: "", is_correct: false },
   ]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/instructor/roadmaps", { signal: controller.signal })
+      .then((response) => response.json())
+      .then((data) => {
+        if (!controller.signal.aborted && data.success) setRoadmapSources(data.roadmaps);
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) console.error("Lỗi tải lộ trình nguồn", error);
+      });
+    return () => controller.abort();
+  }, []);
 
   // 1. Reload metadata for user actions
   async function reloadMetadata() {
@@ -595,6 +614,7 @@ export default function QuestionBankManager({
       q.access_scope === "roadmap_only" ? "roadmap_only" : "public",
     );
     setEditStatus(q.status === "private" ? "private" : "public");
+    setEditSourceId(q.source_roadmap_id || "");
     setEditExplanation(q.explanation || "");
     setEditOptions(
       q.options.map((opt, i) => ({
@@ -641,6 +661,7 @@ export default function QuestionBankManager({
           content: editContent.trim(),
           difficulty_level: editDifficulty,
           access_scope: editAccessScope,
+          source_roadmap_id: editAccessScope === "roadmap_only" ? editSourceId : undefined,
           status: editStatus,
           explanation: editExplanation.trim(),
           options: editOptions,
@@ -668,6 +689,11 @@ export default function QuestionBankManager({
   async function handleToggleQuestionScope(q: QuestionItem) {
     const nextScope: "public" | "roadmap_only" =
       q.access_scope === "roadmap_only" ? "public" : "roadmap_only";
+    if (nextScope === "roadmap_only") {
+      handleOpenEdit(q);
+      setEditAccessScope("roadmap_only");
+      return;
+    }
     setIsUpdatingScope(true);
     try {
       const res = await fetch(`/api/instructor/questions/${q._id}`, {
@@ -679,7 +705,7 @@ export default function QuestionBankManager({
       if (data.success) {
         setQuestions((prev) =>
           prev.map((item) =>
-            item._id === q._id ? { ...item, access_scope: nextScope } : item,
+            item._id === q._id ? { ...item, access_scope: nextScope, source_roadmap_id: null } : item,
           ),
         );
       }
@@ -693,6 +719,7 @@ export default function QuestionBankManager({
   // Bulk scope toggle for selected questions
   async function handleBulkScopeUpdate(nextScope: "public" | "roadmap_only") {
     if (selectedQuestionIds.length === 0) return;
+    setScopeError("");
     setIsUpdatingScope(true);
     try {
       const res = await fetch("/api/instructor/questions/bulk-scope", {
@@ -701,6 +728,7 @@ export default function QuestionBankManager({
         body: JSON.stringify({
           question_ids: selectedQuestionIds,
           access_scope: nextScope,
+          source_roadmap_id: nextScope === "roadmap_only" ? bulkSourceId : undefined,
         }),
       });
       const data = await res.json();
@@ -708,10 +736,12 @@ export default function QuestionBankManager({
         const idSet = new Set(selectedQuestionIds);
         setQuestions((prev) =>
           prev.map((item) =>
-            idSet.has(item._id) ? { ...item, access_scope: nextScope } : item,
+            idSet.has(item._id) ? { ...item, access_scope: nextScope, source_roadmap_id: nextScope === "roadmap_only" ? bulkSourceId : null } : item,
           ),
         );
         setSelectedQuestionIds([]);
+      } else {
+        setScopeError(data.message || "Không thể cập nhật phạm vi câu hỏi.");
       }
     } catch (err) {
       console.error("Lỗi cập nhật phạm vi hàng loạt:", err);
@@ -1340,6 +1370,7 @@ export default function QuestionBankManager({
               </div>
               {selectedQuestionIds.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2">
+                  <RoadmapSourceSelect roadmaps={roadmapSources} subjectId={selectedSubject?._id} value={bulkSourceId} onChange={setBulkSourceId} />
                   <button
                     type="button"
                     disabled={isUpdatingScope}
@@ -1350,7 +1381,7 @@ export default function QuestionBankManager({
                   </button>
                   <button
                     type="button"
-                    disabled={isUpdatingScope}
+                    disabled={isUpdatingScope || !roadmapSources.some((roadmap) => roadmap._id === bulkSourceId && roadmap.subject_id === selectedSubject?._id)}
                     onClick={() => void handleBulkScopeUpdate("roadmap_only")}
                     className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50 cursor-pointer"
                   >
@@ -1358,6 +1389,7 @@ export default function QuestionBankManager({
                   </button>
                 </div>
               )}
+              {scopeError && <p role="alert" className="text-xs text-rose-700">{scopeError}</p>}
             </div>
           )}
 
@@ -1728,6 +1760,7 @@ export default function QuestionBankManager({
           onClose={() => setIsAddModalOpen(false)}
           subjects={subjects}
           topics={topics}
+          roadmaps={roadmapSources}
           currentSubjectId={selectedSubject?._id}
           defaultTopicId={targetCreationTopicId}
           defaultTab={addModalTab}
@@ -1831,6 +1864,9 @@ export default function QuestionBankManager({
                     <option value="public">Công khai (Demo / Tự luyện)</option>
                     <option value="roadmap_only">🔒 Độc quyền Lộ trình</option>
                   </select>
+                  {editAccessScope === "roadmap_only" && <RoadmapSourceSelect roadmaps={roadmapSources}
+                    subjectId={topics.find((topic) => topic._id === editTopicId)?.subject_id}
+                    value={editSourceId} onChange={setEditSourceId} />}
                 </div>
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">

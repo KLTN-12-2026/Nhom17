@@ -39,7 +39,7 @@ export async function GET(request: Request, { params }: RouteContext) {
     }
 
     const progressRows = await LearningProgress.find({ roadmap_id: roadmap._id })
-      .select("user_id completed_content_ids last_activity_at createdAt")
+      .select("user_id completed_content_ids completion_percentage last_activity_at createdAt")
       .lean();
     if (progressRows.length === 0) {
       return NextResponse.json({ success: true, leaderboard: [] });
@@ -78,6 +78,7 @@ export async function GET(request: Request, { params }: RouteContext) {
       const attempts = await ExamAttempt.find({
         user_id: { $in: progressRows.map((row) => row.user_id) },
         status: { $in: ["submitted", "timed_out"] },
+        ...(roadmap.chapter_unlocking ? { roadmap_id: roadmap._id } : { roadmap_stage_id: null }),
         $or: attemptFilters,
       })
         .select("user_id score attempt_type start_time createdAt")
@@ -128,7 +129,7 @@ export async function GET(request: Request, { params }: RouteContext) {
           user_id: String(row.user_id),
           name: learner?.name || "Học viên",
           avatar_url: learner?.avatar_url || "",
-          completion_percentage: derivedProgress,
+          completion_percentage: roadmap.chapter_unlocking ? row.completion_percentage : derivedProgress,
           best_score: scoresByUser.get(String(row.user_id)) || 0,
           last_activity_at: row.last_activity_at,
         };

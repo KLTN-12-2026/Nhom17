@@ -18,8 +18,10 @@ const contentSchema = z
     content_type: z.enum(["exam", "practice", "lesson"]),
     title: z.string().trim().min(1, "Tên nội dung không được để trống").max(200),
     order: z.coerce.number().int().min(1),
-    exam_id: objectIdSchema.optional(),
-    topic_id: objectIdSchema.optional(),
+    exam_id: objectIdSchema.nullish().transform((value) => value ?? undefined),
+    topic_id: objectIdSchema.nullish().transform((value) => value ?? undefined),
+    study_material_id: objectIdSchema.nullish().transform((value) => value ?? undefined),
+    required: z.boolean().default(true),
     file_name: z.string().trim().max(255).optional().default(""),
     resource_url: z
       .string()
@@ -50,6 +52,7 @@ const contentSchema = z
     if (
       content.content_type === "lesson" &&
       !content.topic_id &&
+      !content.study_material_id &&
       !content.resource_url
     ) {
       context.addIssue({
@@ -65,6 +68,7 @@ const stageSchema = z.object({
   stage_title: z.string().trim().min(1, "Tên giai đoạn không được để trống").max(150),
   order: z.coerce.number().int().min(1),
   description: z.string().trim().max(2000).optional().default(""),
+  pass_score: z.number().min(0.1).max(10).default(7),
   contents: z.array(contentSchema).default([]),
 });
 
@@ -87,13 +91,14 @@ const roadmapInputBaseSchema = z.object({
     .optional()
     .default(""),
   is_published: z.boolean().optional().default(false),
+  chapter_unlocking: z.boolean().optional(),
   contents: z.array(contentSchema).optional(),
   stages: z.array(stageSchema).optional(),
 });
 
 export const roadmapInputSchema = roadmapInputBaseSchema.transform(
   ({ stages = [], contents, ...roadmap }) => {
-    const normalizedStages =
+    const orderedStages =
       stages.length > 0
         ? [...stages]
             .sort((left, right) => left.order - right.order)
@@ -113,12 +118,22 @@ export const roadmapInputSchema = roadmapInputBaseSchema.transform(
                 stage_title: "Giai đoạn 1: Nội dung chính",
                 order: 1,
                 description: "",
+                pass_score: 7,
                 contents: [...contents]
                   .sort((left, right) => left.order - right.order)
                   .map((content, idx) => ({ ...content, order: idx + 1 })),
               },
             ]
           : [];
+
+    const normalizedStages = orderedStages.map((stage) => ({
+      ...stage,
+      _id: ("_id" in stage ? stage._id : undefined) ?? new mongoose.Types.ObjectId().toHexString(),
+      contents: stage.contents.map((content) => ({
+        ...content,
+        _id: content._id ?? new mongoose.Types.ObjectId().toHexString(),
+      })),
+    }));
 
     const flattenedContents =
       normalizedStages.length > 0
@@ -209,6 +224,8 @@ export function toRoadmapContents(contents: RoadmapInput["contents"]) {
     topic_id: content.topic_id
       ? new mongoose.Types.ObjectId(content.topic_id)
       : null,
+    study_material_id: content.study_material_id ? new mongoose.Types.ObjectId(content.study_material_id) : null,
+    required: content.required,
     resource_url: content.resource_url,
     file_name: content.file_name,
   }));
@@ -220,6 +237,7 @@ export function toRoadmapStages(stages: RoadmapInput["stages"]) {
     stage_title: stage.stage_title,
     order: stage.order,
     description: stage.description || "",
+    pass_score: stage.pass_score,
     contents: toRoadmapContents(stage.contents),
   }));
 }

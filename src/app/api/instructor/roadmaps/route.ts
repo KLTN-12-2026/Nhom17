@@ -15,6 +15,8 @@ import {
   validateRoadmapReferences,
 } from "@/lib/roadmaps";
 import { LearningProgress, Roadmap, Subject } from "@/models";
+import { validateChapterPublication } from "@/lib/roadmap-chapters";
+import { canAttachRoadmapUpload } from "@/lib/roadmap-files";
 
 export async function GET() {
   const { user, errorResponse } = await checkApiAuthorization([
@@ -71,6 +73,8 @@ export async function GET() {
           price: roadmap.price,
           cover_image: roadmap.cover_image || "",
           is_published: roadmap.is_published,
+          chapter_unlocking: Boolean(roadmap.chapter_unlocking),
+          chapter_config_locked: Boolean(roadmap.chapter_config_locked),
           subject_id: roadmap.subject_id ? String(roadmap.subject_id) : "",
           subject_name: subjectNames.get(String(roadmap.subject_id)) || "",
           stages,
@@ -114,6 +118,9 @@ export async function POST(request: Request) {
       { mode: "write" },
     );
     if (specError) return specError;
+    if (parsed.data.contents.some((item) => item.resource_url && !canAttachRoadmapUpload(item.resource_url, user))) {
+      return NextResponse.json({ success: false, message: "Hãy tải tệp lộ trình lên bằng tài khoản của bạn." }, { status: 400 });
+    }
 
     const referenceError = await validateRoadmapReferences(
       parsed.data.contents,
@@ -129,12 +136,19 @@ export async function POST(request: Request) {
       );
     }
 
-    const roadmap = await Roadmap.create({
+    const roadmap = new Roadmap({
       ...parsed.data,
       teacher_id: new mongoose.Types.ObjectId(user.id),
       contents: toRoadmapContents(parsed.data.contents),
       stages: toRoadmapStages(parsed.data.stages),
+      chapter_unlocking: true,
+      chapter_config_locked: parsed.data.is_published,
     });
+    if (roadmap.is_published) {
+      const error = await validateChapterPublication(roadmap.toObject(), user);
+      if (error) return NextResponse.json({ success: false, message: error }, { status: 400 });
+    }
+    await roadmap.save();
     const roadmapData = roadmap.toObject();
 
     return NextResponse.json(

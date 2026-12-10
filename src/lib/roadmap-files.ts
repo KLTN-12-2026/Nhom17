@@ -33,6 +33,11 @@ export function getRoadmapMaterialFilename(url: string) {
   return filename;
 }
 
+export function canAttachRoadmapUpload(url: string, user: { id: string; role: string }) {
+  const filename = getRoadmapUploadFilename(url);
+  return Boolean(filename && (user.role === "admin" || filename.startsWith(`${user.id}-`)));
+}
+
 function isValidFileSignature(extension: string, buffer: Buffer) {
   if (extension === ".png") {
     return buffer.subarray(0, 8).equals(
@@ -62,7 +67,7 @@ function isValidFileSignature(extension: string, buffer: Buffer) {
   return true;
 }
 
-export async function saveRoadmapFile(file: File, kind: RoadmapUploadKind) {
+export async function saveRoadmapFile(file: File, kind: RoadmapUploadKind, ownerId?: string) {
   if (!file.size) {
     throw new RoadmapUploadError("Tệp tải lên đang trống.");
   }
@@ -98,7 +103,9 @@ export async function saveRoadmapFile(file: File, kind: RoadmapUploadKind) {
       : path.join(process.cwd(), "uploads", "roadmaps");
   await mkdir(uploadDirectory, { recursive: true });
 
-  const storedName = `${randomUUID()}${extension}`;
+  if (ownerId && !/^[a-f\d]{24}$/i.test(ownerId)) throw new RoadmapUploadError("Mã người tải tệp không hợp lệ.");
+  const ownerPrefix = kind !== "cover" && ownerId ? `${ownerId}-` : "";
+  const storedName = `${ownerPrefix}${randomUUID()}${extension}`;
   await writeFile(path.join(uploadDirectory, storedName), buffer, {
     flag: "wx",
   });

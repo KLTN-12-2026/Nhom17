@@ -4,6 +4,7 @@ import { checkApiAuthorization } from "@/lib/auth-guards";
 import { assertInstructorCanAccessQuestions } from "@/lib/specialization-guard";
 import { connectDB } from "@/lib/db";
 import { Question } from "@/models";
+import { resolveRoadmapQuestionSource } from "@/lib/roadmap-question-source";
 
 /**
  * PATCH /api/instructor/questions/bulk-scope
@@ -59,8 +60,13 @@ export async function PATCH(request: Request) {
       filter.created_by = new mongoose.Types.ObjectId(user.id);
     }
 
+    const targets = accessScope === "roadmap_only" ? await Question.find(filter).select("topic_id").lean() : [];
+    const source = accessScope === "roadmap_only"
+      ? await resolveRoadmapQuestionSource(user, body.source_roadmap_id, targets.map((question) => String(question.topic_id)))
+      : null;
+    if (source?.error) return source.error;
     const result = await Question.updateMany(filter, {
-      $set: { access_scope: accessScope },
+      $set: { access_scope: accessScope, source_roadmap_id: source?.sourceId ?? null },
     });
 
     return NextResponse.json({

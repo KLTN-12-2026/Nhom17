@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
 import { checkApiAuthorization } from "@/lib/auth-guards";
+import { hasBoundRoadmapQuestions } from "@/lib/roadmap-question-source";
 import { Exam, ExamAttempt, ExamRoom } from "@/models";
 import type { IExam } from "@/models/Exam";
 import {
@@ -81,6 +82,10 @@ export async function GET(
         { success: false, message: "Không tìm thấy đề thi của phòng này" },
         { status: 404 }
       );
+    }
+
+    if (await hasBoundRoadmapQuestions(exam.questions.map((question) => question.question_id))) {
+      return NextResponse.json({ success: false, message: "Đề thi chứa câu hỏi chỉ dùng trong lộ trình học." }, { status: 409 });
     }
 
     const teacherDoc = await ExamRoom.findById(roomId)

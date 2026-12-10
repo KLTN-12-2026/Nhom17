@@ -1,12 +1,15 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
-import { Subject, Topic, Question, ExamAttempt } from "@/models";
+import { Subject, Topic, Question, ExamAttempt, Roadmap } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
 import {
   getStudentQuestionAccessContext,
+  expandTopicDescendants,
   type LinkedRoadmapInfo,
 } from "@/lib/question-access";
 import mongoose from "mongoose";
+import { getRoadmapContents } from "@/lib/roadmaps";
+import { chapterQuestionFilter, getChapterItemAccess } from "@/lib/roadmap-chapters";
 
 /**
  * GET /api/student/practice/topics
@@ -27,6 +30,8 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const requestedSubjectId = searchParams.get("subject_id");
     const requestedTopicId = searchParams.get("topic_id");
+    const roadmapId = searchParams.get("roadmap_id");
+    const contentId = searchParams.get("content_id");
 
     // Lấy danh sách môn học
     const subjects = await Subject.find().sort({ subject_name: 1 }).lean();
@@ -64,14 +69,34 @@ export async function GET(request: Request) {
       .lean();
 
     const isStudent = user.role === "student";
-    const accessContext = isStudent
+    let chapterRoadmap: mongoose.Types.ObjectId | undefined;
+    let chapterTopics: Set<string> | undefined;
+    if (roadmapId || contentId) {
+      if (!roadmapId || !contentId || !mongoose.Types.ObjectId.isValid(roadmapId) || !mongoose.Types.ObjectId.isValid(contentId)) {
+        return NextResponse.json({ success: false, message: "Bài tự luyện trong lộ trình không hợp lệ." }, { status: 400 });
+      }
+      const roadmap = await Roadmap.findOne({ _id: roadmapId, subject_id: activeSubject._id, is_published: true }).lean();
+      const item = roadmap && getRoadmapContents(roadmap).find((entry) => entry.content_type === "practice" && String(entry._id) === contentId);
+      if (!roadmap || !item?.topic_id) return NextResponse.json({ success: false, message: "Không tìm thấy bài tự luyện trong lộ trình." }, { status: 404 });
+      if (roadmap.chapter_unlocking) {
+        if (!isStudent) return NextResponse.json({ success: false, message: "Chỉ học viên truy cập nội dung chương." }, { status: 403 });
+        const access = await getChapterItemAccess(roadmap, user.id, contentId);
+        if ("status" in access) return NextResponse.json({ success: false, message: access.message }, { status: access.status });
+        chapterRoadmap = roadmap._id;
+        chapterTopics = expandTopicDescendants([String(item.topic_id)], topics);
+        if (!requestedTopicId || !chapterTopics.has(requestedTopicId)) {
+          return NextResponse.json({ success: false, message: "Chuyên đề không thuộc bài tự luyện này." }, { status: 404 });
+        }
+      }
+    }
+    const accessContext = isStudent && !chapterRoadmap
       ? await getStudentQuestionAccessContext(
           user.id,
           String(activeSubject._id),
         )
       : null;
 
-    const topicObjectIds = topics.map((t) => t._id);
+    const topicObjectIds = topics.filter((topic) => !chapterTopics || chapterTopics.has(String(topic._id))).map((t) => t._id);
     const unlockedTopicObjIds = accessContext
       ? [...accessContext.unlockedTopicIds].map(
           (id) => new mongoose.Types.ObjectId(id),
@@ -85,11 +110,11 @@ export async function GET(request: Request) {
 
     const isPublicExpr = { $ne: ["$access_scope", "roadmap_only"] };
     const isRoadmapOnlyExpr = { $eq: ["$access_scope", "roadmap_only"] };
-    const isUnlockedByRoadmapExpr = {
-      $or: [
+    const isUnlockedByRoadmapExpr = chapterRoadmap ? { $eq: ["$source_roadmap_id", chapterRoadmap] } : {
+      $and: [{ $eq: [{ $ifNull: ["$source_roadmap_id", null] }, null] }, { $or: [
         { $in: ["$topic_id", unlockedTopicObjIds] },
         { $in: ["$_id", unlockedQuestionObjIds] },
-      ],
+      ] }],
     };
     const isAccessibleExpr = isStudent
       ? { $or: [isPublicExpr, isUnlockedByRoadmapExpr] }
@@ -101,6 +126,7 @@ export async function GET(request: Request) {
         $match: {
           topic_id: { $in: topicObjectIds },
           status: { $ne: "private" },
+          ...(chapterRoadmap && chapterQuestionFilter(chapterRoadmap)),
         },
       },
       {
