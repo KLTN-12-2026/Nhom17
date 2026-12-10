@@ -6,6 +6,8 @@ export interface IRoadmapContent {
   content_type: "exam" | "practice" | "lesson"; // loai_noi_dung
   exam_id?: mongoose.Types.ObjectId | null; // dethi_id
   topic_id?: mongoose.Types.ObjectId | null;
+  study_material_id?: mongoose.Types.ObjectId | null;
+  required?: boolean;
   resource_url?: string;
   file_name?: string;
   title: string;
@@ -17,6 +19,7 @@ export interface IRoadmapStage {
   stage_title: string; // ten_giai_doan
   order: number; // thu_tu
   description?: string; // mo_ta
+  pass_score?: number;
   contents: IRoadmapContent[];
 }
 
@@ -30,6 +33,8 @@ export interface IRoadmap extends Document {
   price: number; // gia_ban
   cover_image?: string; // anh_bia
   is_published: boolean; // da_xuat_ban
+  chapter_unlocking?: boolean;
+  chapter_config_locked?: boolean;
   contents: IRoadmapContent[];
   stages?: IRoadmapStage[];
   createdAt: Date;
@@ -53,6 +58,8 @@ const RoadmapContentSchema = new Schema<IRoadmapContent>({
     ref: "Topic",
     default: null,
   },
+  study_material_id: { type: Schema.Types.ObjectId, ref: "StudyMaterial", default: null },
+  required: { type: Boolean, default: true },
   resource_url: {
     type: String,
     trim: true,
@@ -94,6 +101,7 @@ const RoadmapStageSchema = new Schema<IRoadmapStage>({
     trim: true,
     default: "",
   },
+  pass_score: { type: Number, min: 0.1, max: 10, default: 7 },
   contents: {
     type: [RoadmapContentSchema],
     default: [],
@@ -145,6 +153,8 @@ const RoadmapSchema = new Schema<IRoadmap>(
       default: false,
       index: true,
     },
+    chapter_unlocking: { type: Boolean, default: false },
+    chapter_config_locked: { type: Boolean, default: false },
     contents: {
       type: [RoadmapContentSchema],
       default: [],
@@ -158,6 +168,19 @@ const RoadmapSchema = new Schema<IRoadmap>(
     timestamps: true,
   },
 );
+
+const cachedRoadmapModel = models.Roadmap;
+if (cachedRoadmapModel && [
+  "chapter_unlocking",
+  "chapter_config_locked",
+  "stages.pass_score",
+  "stages.contents.required",
+  "stages.contents.study_material_id",
+  "contents.required",
+  "contents.study_material_id",
+].some((field) => !cachedRoadmapModel.schema.path(field))) {
+  mongoose.deleteModel("Roadmap");
+}
 
 export const Roadmap =
   models.Roadmap || mongoose.model<IRoadmap>("Roadmap", RoadmapSchema);

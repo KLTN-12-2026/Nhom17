@@ -17,6 +17,7 @@ interface RoadmapContent {
   resource_url: string;
   file_name: string;
   completed: boolean;
+  required?: boolean;
 }
 
 interface RoadmapStage {
@@ -24,6 +25,10 @@ interface RoadmapStage {
   stage_title: string;
   order: number;
   description: string;
+  locked?: boolean;
+  completed?: boolean;
+  lock_reason?: string;
+  pass_score?: number;
   contents: RoadmapContent[];
 }
 
@@ -40,6 +45,8 @@ interface RoadmapDetailData {
   content_count: number;
   progress_content_count: number;
   completion_percentage: number;
+  completed_content_count?: number;
+  chapter_unlocking?: boolean;
 }
 
 interface AccessError {
@@ -72,7 +79,7 @@ export default function StudentRoadmapDetail({
   const [joining, setJoining] = useState(false);
   const [updatingContentId, setUpdatingContentId] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
-  const [activeExamId, setActiveExamId] = useState<string | null>(null);
+  const [activeExam, setActiveExam] = useState<{ examId: string; contentId: string } | null>(null);
 
   useEffect(() => {
     let ignore = false;
@@ -115,7 +122,7 @@ export default function StudentRoadmapDetail({
   }, [roadmapId, reloadKey]);
 
   const completedCount = useMemo(
-    () => roadmap?.contents.filter((content) => content.completed).length || 0,
+    () => roadmap?.completed_content_count ?? roadmap?.contents.filter((content) => content.completed).length ?? 0,
     [roadmap],
   );
 
@@ -184,6 +191,10 @@ export default function StudentRoadmapDetail({
       const data = await response.json();
       if (!response.ok || !data.success) {
         throw new Error(data.message || "Không thể cập nhật tiến độ.");
+      }
+      if (roadmap?.chapter_unlocking) {
+        setReloadKey((key) => key + 1);
+        return;
       }
       setRoadmap((current) =>
         current
@@ -419,6 +430,7 @@ export default function StudentRoadmapDetail({
                     order: 1,
                     description: "",
                     contents: roadmap.contents,
+                    locked: false, completed: false, lock_reason: "", pass_score: 7,
                   },
                 ]
               : []
@@ -448,16 +460,20 @@ export default function StudentRoadmapDetail({
                 <div className="border-b border-slate-100 bg-slate-50/80 px-5 py-3.5 dark:border-slate-800 dark:bg-slate-800/40">
                   <div className="flex items-center justify-between gap-2">
                     <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                      Giai đoạn {stageIdx + 1}: {stage.stage_title}
+                      {roadmap.chapter_unlocking ? "Chương" : "Giai đoạn"} {stageIdx + 1}: {stage.stage_title}
                     </h4>
                     <span className="text-xs font-medium text-slate-500">
-                      {stage.contents.length} nội dung
+                      {stage.locked ? "Đang khóa" : stage.completed ? "Đã hoàn thành" : `${stage.contents.length} nội dung`}
                     </span>
                   </div>
                   {stage.description && (
                     <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                       {stage.description}
                     </p>
+                  )}
+                  {stage.locked && <p className="mt-1 text-xs text-slate-500">{stage.lock_reason}</p>}
+                  {roadmap.chapter_unlocking && !stage.locked && (
+                    <p className="mt-1 text-xs text-slate-500">Điểm đạt bài test {stage.pass_score ?? 7}/10</p>
                   )}
                 </div>
                 <div className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -484,7 +500,8 @@ export default function StudentRoadmapDetail({
                           {content.title}
                         </p>
                         <p className="mt-0.5 text-xs text-slate-500">
-                          {contentTypeLabel(content.content_type)}
+                          {roadmap.chapter_unlocking && content.content_type === "exam" ? "Bài test cuối chương" : contentTypeLabel(content.content_type)}
+                          {roadmap.chapter_unlocking && content.required && content.content_type !== "exam" ? " · Bắt buộc" : ""}
                           {content.topic_name
                             ? ` · ${content.topic_name}`
                             : ""}
@@ -495,10 +512,10 @@ export default function StudentRoadmapDetail({
                         {content.content_type === "exam" && content.exam_id && (
                           <button
                             type="button"
-                            onClick={() => setActiveExamId(content.exam_id)}
+                            onClick={() => content.exam_id && setActiveExam({ examId: content.exam_id, contentId: content._id })}
                             className="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
                           >
-                            Bắt đầu thi
+                            {roadmap.chapter_unlocking ? "Làm bài test" : "Bắt đầu thi"}
                           </button>
                         )}
                         {content.content_type === "practice" && (
@@ -539,7 +556,16 @@ export default function StudentRoadmapDetail({
                               </a>
                             </>
                           )}
-                        {content.content_type !== "lesson" && (
+                        {roadmap.chapter_unlocking && content.content_type === "lesson" && (
+                          <button type="button" disabled={content.completed || updatingContentId === content._id}
+                            onClick={() => void toggleCompletion(content)}
+                            className="rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 disabled:opacity-60">
+                            {content.completed ? "Đã học" : updatingContentId === content._id ? "Đang lưu..." : "Đánh dấu đã học"}
+                          </button>
+                        )}
+                        {roadmap.chapter_unlocking ? content.content_type !== "lesson" && content.completed && (
+                          <span className="text-xs font-semibold text-emerald-700">{content.content_type === "exam" ? "Đã đạt" : "Đã làm bài"}</span>
+                        ) : content.content_type !== "lesson" && (
                           <button
                             type="button"
                             disabled={updatingContentId === content._id}
@@ -566,13 +592,14 @@ export default function StudentRoadmapDetail({
           )}
         </div>
       </section>
-      {activeExamId && (
+      {activeExam && (
         <RoadmapExamRunner
-          key={activeExamId}
+          key={activeExam.contentId}
           roadmapId={roadmapId}
-          examId={activeExamId}
+          examId={activeExam.examId}
+          contentId={activeExam.contentId}
           onClose={() => {
-            setActiveExamId(null);
+            setActiveExam(null);
             setReloadKey((k) => k + 1);
           }}
         />

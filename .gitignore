@@ -21,6 +21,7 @@
 /build
 /public/uploads/roadmaps/
 /uploads/roadmaps/
+/uploads/materials/
 
 # misc
 .DS_Store

@@ -2,6 +2,8 @@
 
 import React, { useState, useMemo } from "react";
 import Link from "next/link";
+import SubjectCombobox from "@/components/subjects/subject-combobox";
+import StudyMaterialsPanel from "@/components/materials/study-materials-panel";
 
 export interface KnowledgeUser {
   id: string;
@@ -126,7 +128,6 @@ export default function KnowledgeTreeManager({
   );
 
   // Search & filters
-  const [subjectSearch, setSubjectSearch] = useState("");
   const [topicSearch, setTopicSearch] = useState("");
   const [collapsedNodes, setCollapsedNodes] = useState<Record<string, boolean>>({});
 
@@ -217,17 +218,6 @@ export default function KnowledgeTreeManager({
     }
     return "Giảng viên";
   }
-
-  // Filtered subjects
-  const filteredSubjects = useMemo(() => {
-    const q = subjectSearch.trim().toLowerCase();
-    if (!q) return subjects;
-    return subjects.filter(
-      (s) =>
-        s.subject_name.toLowerCase().includes(q) ||
-        (s.description && s.description.toLowerCase().includes(q))
-    );
-  }, [subjects, subjectSearch]);
 
   // Selected subject object
   const selectedSubject = useMemo(
@@ -699,6 +689,15 @@ export default function KnowledgeTreeManager({
 
               {/* Action Buttons */}
               <div className="flex items-center gap-1">
+                <Link
+                  href={`/instructor/questions?subjectId=${encodeURIComponent(
+                    selectedSubject?._id || String(node.subject_id),
+                  )}&topicId=${encodeURIComponent(node._id)}`}
+                  title="Xem danh sách câu hỏi thuộc chuyên đề này"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-indigo-700 dark:text-indigo-300 transition"
+                >
+                  <span>Câu hỏi</span>
+                </Link>
                 {isAdminView ? (
                   <LockToggleButton
                     isLocked={isNodeLocked}
@@ -888,6 +887,15 @@ export default function KnowledgeTreeManager({
 
             {/* Actions */}
             <div className="flex items-center gap-0.5 opacity-90 group-hover:opacity-100 transition">
+              <Link
+                href={`/instructor/questions?subjectId=${encodeURIComponent(
+                  selectedSubject?._id || String(node.subject_id),
+                )}&topicId=${encodeURIComponent(node._id)}`}
+                title="Xem danh sách câu hỏi thuộc chuyên đề này"
+                className="px-2 py-0.5 mr-1 rounded text-[11px] font-medium text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition"
+              >
+                Câu hỏi
+              </Link>
               {isAdminView ? (
                 <LockToggleButton
                   isLocked={isNodeLocked}
@@ -1108,39 +1116,6 @@ export default function KnowledgeTreeManager({
           </div>
 
           <div className="flex items-center gap-2.5">
-            {/* Search Subject to filter combobox options */}
-            <div className="relative w-48 sm:w-60">
-              <input
-                type="text"
-                value={subjectSearch}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setSubjectSearch(val);
-                  const q = val.trim().toLowerCase();
-                  const nextList = q
-                    ? subjects.filter(
-                        (s) =>
-                          s.subject_name.toLowerCase().includes(q) ||
-                          (s.description && s.description.toLowerCase().includes(q))
-                      )
-                    : subjects;
-                  if (nextList.length > 0 && !nextList.some((s) => s._id === selectedSubjectId)) {
-                    setSelectedSubjectId(nextList[0]._id);
-                  }
-                }}
-                placeholder="Lọc nhanh tên môn học..."
-                className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-200 outline-none focus:border-slate-400 dark:focus:border-slate-600 transition"
-              />
-              <svg
-                className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-              </svg>
-            </div>
-
             {isAdminView && (
               <button
                 type="button"
@@ -1157,9 +1132,9 @@ export default function KnowledgeTreeManager({
         </div>
 
         {/* Subject Dropdown Combobox */}
-        {filteredSubjects.length === 0 ? (
+        {subjects.length === 0 ? (
           <div className="text-center py-6 px-4 rounded-lg border border-dashed border-slate-200 dark:border-slate-800 space-y-2.5">
-            {!isAdminView && subjects.length === 0 ? (
+            {!isAdminView ? (
               <>
                 <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
                   Bạn chưa có môn chuyên môn nào được phê duyệt.
@@ -1176,40 +1151,20 @@ export default function KnowledgeTreeManager({
               </>
             ) : (
               <p className="text-xs text-slate-500">
-                Không tìm thấy môn học nào phù hợp với từ khóa &ldquo;{subjectSearch}&rdquo;.
+                Chưa có môn học nào trong hệ thống.
               </p>
             )}
           </div>
         ) : (
           <div className="space-y-2.5">
             <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
-              <div className="relative flex-1">
-                <select
-                  aria-label="Chọn môn học"
-                  value={
-                    filteredSubjects.some((s) => s._id === selectedSubjectId)
-                      ? selectedSubjectId
-                      : filteredSubjects[0]?._id || ""
-                  }
-                  onChange={(e) => setSelectedSubjectId(e.target.value)}
-                  className="w-full appearance-none rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/80 pl-3.5 pr-10 py-2.5 text-sm font-semibold text-slate-900 dark:text-white outline-none focus:border-slate-900 dark:focus:border-slate-400 focus:ring-2 focus:ring-slate-900/10 transition cursor-pointer"
-                >
-                  {filteredSubjects.map((sub) => (
-                    <option key={sub._id} value={sub._id}>
-                      {sub.subject_name} ({sub.topicCount || 0} chủ đề · {sub.questionCount || 0} câu)
-                      {sub.is_locked ? " [Đã khóa]" : ""}
-                    </option>
-                  ))}
-                </select>
-                <svg
-                  className="pointer-events-none w-4 h-4 text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-                </svg>
-              </div>
+              <SubjectCombobox
+                subjects={subjects}
+                value={selectedSubjectId}
+                onChange={setSelectedSubjectId}
+                showCounts
+                className="flex-1"
+              />
 
               {selectedSubject && (
                 <div className="flex items-center gap-2 shrink-0">
@@ -1296,9 +1251,9 @@ export default function KnowledgeTreeManager({
             <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-200">
               Chưa chọn môn học nào
             </h3>
-            <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-              Hãy chọn một môn học ở danh mục phía trên hoặc tạo môn học mới để bắt đầu quản lý chương trình học kiến thức.
-            </p>
+           <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+  Hãy chọn một môn học ở danh mục phía trên hoặc tạo môn học mới để bắt đầu quản lý chương trình học.
+</p>
           </div>
         ) : (
           <div>
@@ -1334,17 +1289,17 @@ export default function KnowledgeTreeManager({
                     </span>
                   )}
 
-                  {!isAdminView && (
-                    <Link
-                      href="/instructor/questions"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-medium transition"
-                    >
-                      <span>Ngân Hàng Câu Hỏi</span>
-                      <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M14 5l7 7m0 0l-7 7m7-7H3" />
-                      </svg>
-                    </Link>
-                  )}
+                  <Link
+                    href={`/instructor/questions?subjectId=${encodeURIComponent(
+                      selectedSubject._id,
+                    )}`}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-medium transition"
+                  >
+                    <span>Xem câu hỏi môn này</span>
+                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M14 5l7 7m0 0l-7 7m7-7H3" />
+                    </svg>
+                  </Link>
 
                   {!isAdminView && !selectedSubject.is_locked && (
                     <button
@@ -1448,6 +1403,22 @@ export default function KnowledgeTreeManager({
           </div>
         )}
       </div>
+
+      {/* 3.5 STUDY MATERIALS PANEL */}
+      {selectedSubject && (
+        <StudyMaterialsPanel
+          key={selectedSubject._id}
+          subjectId={selectedSubject._id}
+          subjectName={selectedSubject.subject_name}
+          isSubjectLocked={Boolean(selectedSubject.is_locked)}
+          topics={subjectTopics.map((topic) => ({
+            ...topic,
+            canUpload: isAdminView || canManageTopic(topic),
+          }))}
+          currentUser={currentUser}
+          canUpload={!selectedSubject.is_locked}
+        />
+      )}
 
       {/* MODAL: CREATE / EDIT SUBJECT (Admin only) */}
       {isAdminView && subjectModalMode && (
