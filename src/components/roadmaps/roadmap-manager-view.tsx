@@ -1377,31 +1377,39 @@ export default function RoadmapManagerView() {
 
   return (
     <div className="space-y-6">
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-700 via-indigo-600 to-violet-600 p-6 text-white shadow-lg shadow-indigo-950/10 sm:p-8">
-        <div className="relative z-10 flex flex-col justify-between gap-6 sm:flex-row sm:items-end">
-          <div className="max-w-2xl">
-            <p className="text-xs font-bold uppercase tracking-[0.2em] text-indigo-100">
-              Learning journeys
-            </p>
-            <h2 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">
-              Biến kiến thức thành hành trình
-            </h2>
-            <p className="mt-2 max-w-xl text-sm leading-6 text-indigo-100">
-              Kết hợp bài tự luyện, đề thi thử và tài liệu trong một danh sách
-              nội dung. Theo dõi học viên và xuất bản gói miễn phí hoặc có thu phí.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={openCreateEditor}
-            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-bold text-indigo-700 shadow-sm transition hover:bg-indigo-50"
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-1 flex-wrap items-center gap-2.5">
+          <label className="relative flex-1 min-w-[200px] max-w-xs">
+            <span className="sr-only">Tìm lộ trình</span>
+            <input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Tìm lộ trình..."
+              className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm outline-none focus:border-indigo-400 dark:border-slate-700 dark:bg-slate-950"
+            />
+            <span className="absolute left-3 top-2 text-slate-400">⌕</span>
+          </label>
+          <select
+            value={statusFilter}
+            onChange={(event) =>
+              setStatusFilter(event.target.value as typeof statusFilter)
+            }
+            aria-label="Lọc trạng thái lộ trình"
+            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
           >
-            <span className="text-lg leading-none">+</span>
-            Tạo lộ trình mới
-          </button>
+            <option value="all">Tất cả trạng thái</option>
+            <option value="published">Đang xuất bản</option>
+            <option value="draft">Bản nháp</option>
+          </select>
         </div>
-        <div className="pointer-events-none absolute -right-8 -top-20 h-72 w-72 rounded-full border-[34px] border-white/10" />
-        <div className="pointer-events-none absolute -bottom-28 right-40 h-56 w-56 rounded-full border-[24px] border-white/10" />
+        <button
+          type="button"
+          onClick={openCreateEditor}
+          className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 dark:bg-white dark:text-slate-900"
+        >
+          <span>+</span>
+          Tạo lộ trình mới
+        </button>
       </div>
 
       {notice && (
@@ -1437,85 +1445,7 @@ export default function RoadmapManagerView() {
         </div>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        {[
-          {
-            label: "Tổng lộ trình",
-            value: roadmaps.length,
-            detail: "đã tạo trong hệ thống",
-            icon: "◫",
-            color: "bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300",
-          },
-          {
-            label: "Đang xuất bản",
-            value: publishedCount,
-            detail: "có thể cung cấp cho học viên",
-            icon: "↗",
-            color: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300",
-          },
-          {
-            label: "Lượt tham gia",
-            value: totalLearners,
-            detail: "học viên đang theo học",
-            icon: "◎",
-            color: "bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300",
-          },
-        ].map((stat) => (
-          <div
-            key={stat.label}
-            className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"
-          >
-            <span
-              className={`grid h-11 w-11 place-items-center rounded-xl text-lg font-bold ${stat.color}`}
-            >
-              {stat.icon}
-            </span>
-            <div>
-              <p className="text-xs font-semibold text-slate-500">{stat.label}</p>
-              <p className="text-2xl font-bold text-slate-900 dark:text-white">
-                {stat.value}
-              </p>
-              <p className="text-[11px] text-slate-400">{stat.detail}</p>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 sm:p-5">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-              Danh sách lộ trình
-            </h2>
-            <p className="mt-1 text-xs text-slate-500">
-              Quản lý nội dung, giá bán, trạng thái và thành tích học viên.
-            </p>
-          </div>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <label className="relative">
-              <span className="sr-only">Tìm lộ trình</span>
-              <input
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Tìm lộ trình..."
-                className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm outline-none focus:border-indigo-400 sm:w-56 dark:border-slate-700 dark:bg-slate-950"
-              />
-              <span className="absolute left-3 top-2 text-slate-400">⌕</span>
-            </label>
-            <select
-              value={statusFilter}
-              onChange={(event) =>
-                setStatusFilter(event.target.value as typeof statusFilter)
-              }
-              aria-label="Lọc trạng thái lộ trình"
-              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
-            >
-              <option value="all">Tất cả trạng thái</option>
-              <option value="published">Đang xuất bản</option>
-              <option value="draft">Bản nháp</option>
-            </select>
-          </div>
-        </div>
+      <section>
 
         {loading ? (
           <div className="py-16 text-center text-sm text-slate-500">
@@ -1559,96 +1489,102 @@ export default function RoadmapManagerView() {
                 key={roadmap._id}
                 className="overflow-hidden rounded-2xl border border-slate-200 transition hover:border-indigo-200 hover:shadow-md dark:border-slate-800 dark:hover:border-indigo-900"
               >
-                <button
-                  type="button"
-                  onClick={() => setPreviewRoadmap(roadmap)}
-                  className="relative block h-36 w-full bg-gradient-to-br from-indigo-500 via-violet-500 to-fuchsia-500 bg-cover bg-center text-left cursor-pointer group"
-                  style={
-                    roadmap.cover_image
-                      ? { backgroundImage: `url("${roadmap.cover_image}")` }
-                      : undefined
-                  }
-                  title="Bấm để xem chi tiết cấu trúc lộ trình"
-                >
-                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-950/15 to-transparent transition group-hover:from-slate-950/85" />
-                  <span
-                    className={`absolute left-4 top-4 rounded-full px-3 py-1 text-[11px] font-bold ${
-                      roadmap.is_published
-                        ? "bg-emerald-100 text-emerald-800"
-                        : "bg-white/90 text-slate-600"
-                    }`}
-                  >
-                    {roadmap.is_published ? "Đang xuất bản" : "Bản nháp"}
-                  </span>
-                  <span className="absolute bottom-4 right-4 rounded-full bg-white/95 px-3 py-1 text-xs font-bold text-slate-800">
-                    {formatPrice(roadmap.price)}
-                  </span>
-                  <h3 className="absolute bottom-4 left-4 right-36 line-clamp-2 text-lg font-bold text-white group-hover:underline">
-                    {roadmap.title}
-                  </h3>
-                </button>
-                <div className="p-4">
-                  <div className="mb-1 flex items-center gap-2">
-                    <p className="text-xs font-semibold text-indigo-600 dark:text-indigo-300">
+                <div className="bg-white p-4 dark:bg-slate-900">
+                  <div className="flex items-start justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewRoadmap(roadmap)}
+                      className="text-left text-base font-bold text-indigo-600 hover:underline dark:text-indigo-400"
+                    >
+                      {roadmap.title}
+                    </button>
+                    {!roadmapSubjectLocked && (
+                      <div className="flex shrink-0 items-center gap-1.5 text-slate-400">
+                        <button
+                          type="button"
+                          onClick={() => openEditEditor(roadmap)}
+                          title="Chỉnh sửa"
+                          className="rounded-lg p-1 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+                        >
+                          ✎
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void deleteRoadmap(roadmap)}
+                          title="Xóa"
+                          className="rounded-lg p-1 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                        >
+                          🗑
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                        roadmap.is_published
+                          ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+                          : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                      }`}
+                    >
+                      <span className={`h-1.5 w-1.5 rounded-full ${roadmap.is_published ? "bg-emerald-500" : "bg-slate-400"}`} />
+                      {roadmap.is_published ? "Đang xuất bản" : "Bản nháp"}
+                    </span>
+                    <span className="text-xs font-medium text-slate-500">
                       {roadmap.subject_name || "Chưa chọn môn học"}
-                    </p>
+                    </span>
                     {roadmapSubjectLocked && (
                       <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:bg-amber-950/50 dark:text-amber-300">
                         Môn đã khóa
                       </span>
                     )}
                   </div>
-                  <p className="line-clamp-2 min-h-10 text-sm leading-5 text-slate-500">
-                    {roadmap.description || "Chưa có mô tả quyền lợi."}
-                  </p>
-                  <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-slate-100 pt-3 text-xs text-slate-500 dark:border-slate-800">
-                    <span>
-                      {roadmap.stage_count ?? roadmap.stages?.length ?? 1} giai đoạn
-                    </span>
-                    <span>{roadmap.content_count} nội dung</span>
-                    <span>{roadmap.learner_count} học viên</span>
+
+                  <div className="mt-3 grid grid-cols-3 divide-x divide-slate-200/70 rounded-xl bg-slate-50 py-2.5 text-center dark:divide-slate-700 dark:bg-slate-800/50">
+                    <div>
+                      <p className="text-[11px] text-slate-500">Giai đoạn</p>
+                      <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                        {roadmap.stage_count ?? roadmap.stages?.length ?? 1}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] text-slate-500">Nội dung</p>
+                      <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                        {roadmap.content_count} bài
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] text-slate-500">Giá bán</p>
+                      <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                        {formatPrice(roadmap.price)}
+                      </p>
+                    </div>
                   </div>
-                  <div className="mt-4 flex flex-wrap gap-2">
+
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => setPreviewRoadmap(roadmap)}
-                      className="rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200"
+                      className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200"
                     >
-                      Xem chi tiết
+                      Chi tiết
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLeaderboardRoadmap(roadmap)}
+                      className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300"
+                    >
+                      Xếp hạng ({roadmap.learner_count})
                     </button>
                     {!roadmapSubjectLocked && (
                       <button
                         type="button"
-                        onClick={() => openEditEditor(roadmap)}
-                        className="rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                        onClick={() => void togglePublish(roadmap)}
+                        className="ml-auto rounded-lg border border-indigo-200 bg-indigo-50/60 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-900 dark:bg-indigo-950/30 dark:text-indigo-300"
                       >
-                        Chỉnh sửa
+                        {roadmap.is_published ? "Về nháp" : "Xuất bản"}
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setLeaderboardRoadmap(roadmap)}
-                      className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-                    >
-                      Bảng xếp hạng
-                    </button>
-                    {!roadmapSubjectLocked && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => void togglePublish(roadmap)}
-                          className="ml-auto rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-                        >
-                          {roadmap.is_published ? "Chuyển về nháp" : "Xuất bản"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void deleteRoadmap(roadmap)}
-                          className="rounded-lg px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                        >
-                          Xóa
-                        </button>
-                      </>
                     )}
                   </div>
                 </div>

@@ -255,11 +255,11 @@ export default function StudyMaterialsPanel({
             </span>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Tài liệu đính kèm theo môn học hoặc từng chuyên đề (hỗ trợ PDF, DOCX, XLSX, CSV, TXT, MD tối đa 20 MB)
+            Hỗ trợ PDF, DOCX, XLSX, TXT, MD (tối đa 20 MB)
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
           <select
             aria-label="Lọc tài liệu theo chuyên đề"
             value={selectedTopicFilter}
@@ -398,8 +398,7 @@ export default function StudyMaterialsPanel({
                 Boolean(currentUser) &&
                 !isSubjectLocked &&
                 !isTopicLocked &&
-                (currentUser?.role === "admin" ||
-                  m.uploaded_by?._id === currentUser?.id);
+                (currentUser?.role === "admin" || canUpload);
               const uploaderName = m.uploaded_by?.name || "";
 
               return (
@@ -420,12 +419,16 @@ export default function StudyMaterialsPanel({
                       </span>
                     </div>
                     <div className="flex items-center gap-2 flex-wrap text-xs text-slate-500 dark:text-slate-400">
-                      <span className="truncate max-w-[240px]">
-                        {m.file_name}
-                      </span>
+                      {m.file_name && m.file_name !== m.title && (
+                        <>
+                          <span className="truncate max-w-[240px]">
+                            {m.file_name}
+                          </span>
+                          {uploaderName && <span>•</span>}
+                        </>
+                      )}
                       {uploaderName && (
                         <>
-                          <span>•</span>
                           {currentUser?.role === "admin" &&
                           m.uploaded_by?._id ? (
                             <Link
