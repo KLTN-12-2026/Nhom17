@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/db";
 import { checkApiAuthorization } from "@/lib/auth-guards";
-import { hasBoundRoadmapQuestions } from "@/lib/roadmap-question-source";
-import { Exam, ExamAttempt, ExamRoom } from "@/models";
+import { getBoundRoadmapIds } from "@/lib/roadmap-question-source";
+import { Exam, ExamAttempt, ExamRoom, LearningProgress, Order } from "@/models";
 import type { IExam } from "@/models/Exam";
 import {
   finalizeRoomAndPendingAttempts,
@@ -84,8 +84,76 @@ export async function GET(
       );
     }
 
-    if (await hasBoundRoadmapQuestions(exam.questions.map((question) => question.question_id))) {
-      return NextResponse.json({ success: false, message: "Đề thi chứa câu hỏi chỉ dùng trong lộ trình học." }, { status: 409 });
+    const userObjId = new mongoose.Types.ObjectId(user.id);
+    const boundRoadmapIds = await getBoundRoadmapIds(
+      exam.questions.map((question) => question.question_id)
+    );
+    if (boundRoadmapIds.length > 0) {
+      const isDirectlyInvited =
+        Array.isArray(roomDoc.invited_students) &&
+        roomDoc.invited_students.some(
+          (sid: mongoose.Types.ObjectId) => String(sid) === String(userObjId)
+        );
+
+      let isEnrolledInRoomRoadmap = false;
+      if (!isDirectlyInvited && roomDoc.roadmap_id) {
+        const [roomProgressExists, roomOrderExists] = await Promise.all([
+          LearningProgress.exists({
+            user_id: userObjId,
+            roadmap_id: roomDoc.roadmap_id,
+          }),
+          Order.exists({
+            user_id: userObjId,
+            roadmap_id: roomDoc.roadmap_id,
+            status: "completed",
+          }),
+        ]);
+        isEnrolledInRoomRoadmap = Boolean(roomProgressExists || roomOrderExists);
+      }
+
+      let isEnrolledInAllBoundRoadmaps = false;
+      if (!isDirectlyInvited && !isEnrolledInRoomRoadmap) {
+        const boundObjectIds = boundRoadmapIds.map(
+          (rid) => new mongoose.Types.ObjectId(rid)
+        );
+        const [progressRows, orderRows] = await Promise.all([
+          LearningProgress.find({
+            user_id: userObjId,
+            roadmap_id: { $in: boundObjectIds },
+          })
+            .select("roadmap_id")
+            .lean(),
+          Order.find({
+            user_id: userObjId,
+            roadmap_id: { $in: boundObjectIds },
+            status: "completed",
+          })
+            .select("roadmap_id")
+            .lean(),
+        ]);
+        const accessibleBoundIds = new Set([
+          ...progressRows.map((row) => String(row.roadmap_id)),
+          ...orderRows.map((row) => String(row.roadmap_id)),
+        ]);
+        isEnrolledInAllBoundRoadmaps = boundRoadmapIds.every((rid) =>
+          accessibleBoundIds.has(rid)
+        );
+      }
+
+      if (
+        !isDirectlyInvited &&
+        !isEnrolledInRoomRoadmap &&
+        !isEnrolledInAllBoundRoadmaps
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              "Đề thi chứa câu hỏi độc quyền của lộ trình học. Bạn cần được giáo viên mời trực tiếp vào phòng thi hoặc đã đăng ký lộ trình tương ứng.",
+          },
+          { status: 409 }
+        );
+      }
     }
 
     const teacherDoc = await ExamRoom.findById(roomId)
@@ -93,7 +161,6 @@ export async function GET(
       .select("teacher_id")
       .lean<{ teacher_id?: IPopulatedTeacher | null } | null>();
 
-    const userObjId = new mongoose.Types.ObjectId(user.id);
     const resolvedQuestions = await resolveExamQuestions(exam);
     const questionMap = new Map(
       resolvedQuestions.map((q) => [q.question_id, q])
@@ -196,6 +263,8 @@ export async function GET(
           status: roomDoc.status,
           start_time: roomDoc.start_time,
           end_time: roomDoc.end_time,
+          camera_required: roomDoc.camera_required ?? true,
+          demo_mode: Boolean(roomDoc.demo_mode),
           teacher_name: teacherDoc?.teacher_id?.name || "Giảng viên",
         },
         exam: {
@@ -369,6 +438,8 @@ export async function GET(
         status: roomDoc.status,
         start_time: roomDoc.start_time,
         end_time: roomDoc.end_time,
+        camera_required: roomDoc.camera_required ?? true,
+        demo_mode: Boolean(roomDoc.demo_mode),
         teacher_name: teacherDoc?.teacher_id?.name || "Giảng viên",
       },
       exam: {

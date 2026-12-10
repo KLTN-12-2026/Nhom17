@@ -17,8 +17,21 @@ export async function proxy(req: NextRequest) {
   const isTokenLocked = Boolean(token?.isLocked || (token && !token.id));
 
   const clearSessionCookies = (response: NextResponse) => {
-    response.cookies.delete("next-auth.session-token");
-    response.cookies.delete("__Secure-next-auth.session-token");
+    const baseCookieNames = new Set([
+      "next-auth.session-token",
+      "__Secure-next-auth.session-token",
+    ]);
+    for (const cookie of req.cookies.getAll()) {
+      if (
+        cookie.name.startsWith("next-auth.session-token") ||
+        cookie.name.startsWith("__Secure-next-auth.session-token")
+      ) {
+        baseCookieNames.add(cookie.name);
+      }
+    }
+    for (const cookieName of baseCookieNames) {
+      response.cookies.delete(cookieName);
+    }
     return response;
   };
 
@@ -38,20 +51,17 @@ export async function proxy(req: NextRequest) {
   }
 
   // 1. Nếu người dùng đã đăng nhập mà cố tình vào trang Đăng nhập / Đăng ký
-  // -> Tự động chuyển hướng về Dashboard tương ứng với vai trò của họ
+  // -> Tự động chuyển hướng về callbackUrl an toàn hoặc Dashboard tương ứng với vai trò của họ
   if (token && (pathname === "/auth/login" || pathname === "/auth/register")) {
+    const callbackUrl = searchParams.get("callbackUrl");
     if (
       pathname === "/auth/login" &&
-      (searchParams.has("callbackUrl") ||
-        searchParams.get("error") === "AccountLocked" ||
-        searchParams.get("locked") === "1")
+      callbackUrl &&
+      callbackUrl.startsWith("/") &&
+      !callbackUrl.startsWith("//") &&
+      !callbackUrl.startsWith("/auth/login")
     ) {
-      if (searchParams.get("error") !== "AccountLocked") {
-        const lockedUrl = new URL("/auth/login", req.url);
-        lockedUrl.searchParams.set("error", "AccountLocked");
-        return clearSessionCookies(NextResponse.redirect(lockedUrl));
-      }
-      return clearSessionCookies(NextResponse.next());
+      return NextResponse.redirect(new URL(callbackUrl, req.url));
     }
 
     if (token.role === "admin") {

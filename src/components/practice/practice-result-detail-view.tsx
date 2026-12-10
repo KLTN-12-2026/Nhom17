@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { AttemptDetail } from "@/lib/practice-history-detail";
 import AiAttemptAnalysisCard from "@/components/student/ai-attempt-analysis-card";
+import MathText from "@/components/common/math-text";
 
 type FilterMode = "all" | "wrong" | "unanswered" | "correct";
 
@@ -342,7 +343,7 @@ export default function PracticeResultDetailView({
                   </div>
 
                   <p className="mt-3 whitespace-pre-line font-medium leading-relaxed text-slate-900 dark:text-white">
-                    {answer.content}
+                    <MathText text={answer.content} />
                   </p>
 
                   <div className="mt-4 space-y-2">
@@ -360,7 +361,9 @@ export default function PracticeResultDetailView({
                           className={`flex items-start gap-3 rounded-xl border p-3 text-sm ${style}`}
                         >
                           <strong>{option.option_label}.</strong>
-                          <span className="flex-1">{option.content}</span>
+                          <span className="flex-1">
+                            <MathText text={option.content} />
+                          </span>
                           {option.is_correct && selected && (
                             <strong className="text-xs text-emerald-700 dark:text-emerald-300 shrink-0">
                               ✓ Đáp án đúng &amp; Bạn đã chọn
@@ -384,16 +387,22 @@ export default function PracticeResultDetailView({
                   <p className="mt-3 text-xs text-slate-600 dark:text-slate-300">
                     Bạn chọn:{" "}
                     <strong>
-                      {selectedOption
-                        ? `${selectedOption.option_label}. ${selectedOption.content}`
-                        : "Chưa chọn (Bỏ trống)"}
+                      {selectedOption ? (
+                        <>
+                          {selectedOption.option_label}.{" "}
+                          <MathText text={selectedOption.content} />
+                        </>
+                      ) : (
+                        "Chưa chọn (Bỏ trống)"
+                      )}
                     </strong>
                     {correctOption && (
                       <>
                         {" "}
                         · Đáp án đúng:{" "}
                         <strong className="text-emerald-700 dark:text-emerald-400">
-                          {correctOption.option_label}. {correctOption.content}
+                          {correctOption.option_label}.{" "}
+                          <MathText text={correctOption.content} />
                         </strong>
                       </>
                     )}
@@ -404,10 +413,13 @@ export default function PracticeResultDetailView({
                       💡 Giải thích &amp; Phương pháp giải
                     </h4>
                     <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-slate-700 dark:text-slate-300">
-                      {answer.explanation?.trim() ||
-                        (correctOption
-                          ? `Đáp án đúng là ${correctOption.option_label}. (Chưa có lời giải chi tiết bổ sung).`
-                          : "Chưa có lời giải.")}
+                      {answer.explanation?.trim() ? (
+                        <MathText text={answer.explanation} />
+                      ) : correctOption ? (
+                        `Đáp án đúng là ${correctOption.option_label}. (Chưa có lời giải chi tiết bổ sung).`
+                      ) : (
+                        "Chưa có lời giải."
+                      )}
                     </p>
                   </div>
                 </article>

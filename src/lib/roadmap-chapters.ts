@@ -1,8 +1,10 @@
-import { access } from "node:fs/promises";
-import path from "node:path";
 import { Exam, ExamAttempt, LearningProgress, Order, Question, StudyMaterial, Topic } from "@/models";
 import { getReadableStudyMaterials } from "@/lib/study-material-access";
-import { canAttachRoadmapUpload, getRoadmapMaterialFilename } from "@/lib/roadmap-files";
+import {
+  canAttachRoadmapUpload,
+  getRoadmapMaterialFilename,
+  roadmapMaterialFileExists,
+} from "@/lib/roadmap-files";
 import { getRoadmapStages } from "@/lib/roadmaps";
 import type { AuthenticatedUser } from "@/lib/auth-guards";
 import type { IRoadmap } from "@/models/Roadmap";
@@ -24,6 +26,10 @@ export function chapterQuestionFilter(roadmapId: Types.ObjectId | string) {
       { access_scope: "roadmap_only", source_roadmap_id: roadmapId },
     ],
   };
+}
+
+export function chapterExamQuestionFilter() {
+  return {};
 }
 
 export function chapterConfigurationKey(roadmap: Pick<IRoadmap, "stages" | "contents">) {
@@ -67,7 +73,7 @@ export async function validateChapterPublication(
     }
     const questionIds = [...new Set(questions.map((item) => String(item.question_id)))].filter((id) => Types.ObjectId.isValid(id));
     const sourceQuestions = await Question.find({ _id: { $in: questionIds } })
-      .select("status access_scope source_roadmap_id").lean();
+      .select("status access_scope source_roadmap_id created_by").lean();
     const sourceById = new Map(sourceQuestions.map((item) => [String(item._id), item]));
     const positionById = new Map<string, number>();
     for (const [index, item] of questions.entries()) {
@@ -80,11 +86,13 @@ export async function validateChapterPublication(
 
       const source = sourceById.get(id);
       if (!source) return `${label} không tìm thấy câu gốc trong ngân hàng. Hãy gỡ câu này khỏi đề và chọn lại từ ngân hàng.`;
-      if (source.status === "private") return `${label} đang ở trạng thái Riêng tư (Chỉ tạo đề). Hãy chọn câu khác hoặc chuyển câu này sang Công khai (Cho tự luyện).`;
-      if (source.access_scope === "roadmap_only" && String(source.source_roadmap_id ?? "") !== String(roadmap._id)) {
-        return source.source_roadmap_id
-          ? `${label} thuộc lộ trình khác. Hãy chọn câu công khai hoặc câu độc quyền của lộ trình này.`
-          : `${label} là câu Độc quyền lộ trình chưa gắn Lộ trình nguồn.`;
+      if (
+        source.access_scope === "roadmap_only" &&
+        user.role !== "admin" &&
+        source.created_by &&
+        String(source.created_by) !== String(user.id)
+      ) {
+        return `${label} là câu hỏi độc quyền của giáo viên khác. Hãy chọn câu công khai hoặc câu do bạn tạo.`;
       }
       if (!item.question_snapshot?.options?.length) {
         return `${label} chưa có đáp án hợp lệ trong đề. Hãy kiểm tra câu hỏi và lưu lại đề.`;
@@ -106,9 +114,7 @@ export async function validateChapterPublication(
         if (!canAttachRoadmapUpload(lesson.resource_url, user)) {
           return `${chapter} có tệp riêng chưa được tải lên bằng tài khoản của bạn.`;
         }
-        try {
-          await access(path.join(process.cwd(), "uploads", "roadmaps", filename));
-        } catch {
+        if (!(await roadmapMaterialFileExists(filename))) {
           return `${chapter} có tệp riêng cần tải lại vào kho lộ trình.`;
         }
       } else {

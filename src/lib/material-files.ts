@@ -1,6 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { readFile, unlink } from "node:fs/promises";
 import path from "node:path";
+import {
+  CloudinaryStorageError,
+  deleteRawFileFromCloudinary,
+  downloadRawFileFromCloudinary,
+  isCloudinaryStorageConfigured,
+  uploadRawFileToCloudinary,
+} from "@/lib/cloudinary-storage";
 
 export class StudyMaterialFileError extends Error {}
 
@@ -77,11 +84,22 @@ export async function saveStudyMaterialFile(file: File) {
     );
   }
 
-  const dir = getMaterialsDirectory();
-  await mkdir(dir, { recursive: true });
-
   const storedName = `${randomUUID()}${extension}`;
-  await writeFile(path.join(dir, storedName), buffer, { flag: "wx" });
+
+  if (!isCloudinaryStorageConfigured()) {
+    throw new StudyMaterialFileError(
+      "Máy chủ chưa cấu hình Cloudinary để lưu tài liệu học tập.",
+    );
+  }
+
+  try {
+    await uploadRawFileToCloudinary(buffer, `study-materials/${storedName}`);
+  } catch (err) {
+    if (err instanceof CloudinaryStorageError) {
+      throw new StudyMaterialFileError(err.message);
+    }
+    throw err;
+  }
 
   return {
     stored_name: storedName,
@@ -95,12 +113,32 @@ export async function readStudyMaterialFile(storedName: string) {
   if (!STORED_NAME_PATTERN.test(storedName)) {
     throw new StudyMaterialFileError("Tên tệp lưu trữ không hợp lệ.");
   }
+
+  if (isCloudinaryStorageConfigured()) {
+    try {
+      const cloudBuffer = await downloadRawFileFromCloudinary(
+        `study-materials/${storedName}`,
+      );
+      if (cloudBuffer) {
+        return cloudBuffer;
+      }
+    } catch (err) {
+      if (err instanceof CloudinaryStorageError) {
+        throw new StudyMaterialFileError(err.message);
+      }
+      throw err;
+    }
+  }
+
   const filePath = path.join(getMaterialsDirectory(), storedName);
   return readFile(filePath);
 }
 
 export async function safeDeleteStudyMaterialFile(storedName: string) {
   if (!STORED_NAME_PATTERN.test(storedName)) return;
+  if (isCloudinaryStorageConfigured()) {
+    await deleteRawFileFromCloudinary(`study-materials/${storedName}`);
+  }
   try {
     await unlink(path.join(getMaterialsDirectory(), storedName));
   } catch {

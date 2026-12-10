@@ -74,6 +74,8 @@ export default function ViolationAlertModal({
         return "PHÁT HIỆN NHIỀU NGƯỜI TRONG CAMERA";
       case "looking_away":
         return "QUAY MẶT / NHÌN LỆCH HƯỚNG RA NGOÀI";
+      case "prohibited_item":
+        return "PHÁT HIỆN VẬT DỤNG NGHI NGỜ (ĐIỆN THOẠI / TÀI LIỆU)";
       default:
         return "VI PHẠM QUY CHẾ THI";
     }

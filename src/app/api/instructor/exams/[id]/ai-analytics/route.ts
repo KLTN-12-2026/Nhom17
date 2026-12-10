@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
-import { Exam, ExamAttempt } from "@/models";
+import { finalizeAllExpiredRooms } from "@/lib/exam-grading";
+import { Exam, ExamAttempt, ExamRoom } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
 import { analyzeClassExamAttempts } from "@/lib/ai-analysis-service";
 import mongoose from "mongoose";
@@ -54,17 +55,36 @@ export async function GET(
         ? new mongoose.Types.ObjectId(roomId)
         : null;
 
-    // Lấy tất cả bài thi chính thức đã nộp/đình chỉ của đề thi này (lọc theo phòng nếu có roomId)
+    await finalizeAllExpiredRooms({ exam_id: exam._id });
+    const finishedRoomFilter: Record<string, unknown> = {
+      exam_id: new mongoose.Types.ObjectId(id),
+      status: "finished",
+    };
+    if (validRoomId) {
+      finishedRoomFilter._id = validRoomId;
+    }
+
+    const finishedRooms = await ExamRoom.find(finishedRoomFilter)
+      .select("_id")
+      .lean();
+
+    // Chỉ phân tích kết quả đã chốt; khi không truyền roomId, room-null là bài thi theo lộ trình.
     const attemptQuery: Record<string, unknown> = {
       exam_id: new mongoose.Types.ObjectId(id),
       attempt_type: { $ne: "practice" },
-      status: { $in: ["submitted", "timed_out", "revoked"] },
+      status: { $in: ["submitted", "timed_out"] },
     };
     if (validRoomId) {
-      attemptQuery.room_id = validRoomId;
+      attemptQuery.room_id = { $in: finishedRooms.map((room) => room._id) };
+    } else {
+      attemptQuery.$or = [
+        { room_id: null },
+        { room_id: { $exists: false } },
+        { room_id: { $in: finishedRooms.map((room) => room._id) } },
+      ];
     }
 
-    const attempts = await ExamAttempt.find(attemptQuery)
+    const attemptRows = await ExamAttempt.find(attemptQuery)
       .populate({
         path: "answers.question_id",
         select: "content difficulty_level topic_id options",
@@ -74,7 +94,15 @@ export async function GET(
         },
       })
       .select("user_id score total_correct total_wrong answers duration_seconds submit_time")
+      .sort({ submit_time: -1, updatedAt: -1 })
       .lean();
+    const seenStudents = new Set<string>();
+    const attempts = attemptRows.filter((attempt) => {
+      const studentId = String(attempt.user_id);
+      if (seenStudents.has(studentId)) return false;
+      seenStudents.add(studentId);
+      return true;
+    });
 
     // Điều kiện ràng buộc: Nếu chưa có bài làm nào nộp
     if (attempts.length === 0) {

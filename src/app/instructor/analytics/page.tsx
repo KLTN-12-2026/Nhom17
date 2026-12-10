@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import mongoose from "mongoose";
 import { getCurrentUser } from "@/lib/auth-guards";
 import { connectDB } from "@/lib/db";
-import { ExamAttempt, ExamRoom } from "@/models";
+import { ExamAttempt, ExamRoom, LearningProgress } from "@/models";
 import { finalizeAllExpiredRooms } from "@/lib/exam-grading";
 import RoleDashboardShell from "@/components/dashboard/role-dashboard-shell";
 import InstructorAnalyticsView, {
@@ -71,6 +71,8 @@ export default async function InstructorAnalyticsPage() {
     }>
   >();
 
+  const seenByRoom = new Map<string, Set<string>>();
+
   for (const att of attempts) {
     if (!att.room_id) continue;
     const rId = String(att.room_id);
@@ -80,9 +82,19 @@ export default async function InstructorAnalyticsPage() {
       name?: string;
       email?: string;
     } | null;
+    const studentId = student?._id ? String(student._id) : "";
+    if (studentId) {
+      let seen = seenByRoom.get(rId);
+      if (!seen) {
+        seen = new Set<string>();
+        seenByRoom.set(rId, seen);
+      }
+      if (seen.has(studentId)) continue;
+      seen.add(studentId);
+    }
     list.push({
       attempt_id: String(att._id),
-      user_id: student?._id ? String(student._id) : "",
+      user_id: studentId,
       student_name: student?.name || "Thí sinh",
       student_email: student?.email || "",
       attempt_status: att.status || "submitted",
@@ -93,6 +105,30 @@ export default async function InstructorAnalyticsPage() {
       submit_time: (att.submit_time || att.createdAt).toISOString(),
     });
     attemptsByRoom.set(rId, list);
+  }
+
+  const roadmapIds = [
+    ...new Set(
+      rooms
+        .map((room) => (room.roadmap_id ? String(room.roadmap_id) : ""))
+        .filter((rid) => mongoose.Types.ObjectId.isValid(rid))
+    ),
+  ];
+  const roadmapEnrollments =
+    roadmapIds.length > 0
+      ? await LearningProgress.find({
+          roadmap_id: { $in: roadmapIds.map((rid) => new mongoose.Types.ObjectId(rid)) },
+        })
+          .select("roadmap_id user_id")
+          .lean()
+      : [];
+  const learnersByRoadmap = new Map<string, string[]>();
+  for (const entry of roadmapEnrollments) {
+    const rid = String(entry.roadmap_id);
+    const uid = String(entry.user_id);
+    const list = learnersByRoadmap.get(rid) || [];
+    list.push(uid);
+    learnersByRoadmap.set(rid, list);
   }
 
   const roomItems: IRoomAnalyticsItem[] = rooms.map((room) => {
@@ -110,9 +146,13 @@ export default async function InstructorAnalyticsPage() {
     const passScore = examObj?.pass_score || 5;
     const totalSubmissions = rows.length;
 
-    const invitedIds: string[] = Array.isArray(room.invited_students)
+    const directInvitedIds = Array.isArray(room.invited_students)
       ? room.invited_students.map((id: mongoose.Types.ObjectId) => String(id))
       : [];
+    const roadmapLearnerIds = room.roadmap_id
+      ? learnersByRoadmap.get(String(room.roadmap_id)) || []
+      : [];
+    const invitedIds = [...new Set([...directInvitedIds, ...roadmapLearnerIds])];
     const submittedUserIds = new Set(rows.map((r) => r.user_id).filter(Boolean));
     const absentCount =
       invitedIds.length > 0
@@ -156,14 +196,24 @@ export default async function InstructorAnalyticsPage() {
       highest_score: highestScore,
       lowest_score: lowestScore,
       pass_rate: passRate,
-      submissions: rows.map(({ user_id: _uid, ...rest }) => rest),
+      submissions: rows.map((row) => ({
+        attempt_id: row.attempt_id,
+        student_name: row.student_name,
+        student_email: row.student_email,
+        attempt_status: row.attempt_status,
+        score: row.score,
+        total_correct: row.total_correct,
+        total_wrong: row.total_wrong,
+        duration_seconds: row.duration_seconds,
+        submit_time: row.submit_time,
+      })),
     };
   });
 
   return (
     <RoleDashboardShell
       user={user}
-      title="Báo Cáo & Phổ Điểm"
+      title="Báo Cáo Kết Quả Thi"
       hideRoleSubtitle
     >
       <InstructorAnalyticsView rooms={roomItems} />

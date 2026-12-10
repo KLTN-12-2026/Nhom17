@@ -5,6 +5,7 @@ import QuestionCreationModal from "@/components/questions/question-creation-moda
 import RoadmapSourceSelect, { type RoadmapSourceOption } from "./roadmap-source-select";
 import Link from "next/link";
 import { getAdminUserProfileHref } from "@/lib/admin-links";
+import MathText from "@/components/common/math-text";
 
 export interface CurrentUser {
   id: string;
@@ -255,6 +256,9 @@ export default function QuestionBankManager({
               setSelectedSubject(targetSubject);
               setViewLevel("topics");
             }
+          } else if (loadedSubjects.length > 0) {
+            setSelectedSubject(loadedSubjects[0]);
+            setViewLevel("topics");
           }
         }
       })
@@ -764,35 +768,37 @@ export default function QuestionBankManager({
       {/* Breadcrumb Trail (Linear / Vercel minimalist navigation) */}
       <div className="border border-slate-200/80 dark:border-slate-800 px-4 py-2.5 rounded-xl bg-white dark:bg-slate-900 flex items-center justify-between">
         <nav className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
-          <button
-            type="button"
-            onClick={handleBackToSubjects}
-            className={`inline-flex items-center gap-1.5 hover:text-slate-900 dark:hover:text-white transition cursor-pointer ${
-              viewLevel === "subjects"
-                ? "text-slate-900 dark:text-white font-semibold"
-                : ""
-            }`}
-          >
-            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-            </svg>
-            <span>Kho Môn Học</span>
-          </button>
-
           {selectedSubject && (
             <>
-              <span className="text-slate-300 dark:text-slate-700">/</span>
-              <button
-                type="button"
-                onClick={handleBackToTopics}
-                className={`inline-flex items-center gap-1.5 hover:text-slate-900 dark:hover:text-white transition cursor-pointer ${
-                  viewLevel === "topics"
-                    ? "text-slate-900 dark:text-white font-semibold"
-                    : ""
-                }`}
-              >
-                <span>{selectedSubject.subject_name}</span>
-              </button>
+              {viewLevel === "topics" ? (
+                <select
+                  aria-label="Chọn môn học"
+                  value={selectedSubject._id}
+                  onChange={(e) => {
+                    const next = subjects.find((s) => String(s._id) === e.target.value);
+                    if (next) {
+                      setSelectedSubject(next);
+                      setSelectedTopic(null);
+                      setViewLevel("topics");
+                    }
+                  }}
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-900 dark:text-white outline-none"
+                >
+                  {subjects.map((s) => (
+                    <option key={s._id} value={s._id}>
+                      {s.subject_name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleBackToTopics}
+                  className="inline-flex items-center gap-1.5 hover:text-slate-900 dark:hover:text-white transition cursor-pointer"
+                >
+                  <span>{selectedSubject.subject_name}</span>
+                </button>
+              )}
             </>
           )}
 
@@ -828,53 +834,6 @@ export default function QuestionBankManager({
       {/* ========================================================================= */}
       {viewLevel === "subjects" && (
         <div className="space-y-6">
-          {/* 3 Metrics Bar */}
-          <div className="border border-slate-200/80 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-900 overflow-hidden">
-            <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-200/80 dark:divide-slate-800">
-              <div className="p-4 sm:p-5 flex items-center justify-between">
-                <div>
-                  <p className="text-xs text-slate-500 font-medium">Môn học khảo thí</p>
-                  <p className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white mt-1">
-                    {overallStats.totalSubjects}
-                  </p>
-                </div>
-                <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center">
-                  <svg className="w-4.5 h-4.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-                  </svg>
-                </div>
-              </div>
-
-              <div className="p-4 sm:p-5 flex items-center justify-between">
-                <div>
-                  <p className="text-xs text-slate-500 font-medium">Chuyên đề kiến thức</p>
-                  <p className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white mt-1">
-                    {overallStats.totalTopics}
-                  </p>
-                </div>
-                <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center">
-                  <svg className="w-4.5 h-4.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
-                  </svg>
-                </div>
-              </div>
-
-              <div className="p-4 sm:p-5 flex items-center justify-between">
-                <div>
-                  <p className="text-xs text-slate-500 font-medium">Tổng câu hỏi trong kho</p>
-                  <p className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white mt-1">
-                    {overallStats.totalQuestions}
-                  </p>
-                </div>
-                <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center">
-                  <svg className="w-4.5 h-4.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                  </svg>
-                </div>
-              </div>
-            </div>
-          </div>
-
           {/* List of Subjects */}
           {isLoadingMetadata ? (
             <div className="py-20 text-center border border-slate-200/80 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-900">
@@ -989,51 +948,6 @@ export default function QuestionBankManager({
       {/* ========================================================================= */}
       {viewLevel === "topics" && selectedSubject && (
         <div className="space-y-6">
-          {/* Header Bar */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 sm:p-5 border border-slate-200/80 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-900">
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={handleBackToSubjects}
-                className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center transition cursor-pointer shrink-0"
-                title="Quay lại danh mục môn học"
-              >
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-                </svg>
-              </button>
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="text-base font-semibold text-slate-900 dark:text-white">
-                    Môn: {selectedSubject.subject_name}
-                  </h3>
-                  <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                    {currentSubjectTopics.length} chuyên đề
-                  </span>
-                  {selectedSubject.is_locked && (
-                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/60">
-                      Môn đã khóa
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  {isSelectedSubjectLocked
-                    ? "Môn học này đã bị Quản trị viên khóa. Bạn chỉ có thể xem dữ liệu cũ."
-                    : "Chọn chuyên đề để xem danh sách câu hỏi hoặc sử dụng AI để tự động tạo câu hỏi trắc nghiệm"}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Link
-                href={currentUser?.role === "admin" ? "/admin/subjects" : "/instructor/subjects"}
-                className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition"
-              >
-                Quản lý chương trình học
-              </Link>
-            </div>
-          </div>
-
           {/* Hierarchical Knowledge Tree */}
           {subjectTopicTree.length === 0 ? (
             <div className="py-16 text-center border border-dashed border-slate-200 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-900 p-6">
@@ -1085,32 +999,12 @@ export default function QuestionBankManager({
                               {node.topic_name}
                             </h4>
 
-                            {hasKids && (
-                              <span className="text-[11px] text-slate-400">
-                                ({node.children.length} mục con)
-                              </span>
-                            )}
                           </div>
 
-                          {node.description && (
-                            <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-1 mb-2">
-                              {node.description}
-                            </p>
-                          )}
-
-                          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
-                            <span className="font-medium text-slate-700 dark:text-slate-300">
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                            <span className="font-medium text-slate-600 dark:text-slate-300">
                               {node.subtreeQuestionCount} câu hỏi
-                              {hasKids && directCount !== node.subtreeQuestionCount
-                                ? ` (trực tiếp: ${directCount})`
-                                : ""}
                             </span>
-                            <span>•</span>
-                            <span>Dễ: {node.subtreeStats.easy}</span>
-                            <span>•</span>
-                            <span>TB: {node.subtreeStats.medium}</span>
-                            <span>•</span>
-                            <span>Khó: {node.subtreeStats.hard}</span>
                           </div>
                         </div>
 
@@ -1118,26 +1012,12 @@ export default function QuestionBankManager({
                           className="flex flex-wrap items-center gap-2 self-end sm:self-center shrink-0"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          {!isSelectedSubjectLocked && (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenAddModal(node._id, "ai")}
-                              className="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition cursor-pointer flex items-center gap-1.5"
-                              title={`AI tự động sinh câu hỏi theo bài "${node.topic_name}"`}
-                            >
-                              <svg className="w-3.5 h-3.5 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M13 10V3L4 14h7v7l9-11h-7z" />
-                              </svg>
-                              <span>AI Sinh Đề</span>
-                            </button>
-                          )}
-
                           <button
                             type="button"
                             onClick={() => handleSelectTopic(node)}
                             className="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-900 text-white dark:bg-white dark:text-slate-900 hover:opacity-90 transition cursor-pointer flex items-center gap-1"
                           >
-                            <span>Mở chuyên đề</span>
+                            <span>Xem câu hỏi</span>
                             <span>→</span>
                           </button>
 
@@ -1579,7 +1459,7 @@ export default function QuestionBankManager({
 
                     {/* Question Content */}
                     <div className="text-slate-900 dark:text-slate-100 font-medium text-sm leading-relaxed mb-4 whitespace-pre-line">
-                      {q.content}
+                      <MathText text={q.content} />
                     </div>
 
                     {/* 4 Options Grid */}
@@ -1603,7 +1483,9 @@ export default function QuestionBankManager({
                             {opt.option_label || ["A", "B", "C", "D"][oIdx]}
                           </span>
                           <div className="flex-1 pt-0.5 min-w-0">
-                            <span className="leading-relaxed">{opt.content}</span>
+                            <span className="leading-relaxed">
+                              <MathText text={opt.content} />
+                            </span>
                             {opt.is_correct && (
                               <span className="ml-1.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
                                 (Đáp án đúng)
@@ -1630,7 +1512,7 @@ export default function QuestionBankManager({
                             <span className="font-semibold text-slate-900 dark:text-white block mb-1">
                               Phương pháp giải chi tiết:
                             </span>
-                            {q.explanation}
+                            <MathText text={q.explanation} className="whitespace-pre-line" />
                           </div>
                         )}
                       </div>

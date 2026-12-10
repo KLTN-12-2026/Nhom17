@@ -151,6 +151,7 @@ Bạn là trợ lý soạn câu hỏi trắc nghiệm tiếng Việt. Tạo đú
 - Môn: ${subjectName || "Không chỉ định"}. Trình độ: ${grade || "THPT"}.
 - Định hướng: ${focusInstruction}
 - ${difficultyDistributionGuide}
+- Công thức Toán/Lý/Hóa (phân số, căn thức, số mũ, chỉ số, lượng giác, tích phân, bất đẳng thức...) phải bọc thống nhất trong dấu $...$ chuẩn LaTeX (ví dụ: $y = \\frac{\\cos x - 2}{\\cos x - m}$, $m \\ge 2$).
 
 Điều chỉnh độ khó trong phạm vi chuyên đề. Khi trình độ hoặc tài liệu rộng hơn chuyên đề,
 ưu tiên kiến thức đúng chuyên đề và chỉ sử dụng phần tài liệu liên quan.

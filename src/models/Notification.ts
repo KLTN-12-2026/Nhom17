@@ -1,6 +1,7 @@
 import mongoose, { models, Schema, Document } from "mongoose";
 
 export type NotificationType =
+  | "room_scheduled"
   | "room_reminder_15m"
   | "room_opened"
   | "room_rescheduled"
@@ -42,6 +43,7 @@ const NotificationSchema = new Schema<INotification>(
     type: {
       type: String,
       enum: [
+        "room_scheduled",
         "room_reminder_15m",
         "room_opened",
         "room_rescheduled",
@@ -82,6 +84,18 @@ const NotificationSchema = new Schema<INotification>(
   },
   { timestamps: true }
 );
+
+const cachedNotificationModel = models.Notification;
+const notificationTypePath = cachedNotificationModel?.schema.path("type") as
+  | { enumValues?: string[] }
+  | undefined;
+if (
+  cachedNotificationModel &&
+  (!notificationTypePath?.enumValues ||
+    !notificationTypePath.enumValues.includes("room_scheduled"))
+) {
+  mongoose.deleteModel("Notification");
+}
 
 export const Notification =
   models.Notification ||

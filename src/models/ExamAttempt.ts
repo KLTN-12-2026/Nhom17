@@ -25,10 +25,18 @@ export interface IViolationLog {
     | "no_face"
     | "looking_away"
     | "window_blur"
+    | "fullscreen_exit"
+    | "devtools_open"
+    | "copy_paste_attempt"
+    | "prohibited_item"
     | "other"; // loai_vi_pham
   violation_time: Date; // thoi_diem
   violation_count: number; // so_lan_vi_pham
   evidence_detail?: string; // chi_tiet_bang_chung (Log hoặc URL ảnh vi phạm)
+  description?: string;
+  review_status: "pending" | "confirmed" | "false_positive";
+  reviewed_at?: Date | null;
+  reviewed_by?: mongoose.Types.ObjectId | null;
 }
 
 export interface IAiAnalysis {
@@ -105,6 +113,10 @@ const ViolationLogSchema = new Schema<IViolationLog>({
       "no_face",
       "looking_away",
       "window_blur",
+      "fullscreen_exit",
+      "devtools_open",
+      "copy_paste_attempt",
+      "prohibited_item",
       "other",
     ],
     required: true,
@@ -121,6 +133,25 @@ const ViolationLogSchema = new Schema<IViolationLog>({
   evidence_detail: {
     type: String,
     default: "",
+  },
+  description: {
+    type: String,
+    default: "",
+    maxlength: 500,
+  },
+  review_status: {
+    type: String,
+    enum: ["pending", "confirmed", "false_positive"],
+    default: "pending",
+  },
+  reviewed_at: {
+    type: Date,
+    default: null,
+  },
+  reviewed_by: {
+    type: Schema.Types.ObjectId,
+    ref: "User",
+    default: null,
   },
 });
 
@@ -289,7 +320,17 @@ ExamAttemptSchema.index(
 );
 
 const cachedAttemptModel = models.ExamAttempt;
-if (cachedAttemptModel && !cachedAttemptModel.schema.path("roadmap_exam_snapshot")) {
+const violationsSubPath = cachedAttemptModel?.schema.path("violations") as
+  | { schema?: Schema }
+  | undefined;
+const violationTypePath = violationsSubPath?.schema?.path("violation_type") as
+  | { enumValues?: string[] }
+  | undefined;
+if (
+  cachedAttemptModel &&
+  (!cachedAttemptModel.schema.path("roadmap_exam_snapshot") ||
+    !violationTypePath?.enumValues?.includes("prohibited_item"))
+) {
   mongoose.deleteModel("ExamAttempt");
 }
 

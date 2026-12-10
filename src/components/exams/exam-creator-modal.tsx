@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import MathText from "@/components/common/math-text";
 
 export interface SubjectItem {
   _id: string;
@@ -1643,7 +1644,7 @@ function ExamCreatorContent({
 
                             {/* Nội dung câu hỏi */}
                             <p className="text-xs font-medium text-slate-800 dark:text-slate-200 mb-2 leading-relaxed">
-                              {q.content}
+                              <MathText text={q.content} />
                             </p>
 
                             {/* 4 đáp án thu gọn */}
@@ -1657,7 +1658,9 @@ function ExamCreatorContent({
                                     }`}
                                 >
                                   <span className="font-bold">{opt.option_label}.</span>
-                                  <span className="truncate">{opt.content}</span>
+                                  <span className="truncate">
+                                    <MathText text={opt.content} />
+                                  </span>
                                 </div>
                               ))}
                             </div>
@@ -2040,7 +2043,7 @@ function ExamCreatorContent({
 
                       {/* Nội dung câu hỏi */}
                       <p className="text-xs font-medium text-slate-800 dark:text-slate-200 mb-2 leading-relaxed">
-                        {q.question_snapshot.content}
+                        <MathText text={q.question_snapshot.content} />
                       </p>
 
                       {/* 4 đáp án */}
@@ -2054,7 +2057,9 @@ function ExamCreatorContent({
                               }`}
                           >
                             <span className="font-bold">{opt.option_label}.</span>
-                            <span className="truncate">{opt.content}</span>
+                            <span className="truncate">
+                              <MathText text={opt.content} />
+                            </span>
                           </div>
                         ))}
                       </div>

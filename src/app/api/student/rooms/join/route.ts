@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 import { z } from "zod";
 import { connectDB } from "@/lib/db";
 import { checkApiAuthorization } from "@/lib/auth-guards";
-import { ExamAttempt, ExamRoom } from "@/models";
+import { ExamAttempt, ExamRoom, LearningProgress, Order } from "@/models";
 import { finalizeRoomAndPendingAttempts } from "@/lib/exam-grading";
 
 const joinRoomSchema = z.object({
@@ -12,6 +12,18 @@ const joinRoomSchema = z.object({
     .trim()
     .min(1, "Vui lòng nhập mã phòng thi")
     .max(20, "Mã phòng thi không hợp lệ"),
+  action: z.enum(["preflight", "join"]).default("join"),
+  camera_status: z
+    .enum([
+      "camera",
+      "demo",
+      "no_device",
+      "permission_denied",
+      "busy",
+      "unsupported",
+      "skipped",
+    ])
+    .optional(),
 });
 
 /**
@@ -39,7 +51,7 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json();
-    const { room_code } = joinRoomSchema.parse(body);
+    const { room_code, action, camera_status } = joinRoomSchema.parse(body);
     const normalizedCode = room_code.trim().toUpperCase();
 
     await connectDB();
@@ -67,6 +79,44 @@ export async function POST(request: Request) {
     })
       .select("_id status score total_correct total_wrong submit_time")
       .lean();
+
+    if (action === "preflight") {
+      if (
+        existingAttempt &&
+        ["submitted", "timed_out", "revoked"].includes(existingAttempt.status)
+      ) {
+        return NextResponse.json({
+          success: true,
+          already_submitted: true,
+          room_id: String(roomDoc._id),
+          room_status: roomDoc.status,
+          attempt_id: String(existingAttempt._id),
+        });
+      }
+
+      if (roomDoc.status === "finished") {
+        return NextResponse.json(
+          { success: false, message: "Ca thi này đã kết thúc." },
+          { status: 400 }
+        );
+      }
+
+      const isCameraRequired =
+        roomDoc.require_camera ?? roomDoc.camera_required ?? true;
+
+      return NextResponse.json({
+        success: true,
+        preflight_required: true,
+        room_id: String(roomDoc._id),
+        room: {
+          _id: String(roomDoc._id),
+          room_code: roomDoc.room_code,
+          status: roomDoc.status,
+          camera_required: isCameraRequired,
+          demo_mode: Boolean(roomDoc.demo_mode),
+        },
+      });
+    }
 
     if (
       existingAttempt &&
@@ -102,23 +152,64 @@ export async function POST(request: Request) {
       );
     }
 
-    // Kiểm tra quyền dự thi: nếu phòng có danh sách mời thì chỉ học viên được mời mới được vào
-    if (
+    // Kiểm tra quyền dự thi: cho phép học viên thuộc danh sách mời HOẶC đã đăng ký lộ trình gắn với phòng
+    const hasInvitedList =
       Array.isArray(roomDoc.invited_students) &&
-      roomDoc.invited_students.length > 0
-    ) {
-      const isInvited = roomDoc.invited_students.some(
-        (id: mongoose.Types.ObjectId) => String(id) === String(userObjId)
-      );
-      if (!isInvited) {
+      roomDoc.invited_students.length > 0;
+    const hasRoadmap = Boolean(roomDoc.roadmap_id);
+
+    if (hasInvitedList || hasRoadmap) {
+      const isInvited =
+        hasInvitedList &&
+        roomDoc.invited_students.some(
+          (id: mongoose.Types.ObjectId) => String(id) === String(userObjId)
+        );
+      let isEnrolledInRoadmap = false;
+      if (!isInvited && hasRoadmap) {
+        const [progressExists, completedOrderExists] = await Promise.all([
+          LearningProgress.exists({
+            roadmap_id: roomDoc.roadmap_id,
+            user_id: userObjId,
+          }),
+          Order.exists({
+            roadmap_id: roomDoc.roadmap_id,
+            user_id: userObjId,
+            status: "completed",
+          }),
+        ]);
+        isEnrolledInRoadmap = Boolean(progressExists || completedOrderExists);
+      }
+
+      if (!isInvited && !isEnrolledInRoadmap) {
         return NextResponse.json(
           {
             success: false,
-            message: "Bạn không nằm trong danh sách dự thi của phòng này.",
+            message: hasRoadmap
+              ? "Bạn cần đăng ký lộ trình tương ứng hoặc nằm trong danh sách mời để tham gia phòng thi này."
+              : "Bạn không nằm trong danh sách dự thi của phòng này.",
           },
           { status: 403 }
         );
       }
+    }
+
+    const isCameraRequired =
+      roomDoc.require_camera ?? roomDoc.camera_required ?? true;
+    const cameraStatusAccepted =
+      camera_status === "camera" ||
+      (!isCameraRequired &&
+        (camera_status === "skipped" ||
+          (roomDoc.demo_mode && camera_status === "demo")));
+    if (!cameraStatusAccepted) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: isCameraRequired
+            ? "Kiểm tra và kết nối webcam thật trước khi vào phòng thi."
+            : "Hoàn tất kiểm tra camera hoặc chọn tùy chọn Demo trước khi vào phòng.",
+        },
+        { status: 400 }
+      );
     }
 
     const now = new Date();
@@ -142,12 +233,14 @@ export async function POST(request: Request) {
         roomDoc.candidates[candidateIdx].connection_status = "connected";
       }
       roomDoc.candidates[candidateIdx].last_seen_at = now;
+      roomDoc.candidates[candidateIdx].camera_status = camera_status;
     } else {
       roomDoc.candidates.push({
         user_id: userObjId,
         joined_at: now,
         last_seen_at: now,
         connection_status: "connected",
+        camera_status,
       });
     }
 
@@ -185,6 +278,11 @@ export async function POST(request: Request) {
             status: populatedRoom.status,
             start_time: populatedRoom.start_time,
             end_time: populatedRoom.end_time,
+            camera_required:
+              populatedRoom.require_camera ??
+              populatedRoom.camera_required ??
+              true,
+            demo_mode: Boolean(populatedRoom.demo_mode),
             teacher_id: populatedRoom.teacher_id,
             exam_id: populatedRoom.exam_id,
             candidates_count: roomDoc.candidates.length,

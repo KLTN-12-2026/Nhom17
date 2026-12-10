@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo } from "react";
 import Link from "next/link";
+import MathText from "@/components/common/math-text";
 import RoadmapSourceSelect, { type RoadmapSourceOption } from "./roadmap-source-select";
 import {
   parseQuestionsFromText,
@@ -1161,7 +1162,7 @@ export default function QuestionCreationModal({
                         </div>
 
                         <p className="font-medium text-slate-900 dark:text-slate-100 mb-2 leading-relaxed">
-                          {q.content}
+                          <MathText text={q.content} />
                         </p>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
@@ -1175,7 +1176,8 @@ export default function QuestionCreationModal({
                               }`}
                             >
                               <span>
-                                <strong>{opt.option_label}.</strong> {opt.content || "(Trống)"}
+                                <strong>{opt.option_label}.</strong>{" "}
+                                {opt.content ? <MathText text={opt.content} /> : "(Trống)"}
                               </span>
                               {opt.is_correct && <span className="text-emerald-700 dark:text-emerald-400 font-bold">✓</span>}
                             </div>
@@ -1184,31 +1186,38 @@ export default function QuestionCreationModal({
 
                         {q.explanation && (
                           <div className="mt-2 text-[11px] text-slate-500 italic">
-                            Lời giải: {q.explanation}
+                            Lời giải: <MathText text={q.explanation} />
                           </div>
                         )}
                       </div>
                     ))}
                   </div>
 
-                  <div className="sticky bottom-0 z-10 bg-white dark:bg-slate-900 pt-3 pb-1 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-2 -mx-4 sm:-mx-5 px-4 sm:px-5 mt-3">
-                    <button
-                      type="button"
-                      onClick={() => setParsedQuestions([])}
-                      className="px-3.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
-                    >
-                      Xóa danh sách xem trước
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleSaveImported}
-                      disabled={isSavingImport || parsedQuestions.filter((q) => q.selected && q.isValid).length === 0}
-                      className="px-4 py-1.5 text-xs font-medium text-white bg-slate-900 dark:bg-white dark:text-slate-900 hover:opacity-90 disabled:opacity-50 rounded-lg cursor-pointer"
-                    >
-                      {isSavingImport
-                        ? "Đang lưu..."
-                        : `Nạp ${parsedQuestions.filter((q) => q.selected && q.isValid).length} câu hợp lệ vào kho`}
-                    </button>
+                  <div className="sticky bottom-0 z-10 bg-white dark:bg-slate-900 pt-3 pb-1 border-t border-slate-100 dark:border-slate-800 space-y-2 -mx-4 sm:-mx-5 px-4 sm:px-5 mt-3">
+                    {importError && (
+                      <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+                        {importError}
+                      </p>
+                    )}
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setParsedQuestions([])}
+                        className="px-3.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+                      >
+                        Xóa danh sách xem trước
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleSaveImported}
+                        disabled={isSavingImport || parsedQuestions.filter((q) => q.selected && q.isValid).length === 0}
+                        className="px-4 py-1.5 text-xs font-medium text-white bg-slate-900 dark:bg-white dark:text-slate-900 hover:opacity-90 disabled:opacity-50 rounded-lg cursor-pointer"
+                      >
+                        {isSavingImport
+                          ? "Đang lưu..."
+                          : `Nạp ${parsedQuestions.filter((q) => q.selected && q.isValid).length} câu hợp lệ vào kho`}
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}
@@ -1589,7 +1598,7 @@ export default function QuestionCreationModal({
                         </div>
 
                         <p className="font-medium text-xs text-slate-900 dark:text-slate-100 mb-2 leading-relaxed">
-                          {q.content}
+                          <MathText text={q.content} />
                         </p>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 mb-2">
@@ -1603,7 +1612,7 @@ export default function QuestionCreationModal({
                               }`}
                             >
                               <span>
-                                <strong>{opt.option_label}.</strong> {opt.content}
+                                <strong>{opt.option_label}.</strong> <MathText text={opt.content} />
                               </span>
                               {opt.is_correct && <span className="text-emerald-700 font-bold">✓ Đáp án đúng</span>}
                             </div>
@@ -1612,31 +1621,38 @@ export default function QuestionCreationModal({
 
                         {q.explanation && (
                           <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/40 text-[11px] text-slate-500">
-                            <strong>Lời giải:</strong> {q.explanation}
+                            <strong>Lời giải:</strong> <MathText text={q.explanation} />
                           </div>
                         )}
                       </div>
                     ))}
                   </div>
 
-                  <div className="sticky bottom-0 z-10 bg-white dark:bg-slate-900 pt-3 pb-1 border-t border-slate-100 dark:border-slate-800 flex justify-between items-center -mx-4 sm:-mx-5 px-4 sm:px-5 mt-3">
-                    <button
-                      type="button"
-                      onClick={() => setAiStep("input")}
-                      className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
-                    >
-                      ← Nhập tài liệu khác
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleSaveAiQuestions}
-                      disabled={isAiSaving || aiGeneratedQuestions.filter((q) => q.selected).length === 0}
-                      className="px-5 py-2.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 disabled:opacity-50 rounded-xl cursor-pointer shadow-xs transition"
-                    >
-                      {isAiSaving
-                        ? "Đang lưu..."
-                        : `Lưu ${aiGeneratedQuestions.filter((q) => q.selected).length} câu đã chọn vào kho`}
-                    </button>
+                  <div className="sticky bottom-0 z-10 bg-white dark:bg-slate-900 pt-3 pb-1 border-t border-slate-100 dark:border-slate-800 space-y-2 -mx-4 sm:-mx-5 px-4 sm:px-5 mt-3">
+                    {aiError && (
+                      <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+                        {aiError}
+                      </p>
+                    )}
+                    <div className="flex justify-between items-center">
+                      <button
+                        type="button"
+                        onClick={() => setAiStep("input")}
+                        className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
+                      >
+                        ← Nhập tài liệu khác
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleSaveAiQuestions}
+                        disabled={isAiSaving || aiGeneratedQuestions.filter((q) => q.selected).length === 0}
+                        className="px-5 py-2.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 disabled:opacity-50 rounded-xl cursor-pointer shadow-xs transition"
+                      >
+                        {isAiSaving
+                          ? "Đang lưu..."
+                          : `Lưu ${aiGeneratedQuestions.filter((q) => q.selected).length} câu đã chọn vào kho`}
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}
