@@ -794,11 +794,7 @@ export default function QuestionBankManager({
                 <button
                   type="button"
                   onClick={handleBackToTopics}
-                  className={`inline-flex items-center gap-1.5 hover:text-slate-900 dark:hover:text-white transition cursor-pointer ${
-                    viewLevel === "topics"
-                      ? "text-slate-900 dark:text-white font-semibold"
-                      : ""
-                  }`}
+                  className="inline-flex items-center gap-1.5 hover:text-slate-900 dark:hover:text-white transition cursor-pointer"
                 >
                   <span>{selectedSubject.subject_name}</span>
                 </button>
