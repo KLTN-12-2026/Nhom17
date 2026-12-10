@@ -15,7 +15,6 @@ export default async function StudentPracticeHistoryPage() {
     <RoleDashboardShell
       user={user}
       title="Lịch Sử Làm Bài & Tiến Độ Học Tập"
-      subtitle="Theo dõi toàn bộ kết quả thi phòng trực tuyến và lịch sử tự luyện đề theo chủ đề"
       actions={
         <Link
           href="/student/practice"

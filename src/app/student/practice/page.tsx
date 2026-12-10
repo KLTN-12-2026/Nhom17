@@ -39,7 +39,6 @@ export default async function StudentPracticePage({
     <RoleDashboardShell
       user={user}
       title="Ôn Tập Kiến Thức Theo Chuyên Đề"
-      subtitle="Lựa chọn môn học & dạng bài, làm trắc nghiệm tự luyện không áp lực và nhận giải thích chi tiết tức thì"
       actions={
         <Link
           href="/student/practice/history"
