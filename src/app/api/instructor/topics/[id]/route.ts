@@ -97,20 +97,6 @@ export async function PUT(request: Request, context: RouteParams) {
       );
     }
 
-    // Kiểm tra quyền sở hữu: Chỉ người tạo mới được sửa
-    if (
-      topic.created_by &&
-      topic.created_by.toString() !== user?.id
-    ) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: "Bạn không có quyền chỉnh sửa chuyên đề này vì nó được tạo bởi giáo viên khác.",
-        },
-        { status: 403 }
-      );
-    }
-
     const oldLevel = topic.level || 1;
     let newParentId: string | null = topic.parent_id ? String(topic.parent_id) : null;
     let newLevel = oldLevel;
@@ -249,20 +235,6 @@ export async function DELETE(request: Request, context: RouteParams) {
         {
           success: false,
           message: "Danh mục hoặc chuyên đề này đã bị Admin khóa, không thể xóa.",
-        },
-        { status: 403 }
-      );
-    }
-
-    // Kiểm tra quyền sở hữu: Chỉ người tạo mới được xóa
-    if (
-      topic.created_by &&
-      topic.created_by.toString() !== user?.id
-    ) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: "Bạn không có quyền xóa chuyên đề này vì nó được tạo bởi giáo viên khác.",
         },
         { status: 403 }
       );

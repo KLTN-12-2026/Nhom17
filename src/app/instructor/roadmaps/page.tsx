@@ -22,8 +22,8 @@ export default async function InstructorRoadmapsPage() {
   return (
     <RoleDashboardShell
       user={user}
-      title="Quản lý lộ trình học"
-      subtitle="Đóng gói chuyên đề, tài liệu và đề thi thành hành trình học có thể xuất bản miễn phí hoặc thu phí"
+      title="Quản lý lộ trình"
+      hideRoleSubtitle
     >
       <RoadmapManagerView />
     </RoleDashboardShell>
