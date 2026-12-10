@@ -31,8 +31,10 @@ type ReportExam = {
 type ReportRoom = {
   _id: mongoose.Types.ObjectId;
   room_code: string;
-  status: "waiting" | "in_progress" | "finished";
+  status: "waiting" | "in_progress" | "finished" | "cancelled";
   candidates: Array<{ user_id: mongoose.Types.ObjectId }>;
+  invited_students?: Array<string | mongoose.Types.ObjectId>;
+  roadmap_id?: mongoose.Types.ObjectId | null;
   exam_id: mongoose.Types.ObjectId;
   teacher_id: mongoose.Types.ObjectId;
 };
@@ -119,8 +121,8 @@ export async function GET(request: Request) {
         );
       }
       await finalizeAllExpiredRooms({ exam_id: exam._id });
-      rooms = await ExamRoom.find({ exam_id: exam._id })
-        .select("_id room_code status candidates exam_id teacher_id")
+      rooms = await ExamRoom.find({ exam_id: exam._id, status: { $ne: "cancelled" } })
+        .select("_id room_code status candidates invited_students roadmap_id exam_id teacher_id")
         .lean<ReportRoom[]>();
     }
 
@@ -146,12 +148,34 @@ export async function GET(request: Request) {
     };
     const roadmaps = await Roadmap.find(roadmapFilter).select("_id").lean();
     const roadmapIds = roadmaps.map((roadmap) => roadmap._id);
-    const enrollments = roadmapIds.length
-      ? await LearningProgress.find({ roadmap_id: { $in: roadmapIds } })
-          .select("user_id")
-          .lean()
-      : [];
-    const rosterIds = [...new Set(enrollments.map((entry) => String(entry.user_id)))];
+    const roomRoadmapEnrollments =
+      scope === "room" && targetRoom?.roadmap_id
+        ? await LearningProgress.find({ roadmap_id: targetRoom.roadmap_id })
+            .select("user_id")
+            .lean()
+        : [];
+    const invitedRosterIds =
+      scope === "room"
+        ? [
+            ...new Set([
+              ...(Array.isArray(targetRoom?.invited_students)
+                ? targetRoom.invited_students.map((studentId) => String(studentId))
+                : []),
+              ...roomRoadmapEnrollments.map((entry) => String(entry.user_id)),
+            ]),
+          ]
+        : [];
+    const enrollments =
+      invitedRosterIds.length === 0 && roadmapIds.length
+        ? await LearningProgress.find({ roadmap_id: { $in: roadmapIds } })
+            .select("user_id")
+            .lean()
+        : [];
+    const rosterIds =
+      invitedRosterIds.length > 0
+        ? invitedRosterIds
+        : [...new Set(enrollments.map((entry) => String(entry.user_id)))];
+    const hasRoster = invitedRosterIds.length > 0 || roadmaps.length > 0;
     const completedRoomIds = rooms
       .filter((room) => room.status === "finished")
       .map((room) => room._id);
@@ -226,7 +250,7 @@ export async function GET(request: Request) {
 
     const attendanceComplete =
       rooms.length > 0 && rooms.every((room) => room.status === "finished");
-    const absentees = attendanceComplete && roadmaps.length > 0
+    const absentees = attendanceComplete && hasRoster
       ? Math.max(0, rosterIds.filter((studentId) => !presentStudentIds.has(studentId)).length)
       : null;
     const participantIds = new Set([
@@ -319,11 +343,11 @@ export async function GET(request: Request) {
         room_status: targetRoom?.status ?? null,
         max_score: maxScore,
         pass_score: passScore,
-        roster_available: roadmaps.length > 0,
+        roster_available: hasRoster,
         roster_size: rosterIds.length,
-        roster_roadmap_count: roadmaps.length,
+        roster_roadmap_count: invitedRosterIds.length > 0 ? 0 : roadmaps.length,
         denominator: {
-          registered: roadmaps.length > 0 ? rosterIds.length : null,
+          registered: hasRoster ? rosterIds.length : null,
           scored: scoreCount,
           ungraded: pendingStudentIds.size,
           absent: absentees,

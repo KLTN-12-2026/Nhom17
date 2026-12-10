@@ -1,6 +1,9 @@
 "use client";
 
 import React, { useState, useMemo } from "react";
+import Link from "next/link";
+import MathText from "@/components/common/math-text";
+import RoadmapSourceSelect, { type RoadmapSourceOption } from "./roadmap-source-select";
 import {
   parseQuestionsFromText,
   parseQuestionsFromExcel,
@@ -43,9 +46,11 @@ interface QuestionCreationModalProps {
   onClose: () => void;
   subjects: SubjectItem[];
   topics: TopicItem[];
+  roadmaps?: RoadmapSourceOption[];
   currentSubjectId?: string;
   defaultTopicId?: string;
   defaultTab?: "manual" | "file" | "ai";
+  showSpecializationLink?: boolean;
   onSuccess: () => void;
 }
 
@@ -54,19 +59,25 @@ export default function QuestionCreationModal({
   onClose,
   subjects,
   topics,
+  roadmaps = [],
   currentSubjectId,
   defaultTopicId = "",
   defaultTab = "manual",
+  showSpecializationLink = false,
   onSuccess,
 }: QuestionCreationModalProps) {
   const [activeTab, setActiveTab] = useState<"manual" | "file" | "ai">(defaultTab);
 
   // 1. Xác định môn học đang chọn (Ưu tiên: currentSubjectId -> môn chứa defaultTopicId -> môn đầu tiên)
   const [activeSubjectId, setActiveSubjectId] = useState<string>(() => {
-    if (currentSubjectId) return String(currentSubjectId);
+    if (currentSubjectId && subjects.some((subject) => String(subject._id) === String(currentSubjectId))) {
+      return String(currentSubjectId);
+    }
     if (defaultTopicId) {
       const found = topics.find((t) => String(t._id) === String(defaultTopicId));
-      if (found) return String(found.subject_id);
+      if (found && subjects.some((subject) => String(subject._id) === String(found.subject_id))) {
+        return String(found.subject_id);
+      }
     }
     return subjects[0]?._id ? String(subjects[0]._id) : "";
   });
@@ -151,6 +162,7 @@ export default function QuestionCreationModal({
 
   // Bộ chuyển đổi Môn học
   const handleSubjectChange = (newSubId: string) => {
+    if (newSubId === activeSubjectId) return;
     setActiveSubjectId(newSubId);
     const subTopics = topics.filter((t) => String(t.subject_id) === String(newSubId));
     const idSet = new Set(subTopics.map((t) => String(t._id)));
@@ -158,7 +170,7 @@ export default function QuestionCreationModal({
     const newRootId = firstRoot?._id || "";
     setSelectedRootId(newRootId);
     const firstChild = subTopics.find((t) => String(t.parent_id) === String(newRootId));
-    setSelectedTopicId(firstChild?._id || newRootId);
+    handleLessonChange(firstChild?._id || newRootId);
   };
 
   // Bộ chuyển đổi Chương lớn
@@ -167,15 +179,19 @@ export default function QuestionCreationModal({
     const kids = childrenMap.get(String(newRootId)) || [];
     kids.sort((a, b) => a.topic_name.localeCompare(b.topic_name, "vi"));
     if (kids.length > 0) {
-      setSelectedTopicId(kids[0]._id);
+      handleLessonChange(kids[0]._id);
     } else {
-      setSelectedTopicId(newRootId);
+      handleLessonChange(newRootId);
     }
   };
 
   // Bộ chuyển đổi Bài học cụ thể
   const handleLessonChange = (newTopicId: string) => {
+    if (newTopicId === selectedTopicId) return;
     setSelectedTopicId(newTopicId);
+    setAiGeneratedQuestions([]);
+    setAiStep("input");
+    setAiError("");
   };
 
   // =========================================================================
@@ -184,6 +200,9 @@ export default function QuestionCreationModal({
   const [manualContent, setManualContent] = useState("");
   const [manualDifficulty, setManualDifficulty] = useState<"easy" | "medium" | "hard">("medium");
   const [accessScope, setAccessScope] = useState<"public" | "roadmap_only">("public");
+  const [roadmapSourceId, setRoadmapSourceId] = useState("");
+  const sourceRoadmapId = roadmaps.some((roadmap) => roadmap._id === roadmapSourceId && roadmap.subject_id === activeSubjectId)
+    ? roadmapSourceId : undefined;
   const [manualStatus, setManualStatus] = useState<"public" | "private">("public");
   const [manualExplanation, setManualExplanation] = useState("");
   const [manualOptions, setManualOptions] = useState<Option[]>([
@@ -247,6 +266,7 @@ export default function QuestionCreationModal({
           explanation: manualExplanation.trim(),
           is_ai_generated: false,
           access_scope: accessScope,
+          source_roadmap_id: sourceRoadmapId,
           options: manualOptions,
         }),
       });
@@ -398,6 +418,7 @@ export default function QuestionCreationModal({
           topic_id: selectedTopicId,
           is_ai_generated: false,
           access_scope: accessScope,
+          source_roadmap_id: sourceRoadmapId,
           status: importStatus,
           questions: validSelected.map((q) => ({
             content: q.content,
@@ -562,6 +583,7 @@ export default function QuestionCreationModal({
           topic_id: selectedTopicId,
           is_ai_generated: true,
           access_scope: accessScope,
+          source_roadmap_id: sourceRoadmapId,
           status: aiStatus,
           questions: selectedList.map((q) => ({
             content: q.content,
@@ -591,6 +613,8 @@ export default function QuestionCreationModal({
     }
   };
 
+  const isChangingTargetDisabled = manualSubmitting || isSavingImport || isAiGenerating || isAiSaving;
+
   if (!isOpen) return null;
 
   return (
@@ -618,24 +642,30 @@ export default function QuestionCreationModal({
         {/* Target Topic Selection Bar (Phân tầng liên hoàn: Môn -> Chương -> Bài) */}
         <div className="px-4 sm:px-5 py-2.5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 flex flex-wrap items-center gap-3 shrink-0 text-xs">
           {/* 1. Môn học */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            <span className="font-semibold text-slate-600 dark:text-slate-400">Môn:</span>
-            {subjects.length > 1 ? (
+          <div className="space-y-1">
+            <label className="flex items-center gap-1.5 font-semibold text-slate-600 dark:text-slate-400">
+              Môn học
               <select
                 value={activeSubjectId}
                 onChange={(e) => handleSubjectChange(e.target.value)}
-                className="text-xs py-1 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-semibold focus:outline-none focus:border-slate-400 cursor-pointer shadow-2xs"
+                disabled={subjects.length < 2 || isChangingTargetDisabled}
+                className="min-w-36 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:disabled:bg-slate-900"
               >
+                {subjects.length === 0 && <option value="">Chưa có môn học</option>}
                 {subjects.map((sub) => (
                   <option key={sub._id} value={sub._id}>
                     {sub.subject_name}
                   </option>
                 ))}
               </select>
-            ) : (
-              <span className="font-semibold text-slate-900 dark:text-white px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
-                {subjects.find((s) => String(s._id) === String(activeSubjectId))?.subject_name || "Môn học"}
-              </span>
+            </label>
+            {showSpecializationLink && (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {subjects.length === 1 ? "Bạn có 1 môn đã được duyệt." : "Danh sách chỉ hiện môn đã được duyệt."}{" "}
+                <Link href="/instructor/profile#chuyen-mon-giao-vien" className="underline">
+                  Xem chuyên môn
+                </Link>
+              </p>
             )}
           </div>
 
@@ -647,6 +677,7 @@ export default function QuestionCreationModal({
             <select
               value={selectedRootId}
               onChange={(e) => handleChapterChange(e.target.value)}
+              disabled={rootChapters.length === 0 || isChangingTargetDisabled}
               className="w-full text-xs py-1 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-medium focus:outline-none focus:border-slate-400 cursor-pointer shadow-2xs truncate"
             >
               {rootChapters.length > 0 ? (
@@ -670,8 +701,10 @@ export default function QuestionCreationModal({
                 <select
                   value={selectedTopicId}
                   onChange={(e) => handleLessonChange(e.target.value)}
+                  disabled={isChangingTargetDisabled}
                   className="w-full text-xs py-1 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-medium focus:outline-none focus:border-slate-400 cursor-pointer shadow-2xs truncate"
                 >
+                  <option value={selectedRootId}>Cả chương</option>
                   {currentChapterLessons.map((lesson) => (
                     <option key={lesson._id} value={lesson._id}>
                       {lesson.label}
@@ -696,6 +729,8 @@ export default function QuestionCreationModal({
               <option value="public">Công khai (Demo / Tự luyện miễn phí)</option>
               <option value="roadmap_only">Độc quyền Lộ trình (Mở khi mua)</option>
             </select>
+            {accessScope === "roadmap_only" && <RoadmapSourceSelect roadmaps={roadmaps} subjectId={activeSubjectId}
+              value={sourceRoadmapId ?? ""} onChange={setRoadmapSourceId} />}
           </div>
         </div>
 
@@ -1127,7 +1162,7 @@ export default function QuestionCreationModal({
                         </div>
 
                         <p className="font-medium text-slate-900 dark:text-slate-100 mb-2 leading-relaxed">
-                          {q.content}
+                          <MathText text={q.content} />
                         </p>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
@@ -1141,7 +1176,8 @@ export default function QuestionCreationModal({
                               }`}
                             >
                               <span>
-                                <strong>{opt.option_label}.</strong> {opt.content || "(Trống)"}
+                                <strong>{opt.option_label}.</strong>{" "}
+                                {opt.content ? <MathText text={opt.content} /> : "(Trống)"}
                               </span>
                               {opt.is_correct && <span className="text-emerald-700 dark:text-emerald-400 font-bold">✓</span>}
                             </div>
@@ -1150,31 +1186,38 @@ export default function QuestionCreationModal({
 
                         {q.explanation && (
                           <div className="mt-2 text-[11px] text-slate-500 italic">
-                            Lời giải: {q.explanation}
+                            Lời giải: <MathText text={q.explanation} />
                           </div>
                         )}
                       </div>
                     ))}
                   </div>
 
-                  <div className="sticky bottom-0 z-10 bg-white dark:bg-slate-900 pt-3 pb-1 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-2 -mx-4 sm:-mx-5 px-4 sm:px-5 mt-3">
-                    <button
-                      type="button"
-                      onClick={() => setParsedQuestions([])}
-                      className="px-3.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
-                    >
-                      Xóa danh sách xem trước
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleSaveImported}
-                      disabled={isSavingImport || parsedQuestions.filter((q) => q.selected && q.isValid).length === 0}
-                      className="px-4 py-1.5 text-xs font-medium text-white bg-slate-900 dark:bg-white dark:text-slate-900 hover:opacity-90 disabled:opacity-50 rounded-lg cursor-pointer"
-                    >
-                      {isSavingImport
-                        ? "Đang lưu..."
-                        : `Nạp ${parsedQuestions.filter((q) => q.selected && q.isValid).length} câu hợp lệ vào kho`}
-                    </button>
+                  <div className="sticky bottom-0 z-10 bg-white dark:bg-slate-900 pt-3 pb-1 border-t border-slate-100 dark:border-slate-800 space-y-2 -mx-4 sm:-mx-5 px-4 sm:px-5 mt-3">
+                    {importError && (
+                      <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+                        {importError}
+                      </p>
+                    )}
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setParsedQuestions([])}
+                        className="px-3.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+                      >
+                        Xóa danh sách xem trước
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleSaveImported}
+                        disabled={isSavingImport || parsedQuestions.filter((q) => q.selected && q.isValid).length === 0}
+                        className="px-4 py-1.5 text-xs font-medium text-white bg-slate-900 dark:bg-white dark:text-slate-900 hover:opacity-90 disabled:opacity-50 rounded-lg cursor-pointer"
+                      >
+                        {isSavingImport
+                          ? "Đang lưu..."
+                          : `Nạp ${parsedQuestions.filter((q) => q.selected && q.isValid).length} câu hợp lệ vào kho`}
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}
@@ -1555,7 +1598,7 @@ export default function QuestionCreationModal({
                         </div>
 
                         <p className="font-medium text-xs text-slate-900 dark:text-slate-100 mb-2 leading-relaxed">
-                          {q.content}
+                          <MathText text={q.content} />
                         </p>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 mb-2">
@@ -1569,7 +1612,7 @@ export default function QuestionCreationModal({
                               }`}
                             >
                               <span>
-                                <strong>{opt.option_label}.</strong> {opt.content}
+                                <strong>{opt.option_label}.</strong> <MathText text={opt.content} />
                               </span>
                               {opt.is_correct && <span className="text-emerald-700 font-bold">✓ Đáp án đúng</span>}
                             </div>
@@ -1578,31 +1621,38 @@ export default function QuestionCreationModal({
 
                         {q.explanation && (
                           <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/40 text-[11px] text-slate-500">
-                            <strong>Lời giải:</strong> {q.explanation}
+                            <strong>Lời giải:</strong> <MathText text={q.explanation} />
                           </div>
                         )}
                       </div>
                     ))}
                   </div>
 
-                  <div className="sticky bottom-0 z-10 bg-white dark:bg-slate-900 pt-3 pb-1 border-t border-slate-100 dark:border-slate-800 flex justify-between items-center -mx-4 sm:-mx-5 px-4 sm:px-5 mt-3">
-                    <button
-                      type="button"
-                      onClick={() => setAiStep("input")}
-                      className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
-                    >
-                      ← Nhập tài liệu khác
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleSaveAiQuestions}
-                      disabled={isAiSaving || aiGeneratedQuestions.filter((q) => q.selected).length === 0}
-                      className="px-5 py-2.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 disabled:opacity-50 rounded-xl cursor-pointer shadow-xs transition"
-                    >
-                      {isAiSaving
-                        ? "Đang lưu..."
-                        : `Lưu ${aiGeneratedQuestions.filter((q) => q.selected).length} câu đã chọn vào kho`}
-                    </button>
+                  <div className="sticky bottom-0 z-10 bg-white dark:bg-slate-900 pt-3 pb-1 border-t border-slate-100 dark:border-slate-800 space-y-2 -mx-4 sm:-mx-5 px-4 sm:px-5 mt-3">
+                    {aiError && (
+                      <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+                        {aiError}
+                      </p>
+                    )}
+                    <div className="flex justify-between items-center">
+                      <button
+                        type="button"
+                        onClick={() => setAiStep("input")}
+                        className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
+                      >
+                        ← Nhập tài liệu khác
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleSaveAiQuestions}
+                        disabled={isAiSaving || aiGeneratedQuestions.filter((q) => q.selected).length === 0}
+                        className="px-5 py-2.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 disabled:opacity-50 rounded-xl cursor-pointer shadow-xs transition"
+                      >
+                        {isAiSaving
+                          ? "Đang lưu..."
+                          : `Lưu ${aiGeneratedQuestions.filter((q) => q.selected).length} câu đã chọn vào kho`}
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}

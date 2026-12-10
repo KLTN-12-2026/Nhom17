@@ -6,6 +6,7 @@ import {
   getApprovedSubjectIdsForUser,
 } from "@/lib/specialization-guard";
 import { NextResponse } from "next/server";
+import { resolveRoadmapQuestionSource } from "@/lib/roadmap-question-source";
 
 interface IncomingQuestion {
   content: string;
@@ -137,7 +138,15 @@ export async function POST(request: Request) {
       if (specError) return specError;
     }
 
-    const createdQuestions = await Question.insertMany(validatedDocs);
+    const exclusiveTopics = validatedDocs.filter((doc) => doc.access_scope === "roadmap_only").map((doc) => String(doc.topic_id));
+    const source = exclusiveTopics.length
+      ? await resolveRoadmapQuestionSource(user, body.source_roadmap_id, exclusiveTopics)
+      : null;
+    if (source?.error) return source.error;
+    const createdQuestions = await Question.insertMany(validatedDocs.map((doc) => ({
+      ...doc,
+      source_roadmap_id: doc.access_scope === "roadmap_only" ? source?.sourceId : null,
+    })));
 
     return NextResponse.json({
       success: true,

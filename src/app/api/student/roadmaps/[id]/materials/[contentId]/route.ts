@@ -1,12 +1,18 @@
-import { readFile } from "node:fs/promises";
 import path from "node:path";
 import mongoose from "mongoose";
 import { NextResponse } from "next/server";
 import { checkApiAuthorization } from "@/lib/auth-guards";
 import { connectDB } from "@/lib/db";
-import { getRoadmapMaterialFilename } from "@/lib/roadmap-files";
+import {
+  getRoadmapMaterialFilename,
+  readRoadmapMaterialFile,
+} from "@/lib/roadmap-files";
 import { getRoadmapContents } from "@/lib/roadmaps";
-import { LearningProgress, Order, Roadmap } from "@/models";
+import { LearningProgress, Order, Roadmap, StudyMaterial } from "@/models";
+import { getChapterItemAccess } from "@/lib/roadmap-chapters";
+import { canInlinePreview, readStudyMaterialFile } from "@/lib/material-files";
+import { buildMaterialPreviewPayload } from "@/lib/material-preview";
+import { getReadableStudyMaterials } from "@/lib/study-material-access";
 
 export const runtime = "nodejs";
 
@@ -31,20 +37,6 @@ function isMissingFile(error: unknown) {
     error instanceof Error &&
     "code" in error &&
     error.code === "ENOENT"
-  );
-}
-
-async function readMaterial(filename: string) {
-  const privatePath = path.join(process.cwd(), "uploads", "roadmaps", filename);
-  try {
-    return await readFile(privatePath);
-  } catch (error) {
-    if (!isMissingFile(error)) throw error;
-  }
-
-  // Previously uploaded materials were stored in public/uploads/roadmaps.
-  return readFile(
-    path.join(process.cwd(), "public", "uploads", "roadmaps", filename),
   );
 }
 
@@ -109,16 +101,28 @@ export async function GET(request: Request, { params }: RouteContext) {
     const filename = content
       ? getRoadmapMaterialFilename(content.resource_url || "")
       : null;
-    if (!content || !filename) {
+    if (!content || (!filename && !content.study_material_id)) {
       return NextResponse.json(
         { success: false, message: "Không tìm thấy tài liệu trong lộ trình." },
         { status: 404 },
       );
     }
 
-    const file = await readMaterial(filename);
-    const extension = path.extname(filename).toLowerCase();
-    const downloadName = (content.file_name || filename)
+    if (roadmap.chapter_unlocking) {
+      const access = await getChapterItemAccess(roadmap, userId, contentId);
+      if ("status" in access) return NextResponse.json({ success: false, message: access.message }, { status: access.status });
+    }
+    const sharedMaterial = content.study_material_id
+      ? await StudyMaterial.findOne({ _id: content.study_material_id, subject_id: roadmap.subject_id }).lean()
+      : null;
+    if (content.study_material_id && (!sharedMaterial || !(await getReadableStudyMaterials(user, [sharedMaterial])).length)) {
+      return NextResponse.json({ success: false, message: "Tài liệu chương trình học hiện không khả dụng." }, { status: 404 });
+    }
+
+    const file = sharedMaterial
+      ? await readStudyMaterialFile(sharedMaterial.stored_name)
+      : await readRoadmapMaterialFile(filename!, Boolean(roadmap.chapter_unlocking));
+    const downloadName = (sharedMaterial?.file_name || content.file_name || filename || "tai-lieu")
       .replace(/[\r\n]/g, "")
       .replace(/[\\/]/g, "_");
     const asciiFilename = downloadName.replace(/[^\x20-\x7e"]/g, "_");
@@ -127,17 +131,26 @@ export async function GET(request: Request, { params }: RouteContext) {
       (character) =>
         `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
     );
+    const url = new URL(request.url);
+    if (url.searchParams.get("preview") === "1") {
+      const payload = await buildMaterialPreviewPayload(file, downloadName);
+      return NextResponse.json(payload, {
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    }
+
     const disposition =
-      new URL(request.url).searchParams.get("download") === "1"
+      url.searchParams.get("download") === "1"
+        || !canInlinePreview(downloadName)
         ? "attachment"
         : "inline";
 
-    return new Response(file, {
+    return new Response(new Uint8Array(file), {
       headers: {
         "Cache-Control": "private, no-store",
         "Content-Disposition": `${disposition}; filename="${asciiFilename}"; filename*=UTF-8''${encodedFilename}`,
         "Content-Length": String(file.byteLength),
-        "Content-Type": materialContentTypes[extension] || "application/octet-stream",
+        "Content-Type": sharedMaterial?.mime_type || materialContentTypes[path.extname(filename || "").toLowerCase()] || "application/octet-stream",
         "X-Content-Type-Options": "nosniff",
       },
     });

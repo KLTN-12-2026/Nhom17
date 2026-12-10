@@ -4,8 +4,8 @@ import RoleDashboardShell from "@/components/dashboard/role-dashboard-shell";
 import StudentJoinRoomView from "@/components/rooms/student-join-room-view";
 
 export const metadata = {
-  title: "Tham Gia Phòng Thi Trực Tuyến | PQP AI-Quizz",
-  description: "Nhập mã phòng để tham gia ca thi trực tuyến đồng bộ thời gian thực",
+  title: "Tham Gia Phòng Thi | PQP AI-Quizz",
+  description: "Nhập mã phòng để tham gia ca thi đồng bộ thời gian thực",
 };
 
 export default async function StudentJoinRoomPage({
@@ -38,7 +38,7 @@ export default async function StudentJoinRoomPage({
   return (
     <RoleDashboardShell
       user={user}
-      title="Phòng Thi Trực Tuyến"
+      title="Tham Gia Phòng Thi"
       subtitle="Nhập mã phòng từ giảng viên để vào phòng chờ đồng bộ và tham gia làm bài thi tính giờ"
     >
       <StudentJoinRoomView

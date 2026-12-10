@@ -4,6 +4,8 @@ import { getCurrentUser } from "@/lib/auth-guards";
 import RoleDashboardShell from "@/components/dashboard/role-dashboard-shell";
 import { connectDB } from "@/lib/db";
 import { Question, Exam, ExamRoom, ExamAttempt } from "@/models";
+import { finalizeAllExpiredRooms } from "@/lib/exam-grading";
+import { getApprovedSubjectIdsForUser } from "@/lib/specialization-guard";
 import Link from "next/link";
 import mongoose from "mongoose";
 
@@ -22,45 +24,51 @@ export default async function InstructorDashboardPage() {
 
   // Kết nối CSDL MongoDB và truy vấn toàn bộ số liệu thực tế
   await connectDB();
+  await finalizeAllExpiredRooms();
 
   const teacherObjectId = mongoose.Types.ObjectId.isValid(user.id)
     ? new mongoose.Types.ObjectId(user.id)
     : null;
 
-  // Bộ lọc đề thi của giáo viên (Admin xem toàn bộ đề thi)
-  const examFilter = user.role === "admin"
-    ? {}
-    : teacherObjectId ? { created_by: teacherObjectId } : {};
+  const approved =
+    user.role === "instructor" ? await getApprovedSubjectIdsForUser(user) : null;
+
+  // Bộ lọc đề thi của giáo viên (chỉ tính môn thuộc chuyên môn đã được duyệt; Admin xem tất cả)
+  const examFilter: Record<string, unknown> =
+    user.role === "admin"
+      ? {}
+      : {
+          ...(teacherObjectId ? { created_by: teacherObjectId } : {}),
+          subject_id: { $in: approved?.ids || [] },
+        };
 
   const publishedExamFilter = {
     ...examFilter,
     is_published: true,
   };
 
-  // Bộ lọc phòng thi đang mở
+  // Bộ lọc phòng thi đang hoạt động (đang chờ hoặc đang thi)
   const roomFilter = user.role === "admin"
-    ? { status: "in_progress" }
-    : teacherObjectId ? { teacher_id: teacherObjectId, status: "in_progress" } : { status: "in_progress" };
+    ? { status: { $in: ["waiting", "in_progress"] } }
+    : teacherObjectId
+      ? { teacher_id: teacherObjectId, status: { $in: ["waiting", "in_progress"] } }
+      : { status: { $in: ["waiting", "in_progress"] } };
 
   const [
     totalQuestions,
-    aiQuestionsCount,
     easyCount,
     mediumCount,
     hardCount,
-    totalExams,
     publishedExamsCount,
-    activeRooms,
+    activeRoomsList,
     recentExams,
   ] = await Promise.all([
     Question.countDocuments(),
-    Question.countDocuments({ is_ai_generated: true }),
     Question.countDocuments({ difficulty_level: "easy" }),
     Question.countDocuments({ difficulty_level: "medium" }),
     Question.countDocuments({ difficulty_level: "hard" }),
-    Exam.countDocuments(examFilter),
     Exam.countDocuments(publishedExamFilter),
-    ExamRoom.find(roomFilter).sort({ start_time: -1 }).limit(1).lean(),
+    ExamRoom.find(roomFilter).populate("exam_id", "subject_id").select("exam_id").lean(),
     Exam.find(examFilter)
       .populate("subject_id", "subject_name")
       .sort({ createdAt: -1 })
@@ -68,14 +76,30 @@ export default async function InstructorDashboardPage() {
       .lean(),
   ]);
 
-  // Đếm lượt thi đã nộp bài (chấm điểm) thực tế từ học sinh
+  const activeRoomsCount =
+    user.role === "instructor"
+      ? activeRoomsList.filter((r) => {
+          const ex = r.exam_id as { subject_id?: unknown } | null;
+          const sId = ex?.subject_id ? String(ex.subject_id) : "";
+          return Boolean(sId && approved?.idSet.has(sId));
+        }).length
+      : activeRoomsList.length;
+
+  // Đếm lượt thi chính thức đã chấm điểm (bao gồm nộp tay, hết giờ, đình chỉ)
   const allMyExams = await Exam.find(examFilter).select("_id").lean();
   const myExamIds = allMyExams.map((e) => e._id);
   const gradedAttemptsCount = myExamIds.length > 0 || user.role === "admin"
     ? await ExamAttempt.countDocuments(
         user.role === "admin"
-          ? { status: "submitted" }
-          : { exam_id: { $in: myExamIds }, status: "submitted" }
+          ? {
+              attempt_type: { $ne: "practice" },
+              status: { $in: ["submitted", "timed_out", "revoked"] },
+            }
+          : {
+              exam_id: { $in: myExamIds },
+              attempt_type: { $ne: "practice" },
+              status: { $in: ["submitted", "timed_out", "revoked"] },
+            }
       )
     : 0;
 
@@ -84,32 +108,11 @@ export default async function InstructorDashboardPage() {
   const mediumPct = totalQuestions > 0 ? Math.round((mediumCount / totalQuestions) * 100) : 0;
   const hardPct = totalQuestions > 0 ? Math.max(0, 100 - easyPct - mediumPct) : 0;
 
-  const activeRoom = activeRooms[0];
-
   return (
     <RoleDashboardShell
       user={user}
-      title="Bàn Làm Việc Giáo Viên"
-      subtitle="Biên soạn ngân hàng câu hỏi bám sát ma trận Bộ GD&ĐT, tổ chức đề thi và quản lý phòng thi trực tuyến"
-      actions={
-        <div className="flex items-center gap-2">
-          <Link
-            href="/instructor/questions"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white dark:bg-white dark:text-slate-900 hover:opacity-90 font-medium text-xs transition cursor-pointer"
-          >
-            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
-            </svg>
-            <span>Soạn Câu Hỏi AI</span>
-          </Link>
-          <Link
-            href="/instructor/exams"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 font-medium text-xs transition cursor-pointer"
-          >
-            <span>Tạo Đề Thi Mới</span>
-          </Link>
-        </div>
-      }
+      title="Tổng Quan Giảng Dạy"
+      hideRoleSubtitle
     >
       {/* 4 Metric Columns - Unified Ribbon (Linear / Vercel style) */}
       <div className="border border-slate-200/80 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-900 mb-6 overflow-hidden">
@@ -117,16 +120,13 @@ export default async function InstructorDashboardPage() {
           {/* Metric 1 */}
           <div className="p-4 sm:p-5">
             <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-2">
-              <span className="text-xs font-medium">Câu hỏi sở hữu</span>
+              <span className="text-xs font-medium">Ngân hàng câu hỏi</span>
               <svg className="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
             </div>
             <div className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
               {totalQuestions.toLocaleString("vi-VN")}
-            </div>
-            <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 truncate">
-              {totalQuestions > 0 ? `${aiQuestionsCount} câu AI hỗ trợ` : "Chưa có câu hỏi trong kho"}
             </div>
           </div>
 
@@ -141,9 +141,6 @@ export default async function InstructorDashboardPage() {
             <div className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
               {publishedExamsCount.toLocaleString("vi-VN")}
             </div>
-            <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 truncate">
-              {totalExams > 0 ? `Tổng cộng ${totalExams} đề thi đã tạo` : "Chưa có đề thi được tạo"}
-            </div>
           </div>
 
           {/* Metric 3 */}
@@ -157,24 +154,18 @@ export default async function InstructorDashboardPage() {
             <div className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
               {gradedAttemptsCount.toLocaleString("vi-VN")}
             </div>
-            <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 truncate">
-              {gradedAttemptsCount > 0 ? "Chấm điểm tự động từ học sinh" : "Chưa có lượt nộp bài nào"}
-            </div>
           </div>
 
           {/* Metric 4 */}
           <div className="p-4 sm:p-5">
             <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-2">
-              <span className="text-xs font-medium">Phòng thi trực tuyến</span>
+              <span className="text-xs font-medium">Phòng đang mở</span>
               <svg className="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
               </svg>
             </div>
             <div className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-              {activeRoom ? "1" : "0"} <span className="text-xs font-normal text-slate-400">phòng đang mở</span>
-            </div>
-            <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 truncate">
-              {activeRoom ? `Mã PIN: ${activeRoom.room_code}` : "Hiện không có phòng thi mở"}
+              {activeRoomsCount.toLocaleString("vi-VN")}
             </div>
           </div>
         </div>
@@ -191,10 +182,10 @@ export default async function InstructorDashboardPage() {
               </svg>
             </div>
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white mb-1.5">
-              Ngân Hàng Câu Hỏi &amp; AI
+              Ngân Hàng Câu Hỏi
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed mb-5">
-              Soạn thủ công, nạp từ file Excel/Word hoặc trích xuất tự động qua Gemini 1.5 bám sát chuyên đề bài học THPT.
+              Soạn câu hỏi, nhập từ file hoặc tạo nhanh bằng AI theo chuyên đề.
             </p>
           </div>
           <Link
@@ -215,17 +206,17 @@ export default async function InstructorDashboardPage() {
               </svg>
             </div>
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white mb-1.5">
-              Phòng Thi Trực Tuyến Live
+              Quản Lý Phòng Thi
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed mb-5">
-              Cấp mã PIN làm bài trực tiếp cho học sinh, giám sát thời gian thực qua Live Socket, phát hiện chuyển tab và thu bài tự động.
+              Lên lịch thi, mời học viên dự thi, giám sát trực tuyến và tự động chốt bài.
             </p>
           </div>
           <Link
             href="/instructor/rooms"
             className="inline-flex items-center justify-between px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-medium transition cursor-pointer"
           >
-            <span>Quản lý phòng thi Live</span>
+            <span>Mở quản lý phòng thi</span>
             <span aria-hidden="true">→</span>
           </Link>
         </div>
@@ -239,17 +230,17 @@ export default async function InstructorDashboardPage() {
               </svg>
             </div>
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white mb-1.5">
-              Báo Cáo Phổ Điểm &amp; Lỗ Hổng
+              Báo Cáo Kết Quả Thi
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed mb-5">
-              Theo dõi biểu đồ điểm số học sinh, phân tích ma trận câu hỏi học sinh hay sai và xuất bảng điểm trực tiếp sang Excel.
+              Xem phổ điểm từng phòng thi, bảng điểm chi tiết và xuất file Excel.
             </p>
           </div>
           <Link
             href="/instructor/analytics"
             className="inline-flex items-center justify-between px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-medium transition cursor-pointer"
           >
-            <span>Xem phân tích phổ điểm</span>
+            <span>Xem báo cáo kết quả thi</span>
             <span aria-hidden="true">→</span>
           </Link>
         </div>

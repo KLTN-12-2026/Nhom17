@@ -63,7 +63,7 @@ export async function getStudentQuestionAccessContext(
 ): Promise<StudentQuestionAccessContext> {
   const userObjectId = new mongoose.Types.ObjectId(userId);
 
-  const roadmapQuery: Record<string, unknown> = { is_published: true };
+  const roadmapQuery: Record<string, unknown> = { is_published: true, chapter_unlocking: { $ne: true } };
   if (subjectId && mongoose.Types.ObjectId.isValid(subjectId)) {
     roadmapQuery.subject_id = new mongoose.Types.ObjectId(subjectId);
   }
@@ -177,6 +177,7 @@ export function buildStudentQuestionAccessOrClause(
 
   if (context.unlockedTopicIds.size > 0) {
     orClause.push({
+      source_roadmap_id: null,
       topic_id: {
         $in: [...context.unlockedTopicIds].map(
           (id) => new mongoose.Types.ObjectId(id),
@@ -187,6 +188,7 @@ export function buildStudentQuestionAccessOrClause(
 
   if (context.unlockedQuestionIds.size > 0) {
     orClause.push({
+      source_roadmap_id: null,
       _id: {
         $in: [...context.unlockedQuestionIds].map(
           (id) => new mongoose.Types.ObjectId(id),

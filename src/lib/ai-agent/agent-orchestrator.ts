@@ -81,6 +81,11 @@ async function executeTeacherTool(
     case "getMyCreatedExams":
       return await teacherTools.getMyCreatedExams(context);
 
+    case "inspectExamQuestions":
+      return await teacherTools.inspectExamQuestions(context, {
+        examId: String(args.examId || ""),
+      });
+
     case "analyzeExamResults":
       return await teacherTools.analyzeExamResults(context, {
         examId: String(args.examId || ""),
@@ -236,6 +241,35 @@ export async function runAgentConversation(
 
         if (!modelReply) {
           modelReply = result.response.text();
+        }
+
+        // Bảo vệ chống AI bịa dữ liệu: nếu người dùng hỏi số liệu/đề thi/kết quả mà model không gọi tool,
+        // tự động truy vấn CSDL thật rồi ép model trả lời dựa trên dữ liệu đó.
+        const isTeacherDataQuery =
+          agentRole === "teacher" &&
+          /đề thi|thống kê|học viên|học sinh|sai nhiều|phổ điểm|kết quả|bài nộp|tôi đã tạo/i.test(
+            message
+          );
+        const isStudentDataQuery =
+          agentRole === "student" &&
+          /kết quả|điểm|lịch sử|yếu|lỗ hổng|so sánh|bài làm|tiến độ/i.test(message);
+
+        if (stepToolCalls.length === 0 && (isTeacherDataQuery || isStudentDataQuery)) {
+          const fallbackToolName =
+            agentRole === "teacher" ? "getMyCreatedExams" : "analyzeMyLearningResults";
+          const realData =
+            agentRole === "teacher"
+              ? await teacherTools.getMyCreatedExams({ userId, role: userRole })
+              : await studentTools.analyzeMyLearningResults({ userId });
+
+          stepToolCalls.push({ name: fallbackToolName, args: {} });
+
+          const groundedRes = await chat.sendMessage(
+            `Dữ liệu THỰC TẾ vừa truy xuất từ hệ thống (chỉ được phép dùng dữ liệu này):\n${JSON.stringify(
+              realData
+            )}\n\nHãy trả lời lại câu hỏi "${message}" dựa 100% trên dữ liệu thực tế ở trên. Nếu danh sách trống hoặc chưa có bài nộp, hãy nói rõ là chưa có dữ liệu, tuyệt đối KHÔNG tự bịa tên đề thi hay con số.`
+          );
+          modelReply = groundedRes.response.text();
         }
 
         responseText = modelReply;

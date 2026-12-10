@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import AiAttemptAnalysisCard from "@/components/student/ai-attempt-analysis-card";
+import MathText from "@/components/common/math-text";
 
 interface PracticeOption {
   _id: string;
@@ -693,7 +694,7 @@ export default function PracticeSessionView({
 
             {/* Nội dung câu hỏi */}
             <div className="text-slate-900 dark:text-white font-medium text-sm sm:text-base leading-relaxed mb-6 whitespace-pre-line">
-              {currentQuestion.content}
+              <MathText text={currentQuestion.content} />
             </div>
 
             {/* 4 Phương án A, B, C, D */}
@@ -738,7 +739,7 @@ export default function PracticeSessionView({
                     </div>
 
                     <div className="flex-1 text-xs sm:text-sm pt-0.5 leading-snug">
-                      {opt.content}
+                      <MathText text={opt.content} />
                     </div>
 
                     {isSubmitted && isCorrectOption && (
@@ -852,7 +853,7 @@ export default function PracticeSessionView({
                 </span>
               </div>
               <p className="text-xs sm:text-sm text-slate-800 dark:text-slate-200 leading-relaxed whitespace-pre-line">
-                {currentHint.text}
+                <MathText text={currentHint.text} />
               </p>
               <p className="text-[11px] text-amber-700/80 dark:text-amber-300/80">
                 * Đáp án đúng và lời giải chi tiết sẽ được mở sau khi bạn bấm{" "}
@@ -880,7 +881,7 @@ export default function PracticeSessionView({
 
               <div className="p-4 rounded-2xl bg-indigo-50/50 dark:bg-indigo-950/30 text-xs sm:text-sm text-slate-800 dark:text-slate-200 leading-relaxed whitespace-pre-line border border-indigo-100 dark:border-indigo-900/60">
                 {currentQuestion.explanation?.trim() ? (
-                  currentQuestion.explanation
+                  <MathText text={currentQuestion.explanation} />
                 ) : (
                   <span className="italic text-slate-400">
                     Đáp án đúng là:{" "}

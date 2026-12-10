@@ -7,6 +7,7 @@ import { useWindowProctor, WindowViolationType } from "@/hooks/useWindowProctor"
 import { useWebcamProctor, WebcamViolationType } from "@/hooks/useWebcamProctor";
 import WebcamProctorView from "@/components/proctor/webcam-proctor-view";
 import ViolationAlertModal from "@/components/proctor/violation-alert-modal";
+import MathText from "@/components/common/math-text";
 
 interface ExamOptionDTO {
   _id: string;
@@ -65,6 +66,8 @@ interface RoomMetaDTO {
   status: "waiting" | "in_progress" | "finished";
   start_time: string;
   end_time: string;
+  camera_required: boolean;
+  demo_mode: boolean;
   teacher_name?: string;
 }
 
@@ -131,6 +134,9 @@ export default function OfficialExamSessionView({
 
   // Trạng thái Giám sát & Chống gian lận AI (PB12)
   const [hasCheckedIn, setHasCheckedIn] = useState<boolean>(false);
+  const [demoSampleUrl, setDemoSampleUrl] = useState<string | null>(null);
+  const [demoSampleName, setDemoSampleName] = useState("");
+  const [continueWithoutCamera, setContinueWithoutCamera] = useState(false);
   const stopCameraRef = useRef<() => void>(() => {});
   const [modalState, setModalState] = useState<{
     isOpen: boolean;
@@ -427,12 +433,71 @@ export default function OfficialExamSessionView({
 
   const webcamProctor = useWebcamProctor({
     enabled: isCameraProctorActive,
+    demoVideoUrl: demoSampleUrl,
     onViolation: (type: WebcamViolationType, desc: string, snapshotBase64: string) => {
       // Chỉ ghi nhận vi phạm khi thí sinh đã hoàn tất check-in và đang làm bài
       if (!hasCheckedIn) return;
       handleRecordViolation(type, desc, snapshotBase64);
     },
   });
+
+  const reportedCameraStatus = useMemo(() => {
+    if (demoSampleUrl) return "demo";
+    if (webcamProctor.hasPhysicalCamera) return "camera";
+    if (hasCheckedIn && continueWithoutCamera) return "skipped";
+    switch (webcamProctor.cameraIssue) {
+      case "no_device":
+        return "no_device";
+      case "permission_denied":
+        return "permission_denied";
+      case "busy":
+        return "busy";
+      case "unsupported":
+        return "unsupported";
+      default:
+        return "not_checked";
+    }
+  }, [
+    demoSampleUrl,
+    webcamProctor.hasPhysicalCamera,
+    webcamProctor.cameraIssue,
+    hasCheckedIn,
+    continueWithoutCamera,
+  ]);
+
+  useEffect(() => {
+    if (!attemptId || !roomMeta || reportedCameraStatus === "not_checked") return;
+    let cancelled = false;
+    fetch(`/api/student/rooms/${roomId}/status`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "proctor_status",
+        camera_status: reportedCameraStatus,
+      }),
+    })
+      .then(async (res) => {
+        if (!res.ok) {
+          const data = await res.json();
+          throw new Error(data.message || "Không thể cập nhật trạng thái camera.");
+        }
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          console.error("Lỗi cập nhật trạng thái camera:", error);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [attemptId, roomId, roomMeta, reportedCameraStatus]);
+
+  useEffect(
+    () => () => {
+      if (demoSampleUrl) URL.revokeObjectURL(demoSampleUrl);
+    },
+    [demoSampleUrl]
+  );
 
   useEffect(() => {
     stopCameraRef.current = webcamProctor.stopCamera;
@@ -454,8 +519,29 @@ export default function OfficialExamSessionView({
 
   // Thao tác bắt đầu làm bài chính thức sau khi hoàn tất Check-in
   const handleStartOfficialExam = async () => {
+    const canSkipCamera =
+      roomMeta?.camera_required === false &&
+      (continueWithoutCamera || webcamProctor.hasCamera);
+    if (!webcamProctor.hasPhysicalCamera && !canSkipCamera) return;
     await requestFullscreen();
     setHasCheckedIn(true);
+  };
+
+  const handleDemoVideoChange = (
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("video/")) {
+      setLoadError("Vui lòng chọn một tệp video mẫu hợp lệ.");
+      return;
+    }
+    webcamProctor.stopCamera();
+    if (demoSampleUrl) URL.revokeObjectURL(demoSampleUrl);
+    setLoadError("");
+    setContinueWithoutCamera(false);
+    setDemoSampleName(file.name);
+    setDemoSampleUrl(URL.createObjectURL(file));
   };
 
   // Đồng hồ đếm ngược thời gian thực & tự động nộp khi hết giờ
@@ -949,7 +1035,7 @@ export default function OfficialExamSessionView({
 
                         {/* Question Text */}
                         <div className="text-slate-900 dark:text-white text-base sm:text-[16.5px] font-medium leading-relaxed mb-4">
-                          {item.content}
+                          <MathText text={item.content} />
                         </div>
 
                         {/* Options List */}
@@ -1008,7 +1094,7 @@ export default function OfficialExamSessionView({
                                     {opt.option_label}
                                   </span>
                                   <span className="pt-0.5 leading-relaxed break-words flex-1">
-                                    {opt.content}
+                                    <MathText text={opt.content} />
                                   </span>
                                 </div>
                                 {statusPill && <div className="pl-10 sm:pl-0 shrink-0">{statusPill}</div>}
@@ -1025,7 +1111,7 @@ export default function OfficialExamSessionView({
                               <span>Giải Thích &amp; Phương Pháp Giải</span>
                             </div>
                             <div className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line pl-5 border-l-2 border-blue-400/80">
-                              {item.explanation}
+                              <MathText text={item.explanation} />
                             </div>
                           </div>
                         )}
@@ -1212,6 +1298,10 @@ export default function OfficialExamSessionView({
   // MÀN HÌNH CHECK-IN & KIỂM TRA THIẾT BỊ GIÁM SÁT AI (PB12)
   // =========================================================================
   if (!hasCheckedIn && !examResult && !isLocked && roomMeta?.status === "in_progress") {
+    const canStartExam =
+      webcamProctor.hasPhysicalCamera ||
+      (roomMeta.camera_required === false &&
+        (webcamProctor.hasCamera || continueWithoutCamera));
     return (
       <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-between p-4 sm:p-6 font-sans">
         {/* Header */}
@@ -1237,6 +1327,12 @@ export default function OfficialExamSessionView({
           </span>
         </header>
 
+        {roomMeta.demo_mode && (
+          <div className="max-w-4xl w-full mx-auto mt-5 rounded-xl border border-amber-700 bg-amber-950/60 px-4 py-3 text-xs font-bold text-amber-200">
+            CHẾ ĐỘ DEMO — nguồn camera/video mẫu và cảnh báo được gắn nhãn Demo, không phải giám sát thi thật.
+          </div>
+        )}
+
         {/* Body */}
         <main className="max-w-4xl w-full mx-auto my-8 grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
           {/* Cột Trái: Webcam Live Preview */}
@@ -1252,8 +1348,36 @@ export default function OfficialExamSessionView({
               detectedFaces={webcamProctor.detectedFaces}
               errorMessage={webcamProctor.errorMessage}
               hasCamera={webcamProctor.hasCamera}
+              demoVideoUrl={demoSampleUrl}
+              isDemoSource={webcamProctor.isDemoSource || roomMeta.demo_mode}
               variant="checkin"
             />
+            {webcamProctor.errorMessage && (
+              <p role="status" className="mt-3 max-w-xs text-xs text-rose-300">
+                {webcamProctor.errorMessage}
+              </p>
+            )}
+            {roomMeta.demo_mode && (
+              <div className="mt-4 w-full max-w-xs space-y-2 text-left">
+                <label className="block text-xs font-semibold text-amber-200">
+                  Video mẫu (chỉ phát cục bộ trên thiết bị)
+                  <input
+                    type="file"
+                    accept="video/*"
+                    onChange={handleDemoVideoChange}
+                    className="mt-2 block w-full text-xs text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-amber-700 file:px-3 file:py-2 file:text-xs file:font-bold file:text-white"
+                  />
+                </label>
+                {demoSampleName && (
+                  <p className="text-[11px] text-emerald-300">
+                    Đang phát video Demo: {demoSampleName}
+                  </p>
+                )}
+                <p className="text-[11px] leading-relaxed text-slate-400">
+                  Tệp không được tải lên máy chủ. Chỉ ảnh khung hình của cảnh báo mới được lưu vào lượt thi.
+                </p>
+              </div>
+            )}
           </div>
 
           {/* Cột Phải: Quy chế phòng thi */}
@@ -1263,6 +1387,16 @@ export default function OfficialExamSessionView({
                 2. Quy Chế Chống Gian Lận Trực Tuyến
               </span>
               <div className="space-y-3 text-xs leading-relaxed text-slate-300">
+                <div className="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-950/80 border border-slate-800">
+                  <span className="text-base text-amber-400 shrink-0">📷</span>
+                  <span>
+                    <strong>Camera phòng thi:</strong>{" "}
+                    {roomMeta.camera_required
+                      ? "Bắt buộc phải mở webcam thật trước khi bắt đầu."
+                      : "Không bắt buộc theo cấu hình của phòng thi."}
+                    {roomMeta.demo_mode ? " Phòng này đang ở chế độ Demo." : ""}
+                  </span>
+                </div>
                 <div className="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-950/80 border border-slate-800">
                   <span className="text-base text-emerald-400 shrink-0">🖥️</span>
                   <span>
@@ -1291,23 +1425,59 @@ export default function OfficialExamSessionView({
             </div>
 
             <div className="mt-6 pt-4 border-t border-slate-800">
+              {(!webcamProctor.hasPhysicalCamera || !webcamProctor.hasCamera) &&
+                webcamProctor.cameraIssue && (
+                <div className="mb-3 rounded-xl border border-rose-800 bg-rose-950/50 p-3 text-xs text-rose-200">
+                  {webcamProctor.cameraIssue === "no_device" &&
+                    "Không tìm thấy webcam/thiết bị camera."}
+                  {webcamProctor.cameraIssue === "permission_denied" &&
+                    "Quyền camera bị trình duyệt hoặc hệ điều hành từ chối."}
+                  {webcamProctor.cameraIssue === "busy" &&
+                    "Camera đang bận hoặc bị ứng dụng khác sử dụng."}
+                  {webcamProctor.cameraIssue === "unsupported" &&
+                    "Thiết bị hoặc trình duyệt không hỗ trợ camera."}
+                  {roomMeta.camera_required &&
+                    " Phòng thi yêu cầu camera thật, vui lòng khắc phục để tiếp tục."}
+                </div>
+              )}
+              {              roomMeta.camera_required === false &&
+              !webcamProctor.hasPhysicalCamera && (
+                  <label className="mb-3 flex items-start gap-2 rounded-xl border border-slate-700 bg-slate-950/80 p-3 text-xs text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={continueWithoutCamera}
+                      onChange={(event) =>
+                        setContinueWithoutCamera(event.target.checked)
+                      }
+                      className="mt-0.5 accent-emerald-500"
+                    />
+                    <span>
+                      Tôi xác nhận phòng này cho phép tiếp tục không có camera
+                      {roomMeta.demo_mode ? " (không dùng video mẫu)" : ""}.
+                    </span>
+                  </label>
+                )}
               <button
                 type="button"
-                disabled={!webcamProctor.hasCamera}
+                disabled={!canStartExam}
                 onClick={handleStartOfficialExam}
-                className={`w-full py-4 px-6 rounded-2xl font-black text-sm uppercase tracking-wider shadow-lg transition ${webcamProctor.hasCamera
+                className={`w-full py-4 px-6 rounded-2xl font-black text-sm uppercase tracking-wider shadow-lg transition ${canStartExam
                   ? "bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-emerald-600/30 active:scale-98 cursor-pointer"
                   : "bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed opacity-70"
                   }`}
               >
-                {webcamProctor.hasCamera
+                {canStartExam
                   ? "🚀 Bật Toàn Màn Hình & Bắt Đầu Làm Bài"
-                  : "⏳ Đang kết nối camera... Vui lòng cấp quyền"}
+                  : webcamProctor.errorMessage
+                    ? "⛔ Chưa đạt yêu cầu camera của phòng"
+                    : "⏳ Đang kiểm tra camera..."}
               </button>
               <p className="text-[11px] text-slate-400 text-center mt-2">
-                {webcamProctor.hasCamera
+                {canStartExam
                   ? `Thời gian: ${examMeta?.duration_minutes} phút • Gồm ${questions.length} câu hỏi`
-                  : "⚠️ Thí sinh phải cho phép trình duyệt truy cập camera để mở khóa bài thi"}
+                  : roomMeta.camera_required
+                    ? "⚠️ Cần camera thật để mở khóa bài thi."
+                    : "Chọn video mẫu Demo hoặc xác nhận tiếp tục theo chính sách phòng."}
               </p>
             </div>
           </div>
@@ -1480,7 +1650,7 @@ export default function OfficialExamSessionView({
 
               {/* Nội dung câu hỏi */}
               <div className="text-base sm:text-lg font-semibold text-slate-900 dark:text-white leading-relaxed whitespace-pre-wrap">
-                {currentQuestion.content}
+                <MathText text={currentQuestion.content} />
               </div>
 
               {/* Danh sách các lựa chọn đáp án */}
@@ -1511,7 +1681,7 @@ export default function OfficialExamSessionView({
                         {opt.option_label}
                       </span>
                       <span className="text-sm font-medium text-slate-800 dark:text-slate-100 leading-relaxed flex-1">
-                        {opt.content}
+                        <MathText text={opt.content} />
                       </span>
                       {isSelected && (
                         <span className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center text-xs shrink-0 font-bold shadow-xs">
@@ -1644,6 +1814,8 @@ export default function OfficialExamSessionView({
               detectedFaces={webcamProctor.detectedFaces}
               errorMessage={webcamProctor.errorMessage}
               hasCamera={webcamProctor.hasCamera}
+              demoVideoUrl={demoSampleUrl}
+              isDemoSource={webcamProctor.isDemoSource || Boolean(roomMeta?.demo_mode)}
               variant="sidebar"
             />
           </div>

@@ -1,5 +1,5 @@
 import { connectDB } from "@/lib/db";
-import { Subject, Topic, Question } from "@/models";
+import { Subject, Topic, Question, Roadmap } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
 import { assertInstructorCanAccessSubjects } from "@/lib/specialization-guard";
 import { NextResponse } from "next/server";
@@ -92,20 +92,6 @@ export async function PUT(request: Request, context: RouteParams) {
         {
           success: false,
           message: "Danh mục hoặc chuyên đề này đã bị Admin khóa, không thể chỉnh sửa.",
-        },
-        { status: 403 }
-      );
-    }
-
-    // Kiểm tra quyền sở hữu: Chỉ người tạo mới được sửa
-    if (
-      topic.created_by &&
-      topic.created_by.toString() !== user?.id
-    ) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: "Bạn không có quyền chỉnh sửa chuyên đề này vì nó được tạo bởi giáo viên khác.",
         },
         { status: 403 }
       );
@@ -254,20 +240,6 @@ export async function DELETE(request: Request, context: RouteParams) {
       );
     }
 
-    // Kiểm tra quyền sở hữu: Chỉ người tạo mới được xóa
-    if (
-      topic.created_by &&
-      topic.created_by.toString() !== user?.id
-    ) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: "Bạn không có quyền xóa chuyên đề này vì nó được tạo bởi giáo viên khác.",
-        },
-        { status: 403 }
-      );
-    }
-
     // Lấy toàn bộ ID của chuyên đề này + tất cả chuyên đề con cháu
     const descendants = await getDescendantTopicIds(String(id), String(topic.subject_id));
     const allBranchIds = [String(id), ...descendants];
@@ -281,6 +253,22 @@ export async function DELETE(request: Request, context: RouteParams) {
         {
           success: false,
           message: `Không thể xóa chuyên đề "${topic.topic_name}" vì nhánh này đang chứa ${questionCount} câu hỏi trong ngân hàng. Hãy xóa hoặc chuyển các câu hỏi sang chuyên đề khác trước!`,
+        },
+        { status: 400 }
+      );
+    }
+
+    const usedInRoadmap = await Roadmap.exists({
+      $or: [
+        { "contents.topic_id": { $in: allBranchIds } },
+        { "stages.contents.topic_id": { $in: allBranchIds } },
+      ],
+    });
+    if (usedInRoadmap) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: `Không thể xóa chuyên đề "${topic.topic_name}" vì đang được sử dụng trong một lộ trình học.`,
         },
         { status: 400 }
       );

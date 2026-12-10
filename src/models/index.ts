@@ -13,10 +13,12 @@ export * from "./EmailVerificationOtp";
 export * from "./Subject";
 export * from "./Topic";
 export * from "./Question";
+export * from "./StudyMaterial";
 
 // Phân hệ 3: Đề Thi & Phòng Thi Trực Tiếp
 export * from "./Exam";
 export * from "./ExamRoom";
+export * from "./Notification";
 
 // Phân hệ 4: Làm Bài, Giám Sát Gian Lận & AI
 export * from "./ExamAttempt";

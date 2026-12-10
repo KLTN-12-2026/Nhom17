@@ -112,4 +112,14 @@ const UserSchema = new Schema<IUser>(
   },
 );
 
+// Next.js can reload this module while Mongoose still holds the previous schema.
+const cachedUserModel = models.User;
+if (
+  process.env.NODE_ENV === "development" &&
+  cachedUserModel &&
+  Object.keys(UserSchema.paths).some((path) => !cachedUserModel.schema.path(path))
+) {
+  mongoose.deleteModel("User");
+}
+
 export const User = models.User || mongoose.model<IUser>("User", UserSchema);

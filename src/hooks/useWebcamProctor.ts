@@ -2,7 +2,11 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 
-export type WebcamViolationType = "no_face" | "multiple_faces" | "looking_away";
+export type WebcamViolationType =
+  | "no_face"
+  | "multiple_faces"
+  | "looking_away"
+  | "prohibited_item";
 
 export type FaceProctorStatus =
   | "initializing"
@@ -10,7 +14,82 @@ export type FaceProctorStatus =
   | "no_face"
   | "multiple_faces"
   | "looking_away"
+  | "prohibited_item"
   | "camera_error";
+
+const PROHIBITED_LABELS: Record<string, string> = {
+  "cell phone": "điện thoại di động",
+  book: "sách / vở / tài liệu",
+  laptop: "thiết bị điện tử (laptop)",
+};
+
+interface CocoSsdPrediction {
+  class: string;
+  score: number;
+}
+
+interface CocoSsdModel {
+  detect: (input: HTMLVideoElement) => Promise<CocoSsdPrediction[]>;
+}
+
+let cachedCocoSsdModelPromise: Promise<CocoSsdModel | null> | null = null;
+
+function loadExternalScript(id: string, src: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (typeof window === "undefined") return reject(new Error("No window"));
+    const existing = document.getElementById(id) as HTMLScriptElement | null;
+    if (existing) {
+      if (existing.dataset.loaded === "1") return resolve();
+      existing.addEventListener("load", () => resolve(), { once: true });
+      existing.addEventListener("error", () => reject(new Error(`Failed to load ${src}`)), { once: true });
+      return;
+    }
+    const script = document.createElement("script");
+    script.id = id;
+    script.src = src;
+    script.async = true;
+    script.crossOrigin = "anonymous";
+    script.onload = () => {
+      script.dataset.loaded = "1";
+      resolve();
+    };
+    script.onerror = () => reject(new Error(`Failed to load ${src}`));
+    document.head.appendChild(script);
+  });
+}
+
+function loadCocoSsdModel(): Promise<CocoSsdModel | null> {
+  if (typeof window === "undefined") return Promise.resolve(null);
+  if (cachedCocoSsdModelPromise) return cachedCocoSsdModelPromise;
+
+  cachedCocoSsdModelPromise = (async () => {
+    try {
+      await loadExternalScript(
+        "tfjs-core-script",
+        "https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"
+      );
+      await loadExternalScript(
+        "tfjs-coco-ssd-script",
+        "https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"
+      );
+      const win = window as unknown as {
+        cocoSsd?: { load: () => Promise<CocoSsdModel> };
+      };
+      if (!win.cocoSsd) return null;
+      return await win.cocoSsd.load();
+    } catch {
+      return null;
+    }
+  })();
+
+  return cachedCocoSsdModelPromise;
+}
+
+export type CameraIssue =
+  | "no_device"
+  | "permission_denied"
+  | "busy"
+  | "unsupported";
 
 export interface DetectedFace {
   xCenter: number;
@@ -21,6 +100,7 @@ export interface DetectedFace {
 
 export interface IWebcamProctorOptions {
   enabled?: boolean;
+  demoVideoUrl?: string | null;
   onViolation?: (type: WebcamViolationType, description: string, snapshotBase64: string) => void;
 }
 
@@ -164,7 +244,11 @@ function checkIsLookingAway(detection: MediaPipeDetection): boolean {
   return false;
 }
 
-export function useWebcamProctor({ enabled = true, onViolation }: IWebcamProctorOptions) {
+export function useWebcamProctor({
+  enabled = true,
+  demoVideoUrl = null,
+  onViolation,
+}: IWebcamProctorOptions) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -172,6 +256,7 @@ export function useWebcamProctor({ enabled = true, onViolation }: IWebcamProctor
   const [faceStatus, setFaceStatus] = useState<FaceProctorStatus>("initializing");
   const [detectedFaces, setDetectedFaces] = useState<DetectedFace[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [cameraIssue, setCameraIssue] = useState<CameraIssue | null>(null);
 
   // Lưu trữ số lần liên tiếp quan sát thấy hành vi bất thường (mỗi chu kỳ ~500ms)
   const abnormalCountsRef = useRef<{ [key: string]: number }>({
@@ -181,6 +266,7 @@ export function useWebcamProctor({ enabled = true, onViolation }: IWebcamProctor
   });
 
   const lastViolationTimeRef = useRef<number>(0);
+  const prohibitedAlertUntilRef = useRef<number>(0);
   const isEnabledRef = useRef<boolean>(enabled);
   const onViolationRef = useRef(onViolation);
 
@@ -233,6 +319,8 @@ export function useWebcamProctor({ enabled = true, onViolation }: IWebcamProctor
       }
       return null;
     });
+    setCameraIssue(null);
+    setErrorMessage(null);
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
@@ -244,7 +332,42 @@ export function useWebcamProctor({ enabled = true, onViolation }: IWebcamProctor
   useEffect(() => {
     if (!enabled) return;
 
-    if (typeof navigator === "undefined" || !navigator.mediaDevices) return;
+    if (demoVideoUrl) {
+      const video = videoRef.current;
+      if (video) {
+        video.srcObject = null;
+        video.src = demoVideoUrl;
+        video.load();
+        video.play().catch(() => {
+          setErrorMessage("Không thể phát video mẫu đã chọn.");
+          setFaceStatus("camera_error");
+        });
+      }
+      return () => {
+        if (video && video.src === demoVideoUrl) {
+          video.pause();
+          video.removeAttribute("src");
+          video.load();
+        }
+      };
+    }
+
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.mediaDevices ||
+      !navigator.mediaDevices.getUserMedia
+    ) {
+      let isCancelled = false;
+      Promise.resolve().then(() => {
+        if (isCancelled) return;
+        setCameraIssue("unsupported");
+        setErrorMessage("Trình duyệt này không hỗ trợ truy cập camera.");
+        setFaceStatus("camera_error");
+      });
+      return () => {
+        isCancelled = true;
+      };
+    }
 
     let activeStream: MediaStream | null = null;
     let isCancelled = false;
@@ -252,6 +375,8 @@ export function useWebcamProctor({ enabled = true, onViolation }: IWebcamProctor
 
     async function startCamera() {
       try {
+        setCameraIssue(null);
+        setErrorMessage(null);
         const mediaStream = await navigator.mediaDevices.getUserMedia({
           video: {
             width: { ideal: 640 },
@@ -275,9 +400,39 @@ export function useWebcamProctor({ enabled = true, onViolation }: IWebcamProctor
       } catch (err) {
         console.error("Không thể mở Webcam:", err);
         setFaceStatus("camera_error");
-        setErrorMessage(
-          "Không thể truy cập camera. Vui lòng cấp quyền truy cập webcam trên trình duyệt để tiếp tục làm bài thi."
-        );
+        const errorName =
+          err instanceof DOMException
+            ? err.name
+            : typeof err === "object" && err !== null && "name" in err
+              ? String(err.name)
+              : "";
+        if (["NotFoundError", "DevicesNotFoundError"].includes(errorName)) {
+          setCameraIssue("no_device");
+          setErrorMessage("Không tìm thấy thiết bị camera/webcam.");
+        } else if (
+          ["NotAllowedError", "PermissionDeniedError", "SecurityError"].includes(
+            errorName
+          )
+        ) {
+          setCameraIssue("permission_denied");
+          setErrorMessage(
+            "Quyền truy cập camera đã bị trình duyệt hoặc hệ điều hành từ chối."
+          );
+        } else if (
+          ["NotReadableError", "TrackStartError", "AbortError"].includes(
+            errorName
+          )
+        ) {
+          setCameraIssue("busy");
+          setErrorMessage(
+            "Camera đang bận hoặc bị ứng dụng khác chiếm dụng. Hãy đóng ứng dụng đó rồi thử lại."
+          );
+        } else {
+          setCameraIssue("unsupported");
+          setErrorMessage(
+            "Không thể khởi tạo camera trên thiết bị hoặc trình duyệt này."
+          );
+        }
       }
     }
 
@@ -292,11 +447,11 @@ export function useWebcamProctor({ enabled = true, onViolation }: IWebcamProctor
         currentVideoEl.srcObject = null;
       }
     };
-  }, [enabled]);
+  }, [enabled, demoVideoUrl]);
 
   // 2. Khởi tạo MediaPipe Face Detection và chạy vòng lặp kiểm tra
   useEffect(() => {
-    if (!stream || !enabled) return;
+    if ((!stream && !demoVideoUrl) || !enabled) return;
 
     let isCancelled = false;
     let timer: NodeJS.Timeout | null = null;
@@ -393,7 +548,11 @@ export function useWebcamProctor({ enabled = true, onViolation }: IWebcamProctor
             }
           }
 
-          setFaceStatus(currentStatus);
+          setFaceStatus(
+            Date.now() < prohibitedAlertUntilRef.current
+              ? "prohibited_item"
+              : currentStatus
+          );
 
           // Kích hoạt vi phạm khi enabled === true và vượt ngưỡng thời gian
           if (isEnabledRef.current && violationToTrigger && onViolationRef.current) {
@@ -413,7 +572,13 @@ export function useWebcamProctor({ enabled = true, onViolation }: IWebcamProctor
           const video = videoRef.current;
 
           // Tự động gán lại luồng camera nếu phần tử video bị re-mount (chuyển màn hình)
-          if (video && stream && video.srcObject !== stream) {
+          if (video && demoVideoUrl && video.src !== demoVideoUrl) {
+            video.srcObject = null;
+            video.src = demoVideoUrl;
+            video.load();
+            video.play().catch(() => {});
+          } else if (video && stream && video.srcObject !== stream) {
+            video.src = "";
             video.srcObject = stream;
             video.play().catch(() => { });
           }
@@ -453,7 +618,83 @@ export function useWebcamProctor({ enabled = true, onViolation }: IWebcamProctor
         } catch { }
       }
     };
-  }, [stream, enabled, captureSnapshot]);
+  }, [stream, enabled, demoVideoUrl, captureSnapshot]);
+
+  // 3. Nhận diện vật dụng cấm (điện thoại, sách/vở, laptop) chạy song song với FaceDetection
+  useEffect(() => {
+    if ((!stream && !demoVideoUrl) || !enabled) return;
+
+    let isCancelled = false;
+    let timer: NodeJS.Timeout | null = null;
+    let consecutiveHits = 0;
+    let lastObjectViolationAt = 0;
+
+    async function setupAndRunObjectDetection() {
+      const model = await loadCocoSsdModel();
+      if (isCancelled || !model) return;
+
+      const tick = async () => {
+        if (isCancelled) return;
+        const video = videoRef.current;
+
+        if (
+          video &&
+          video.readyState >= 2 &&
+          !video.paused &&
+          isEnabledRef.current
+        ) {
+          try {
+            const predictions = await model.detect(video);
+            const matched = predictions
+              .filter(
+                (p) =>
+                  p.score >= 0.6 &&
+                  Boolean(PROHIBITED_LABELS[p.class])
+              )
+              .sort((a, b) => b.score - a.score)[0];
+
+            if (matched) {
+              consecutiveHits += 1;
+              if (consecutiveHits >= 2) {
+                prohibitedAlertUntilRef.current = Date.now() + 2600;
+                setFaceStatus("prohibited_item");
+                const now = Date.now();
+                if (
+                  now - lastObjectViolationAt >= 15000 &&
+                  onViolationRef.current
+                ) {
+                  lastObjectViolationAt = now;
+                  consecutiveHits = 0;
+                  const snapshot = captureSnapshot();
+                  const label = PROHIBITED_LABELS[matched.class];
+                  onViolationRef.current(
+                    "prohibited_item",
+                    `Phát hiện vật dụng nghi ngờ (${label}, độ tin cậy ${Math.round(matched.score * 100)}%).`,
+                    snapshot
+                  );
+                }
+              }
+            } else {
+              consecutiveHits = 0;
+            }
+          } catch {
+            // Bỏ qua lỗi frame để không ảnh hưởng giám sát khuôn mặt
+          }
+        }
+
+        timer = setTimeout(tick, 2500);
+      };
+
+      tick();
+    }
+
+    setupAndRunObjectDetection();
+
+    return () => {
+      isCancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [stream, enabled, demoVideoUrl, captureSnapshot]);
 
   return {
     videoRef,
@@ -462,7 +703,10 @@ export function useWebcamProctor({ enabled = true, onViolation }: IWebcamProctor
     faceStatus,
     detectedFaces,
     errorMessage,
-    hasCamera: !!stream,
+    cameraIssue,
+    hasCamera: !!stream || Boolean(demoVideoUrl),
+    hasPhysicalCamera: !!stream,
+    isDemoSource: Boolean(demoVideoUrl),
     captureSnapshot,
     stopCamera,
     simulateStatus: (status: FaceProctorStatus, desc?: string) => {

@@ -22,8 +22,8 @@ export default async function InstructorExamsPage() {
   return (
     <RoleDashboardShell
       user={user}
-      title="Quản Lý & Biên Soạn Đề Thi"
-      subtitle="Thiết lập đề thi trắc nghiệm chuẩn ma trận kiến thức, bốc ngẫu nhiên từ ngân hàng và thi thử trực tiếp"
+      title="Quản Lý Đề Thi"
+      hideRoleSubtitle
     >
       <ExamManagerView currentUser={user} />
     </RoleDashboardShell>

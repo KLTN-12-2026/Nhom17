@@ -9,6 +9,22 @@ import GoogleProvider from "next-auth/providers/google";
 const googleClientId = process.env.GOOGLE_CLIENT_ID;
 const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
 
+export function isAccountBlocked(
+  user:
+    | {
+        is_deleted?: boolean | null;
+        status?: string | null;
+        is_active?: boolean | null;
+      }
+    | null
+    | undefined,
+): boolean {
+  if (!user) return true;
+  return Boolean(
+    user.is_deleted || user.status === "disabled" || user.is_active === false,
+  );
+}
+
 export const authOptions: NextAuthOptions = {
   providers: [
     ...(googleClientId && googleClientSecret
@@ -36,21 +52,17 @@ export const authOptions: NextAuthOptions = {
           return null;
         }
 
-        if (
-          user.is_deleted ||
-          user.status === "disabled" ||
-          user.is_active === false
-        ) {
-          throw new Error("ACCOUNT_LOCKED");
-        }
-
-        if (!user.password) {
+        if (!user || !user.password) {
           return null;
         }
 
         const isValid = await bcrypt.compare(data.password, user.password);
         if (!isValid) {
           return null;
+        }
+
+        if (isAccountBlocked(user)) {
+          throw new Error("ACCOUNT_LOCKED");
         }
 
         return {
@@ -90,11 +102,7 @@ export const authOptions: NextAuthOptions = {
             is_deleted: false,
           });
         } else {
-          if (
-            existingUser.is_deleted ||
-            existingUser.status === "disabled" ||
-            existingUser.is_active === false
-          ) {
+          if (isAccountBlocked(existingUser)) {
             return "/auth/login?error=AccountLocked";
           }
           if (user.image && !existingUser.avatar_url) {
@@ -113,12 +121,7 @@ export const authOptions: NextAuthOptions = {
           const dbUser = await User.findOne({ email: user.email }).select(
             "_id is_deleted status is_active session_version",
           );
-          if (
-            !dbUser ||
-            dbUser.is_deleted ||
-            dbUser.status === "disabled" ||
-            dbUser.is_active === false
-          ) {
+          if (!dbUser || isAccountBlocked(dbUser)) {
             token.isLocked = true;
             delete token.id;
             delete token.role;
@@ -134,30 +137,35 @@ export const authOptions: NextAuthOptions = {
       }
 
       if (token.id) {
-        await connectDB();
-        const dbUser = await User.findById(token.id)
-          .select("name email role avatar_url status is_active is_deleted session_version")
-          .lean();
+        try {
+          await connectDB();
+          const dbUser = await User.findById(token.id)
+            .select(
+              "name email role avatar_url status is_active is_deleted session_version",
+            )
+            .lean();
 
-        if (
-          !dbUser ||
-          dbUser.is_deleted ||
-          dbUser.status === "disabled" ||
-          dbUser.is_active === false ||
-          (dbUser.session_version ?? 0) !== (token.sessionVersion ?? 0)
-        ) {
-          token.isLocked = true;
-          delete token.id;
-          delete token.role;
+          if (
+            !dbUser ||
+            isAccountBlocked(dbUser) ||
+            (dbUser.session_version ?? 0) !== (token.sessionVersion ?? 0)
+          ) {
+            token.isLocked = true;
+            delete token.id;
+            delete token.role;
+            return token;
+          }
+
+          token.isLocked = false;
+          token.name = dbUser.name;
+          token.email = dbUser.email;
+          token.role = dbUser.role;
+          if (dbUser.avatar_url) {
+            token.picture = dbUser.avatar_url;
+          }
+        } catch (err) {
+          console.error("[next-auth][jwt] Lỗi kiểm tra người dùng trong DB:", err);
           return token;
-        }
-
-        token.isLocked = false;
-        token.name = dbUser.name;
-        token.email = dbUser.email;
-        token.role = dbUser.role;
-        if (dbUser.avatar_url) {
-          token.picture = dbUser.avatar_url;
         }
       }
 

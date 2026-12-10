@@ -7,7 +7,9 @@ import {
   getAllowedTopicIdsForInstructor,
 } from "@/lib/specialization-guard";
 import { NextResponse } from "next/server";
+import mongoose from "mongoose";
 import { z } from "zod";
+import { resolveRoadmapQuestionSource } from "@/lib/roadmap-question-source";
 
 const optionSchema = z.object({
   option_label: z.string().trim().min(1).max(5),
@@ -22,6 +24,7 @@ const createQuestionSchema = z.object({
   status: z.enum(["public", "private"]).default("public"),
   is_ai_generated: z.boolean().default(false),
   access_scope: z.enum(["public", "roadmap_only"]).default("public"),
+  source_roadmap_id: z.string().optional(),
   explanation: z.string().trim().optional().default(""),
   options: z.array(optionSchema).length(4, "Mỗi câu hỏi bắt buộc phải có đúng 4 phương án lựa chọn (A, B, C, D)"),
 });
@@ -42,11 +45,16 @@ export async function GET(request: Request) {
   const difficulty = searchParams.get("difficulty");
   const status = searchParams.get("status");
   const isAi = searchParams.get("is_ai_generated");
+  const authorId = searchParams.get("author_id")?.trim();
   const accessScope = searchParams.get("access_scope");
   const search = searchParams.get("search") || searchParams.get("q");
 
   // Xây dựng query filter
   const filter: Record<string, unknown> = {};
+
+  if (authorId && mongoose.Types.ObjectId.isValid(authorId)) {
+    filter.created_by = new mongoose.Types.ObjectId(authorId);
+  }
 
   if (difficulty && ["easy", "medium", "hard"].includes(difficulty)) {
     filter.difficulty_level = difficulty;
@@ -179,8 +187,13 @@ export async function POST(request: Request) {
     );
     if (specError) return specError;
 
+    const source = validatedData.access_scope === "roadmap_only"
+      ? await resolveRoadmapQuestionSource(user, validatedData.source_roadmap_id, [validatedData.topic_id])
+      : null;
+    if (source?.error) return source.error;
     const newQuestion = await Question.create({
       ...validatedData,
+      source_roadmap_id: source?.sourceId ?? null,
       created_by: user?.id,
     });
 

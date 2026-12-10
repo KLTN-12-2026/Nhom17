@@ -13,6 +13,8 @@ import {
   getRoadmapContents,
 } from "@/lib/roadmaps";
 import mongoose from "mongoose";
+import type { IExamAttempt } from "@/models/ExamAttempt";
+import { getChapterItemAccess, recordChapterProgress } from "@/lib/roadmap-chapters";
 
 interface IGradingOption {
   _id: mongoose.Types.ObjectId;
@@ -135,8 +137,33 @@ export async function POST(request: Request) {
     }
 
     const existingAnswers = (attempt.answers || []) as IAttemptAnswerRef[];
+    const chapterRoadmap = attempt.roadmap_id && attempt.roadmap_content_id
+      ? await Roadmap.findOne({ _id: attempt.roadmap_id, chapter_unlocking: true }).lean()
+      : null;
+    if (chapterRoadmap) {
+      if (user.role !== "student" || !chapterRoadmap.is_published) {
+        return NextResponse.json({ success: false, message: "Bài tự luyện trong chương hiện không khả dụng." }, { status: 403 });
+      }
+      const access = await getChapterItemAccess(chapterRoadmap, user.id, String(attempt.roadmap_content_id));
+      if ("status" in access) return NextResponse.json({ success: false, message: access.message }, { status: access.status });
+    }
+    async function chapterPracticeResult(settled: IExamAttempt) {
+      if (!chapterRoadmap || settled.status !== "submitted" || !settled.roadmap_content_id) {
+        return NextResponse.json({ success: false, message: "Lượt tự luyện không còn khả dụng." }, { status: 409 });
+      }
+      const progress = await recordChapterProgress(chapterRoadmap, settled.user_id, settled.roadmap_content_id);
+      const qMap = await loadQuestionsMap(settled.answers.map((answer) => answer.question_id));
+      return NextResponse.json({
+        success: true, attempt_id: String(settled._id), score: settled.score,
+        total_correct: settled.total_correct, total_wrong: settled.total_wrong,
+        total_questions: settled.answers.length, duration_seconds: settled.duration_seconds,
+        questions: formatSubmittedQuestions(settled.answers, qMap),
+        roadmap_progress: { roadmap_id: String(chapterRoadmap._id), content_id: String(settled.roadmap_content_id), completion_percentage: progress.percentage },
+      });
+    }
 
     if (attempt.status !== "in_progress") {
+      if (chapterRoadmap) return await chapterPracticeResult(attempt);
       const qMap = await loadQuestionsMap(
         existingAnswers.map((a) => a.question_id)
       );
@@ -221,6 +248,16 @@ export async function POST(request: Request) {
     // Tính điểm trên thang 10, làm tròn 1 chữ số thập phân
     const calculatedScore =
       Math.round((totalCorrect / totalQuestions) * 10 * 10) / 10;
+
+    if (chapterRoadmap) {
+      const filter = { _id: attempt._id, user_id: attempt.user_id };
+      const settled = await ExamAttempt.findOneAndUpdate({ ...filter, status: "in_progress" }, { $set: {
+        status: "submitted", submit_time: new Date(), duration_seconds: Math.max(0, Number(duration_seconds) || 0),
+        score: calculatedScore, total_correct: totalCorrect, total_wrong: totalWrong, answers: gradedAnswers,
+      } }, { returnDocument: "after" }) ?? await ExamAttempt.findOne(filter);
+      if (!settled) return NextResponse.json({ success: false, message: "Không tìm thấy lượt tự luyện." }, { status: 404 });
+      return await chapterPracticeResult(settled);
+    }
 
     attempt.status = "submitted";
     attempt.submit_time = new Date();

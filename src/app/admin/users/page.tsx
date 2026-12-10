@@ -5,7 +5,6 @@ import { connectDB } from "@/lib/db";
 import { User } from "@/models/User";
 import { getApprovedSpecializationsByUser } from "@/lib/specializations";
 import UsersManager, { ManagedUser } from "@/components/admin/users-manager";
-import Link from "next/link";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +29,7 @@ export default async function AdminUsersPage({ searchParams }: AdminUsersPagePro
   await connectDB();
   const rawUsers = await User.find({})
     .select(
-      "name email phone_number role status is_active is_deleted deleted_at locked_at createdAt",
+      "name email phone_number role status is_active is_deleted deleted_at locked_at createdAt updatedAt",
     )
     .sort({ createdAt: -1 })
     .lean();
@@ -57,6 +56,7 @@ export default async function AdminUsersPage({ searchParams }: AdminUsersPagePro
       locked_at: u.locked_at ? new Date(u.locked_at).toISOString() : null,
       specializations: [...new Set(specs.map(({ subject_name }) => subject_name))],
       createdAt: u.createdAt ? new Date(u.createdAt).toISOString() : undefined,
+      updatedAt: u.updatedAt ? new Date(u.updatedAt).toISOString() : undefined,
     };
 
     if (item.is_deleted) {
@@ -70,22 +70,8 @@ export default async function AdminUsersPage({ searchParams }: AdminUsersPagePro
     <RoleDashboardShell
       user={user}
       title="Quản Lý Tài Khoản Người Dùng"
-      subtitle="Theo dõi, phân quyền, cấp tài khoản, khóa/mở khóa và quản lý thùng rác"
+      hideRoleSubtitle
     >
-      {/* Navigation Breadcrumb & Back */}
-      <div className="mb-6 flex items-center justify-between">
-        <Link
-          href="/admin"
-          className="inline-flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-slate-900 dark:hover:text-slate-200 transition"
-        >
-          ← Quay lại Tổng quan Quản trị
-        </Link>
-        <span className="text-xs px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 font-medium inline-flex items-center gap-1.5">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-          Dữ liệu cập nhật theo thời gian thực
-        </span>
-      </div>
-
       {/* Users Manager Client Component */}
       <UsersManager
         initialUsers={activeUsers}

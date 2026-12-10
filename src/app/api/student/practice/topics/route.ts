@@ -1,12 +1,15 @@
 import { NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
-import { Subject, Topic, Question, ExamAttempt } from "@/models";
+import { Subject, Topic, Question, ExamAttempt, Roadmap } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
 import {
   getStudentQuestionAccessContext,
+  expandTopicDescendants,
   type LinkedRoadmapInfo,
 } from "@/lib/question-access";
 import mongoose from "mongoose";
+import { getRoadmapContents } from "@/lib/roadmaps";
+import { chapterQuestionFilter, getChapterItemAccess } from "@/lib/roadmap-chapters";
 
 /**
  * GET /api/student/practice/topics
@@ -27,6 +30,8 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const requestedSubjectId = searchParams.get("subject_id");
     const requestedTopicId = searchParams.get("topic_id");
+    const roadmapId = searchParams.get("roadmap_id");
+    const contentId = searchParams.get("content_id");
 
     // Lấy danh sách môn học
     const subjects = await Subject.find().sort({ subject_name: 1 }).lean();
@@ -64,14 +69,34 @@ export async function GET(request: Request) {
       .lean();
 
     const isStudent = user.role === "student";
-    const accessContext = isStudent
+    let chapterRoadmap: mongoose.Types.ObjectId | undefined;
+    let chapterTopics: Set<string> | undefined;
+    if (roadmapId || contentId) {
+      if (!roadmapId || !contentId || !mongoose.Types.ObjectId.isValid(roadmapId) || !mongoose.Types.ObjectId.isValid(contentId)) {
+        return NextResponse.json({ success: false, message: "Bài tự luyện trong lộ trình không hợp lệ." }, { status: 400 });
+      }
+      const roadmap = await Roadmap.findOne({ _id: roadmapId, subject_id: activeSubject._id, is_published: true }).lean();
+      const item = roadmap && getRoadmapContents(roadmap).find((entry) => entry.content_type === "practice" && String(entry._id) === contentId);
+      if (!roadmap || !item?.topic_id) return NextResponse.json({ success: false, message: "Không tìm thấy bài tự luyện trong lộ trình." }, { status: 404 });
+      if (roadmap.chapter_unlocking) {
+        if (!isStudent) return NextResponse.json({ success: false, message: "Chỉ học viên truy cập nội dung chương." }, { status: 403 });
+        const access = await getChapterItemAccess(roadmap, user.id, contentId);
+        if ("status" in access) return NextResponse.json({ success: false, message: access.message }, { status: access.status });
+        chapterRoadmap = roadmap._id;
+        chapterTopics = expandTopicDescendants([String(item.topic_id)], topics);
+        if (!requestedTopicId || !chapterTopics.has(requestedTopicId)) {
+          return NextResponse.json({ success: false, message: "Chuyên đề không thuộc bài tự luyện này." }, { status: 404 });
+        }
+      }
+    }
+    const accessContext = isStudent && !chapterRoadmap
       ? await getStudentQuestionAccessContext(
           user.id,
           String(activeSubject._id),
         )
       : null;
 
-    const topicObjectIds = topics.map((t) => t._id);
+    const topicObjectIds = topics.filter((topic) => !chapterTopics || chapterTopics.has(String(topic._id))).map((t) => t._id);
     const unlockedTopicObjIds = accessContext
       ? [...accessContext.unlockedTopicIds].map(
           (id) => new mongoose.Types.ObjectId(id),
@@ -85,11 +110,11 @@ export async function GET(request: Request) {
 
     const isPublicExpr = { $ne: ["$access_scope", "roadmap_only"] };
     const isRoadmapOnlyExpr = { $eq: ["$access_scope", "roadmap_only"] };
-    const isUnlockedByRoadmapExpr = {
-      $or: [
+    const isUnlockedByRoadmapExpr = chapterRoadmap ? { $eq: ["$source_roadmap_id", chapterRoadmap] } : {
+      $and: [{ $eq: [{ $ifNull: ["$source_roadmap_id", null] }, null] }, { $or: [
         { $in: ["$topic_id", unlockedTopicObjIds] },
         { $in: ["$_id", unlockedQuestionObjIds] },
-      ],
+      ] }],
     };
     const isAccessibleExpr = isStudent
       ? { $or: [isPublicExpr, isUnlockedByRoadmapExpr] }
@@ -101,6 +126,7 @@ export async function GET(request: Request) {
         $match: {
           topic_id: { $in: topicObjectIds },
           status: { $ne: "private" },
+          ...(chapterRoadmap && chapterQuestionFilter(chapterRoadmap)),
         },
       },
       {
@@ -319,6 +345,39 @@ export async function GET(request: Request) {
     const level1List = topics.filter((t) => Number(t.level) === 1 || !t.parent_id);
     const level2List = topics.filter((t) => Number(t.level) === 2 && t.parent_id);
 
+    const getPracticeTopic = (topic: (typeof topics)[number]) => {
+      const id = String(topic._id);
+      const stats = getBranchStats(id);
+      const progress = progressMap.get(id) ?? { attemptsCount: 0, highestScore: 0, lastScore: 0 };
+      const status = progress.attemptsCount === 0
+        ? "not_started"
+        : progress.highestScore >= 8 ? "mastered" : "in_progress";
+
+      return {
+        _id: id,
+        topic_name: topic.topic_name,
+        description: topic.description || "",
+        level: topic.level,
+        question_count: stats.total,
+        public_count: stats.public_count,
+        unlocked_roadmap_count: stats.unlocked_roadmap_count,
+        locked_roadmap_count: stats.locked_roadmap_count,
+        linked_roadmaps: stats.linked_roadmaps,
+        unlocked_roadmaps: stats.unlocked_roadmaps,
+        difficulty_breakdown: {
+          easy: stats.easy,
+          medium: stats.medium,
+          hard: stats.hard,
+        },
+        progress: {
+          attempts_count: progress.attemptsCount,
+          highest_score: progress.highestScore,
+          last_score: progress.lastScore,
+          status,
+        },
+      };
+    };
+
     let subjectTotalQuestions = 0;
     let subjectTotalLockedQuestions = 0;
 
@@ -326,43 +385,7 @@ export async function GET(request: Request) {
       const chapterIdStr = String(chapter._id);
       const subtopics = level2List
         .filter((sub) => String(sub.parent_id) === chapterIdStr)
-        .map((sub) => {
-          const subIdStr = String(sub._id);
-          const qStats = getBranchStats(subIdStr);
-          const prog = progressMap.get(subIdStr) || { attemptsCount: 0, highestScore: 0, lastScore: 0 };
-
-          subjectTotalQuestions += qStats.total;
-          subjectTotalLockedQuestions += qStats.locked_roadmap_count;
-
-          let masteryStatus: "not_started" | "in_progress" | "mastered" = "not_started";
-          if (prog.attemptsCount > 0) {
-            masteryStatus = prog.highestScore >= 8 ? "mastered" : "in_progress";
-          }
-
-          return {
-            _id: subIdStr,
-            topic_name: sub.topic_name,
-            description: sub.description || "",
-            level: 2,
-            question_count: qStats.total,
-            public_count: qStats.public_count,
-            unlocked_roadmap_count: qStats.unlocked_roadmap_count,
-            locked_roadmap_count: qStats.locked_roadmap_count,
-            linked_roadmaps: qStats.linked_roadmaps,
-            unlocked_roadmaps: qStats.unlocked_roadmaps,
-            difficulty_breakdown: {
-              easy: qStats.easy,
-              medium: qStats.medium,
-              hard: qStats.hard,
-            },
-            progress: {
-              attempts_count: prog.attemptsCount,
-              highest_score: prog.highestScore,
-              last_score: prog.lastScore,
-              status: masteryStatus,
-            },
-          };
-        });
+        .map(getPracticeTopic);
 
       // Số câu hỏi trực tiếp thuộc chapter (nếu có) + các dạng bài con
       const directQStats = countMap.get(chapterIdStr) || {
@@ -374,15 +397,14 @@ export async function GET(request: Request) {
         medium: 0,
         hard: 0,
       };
-      subjectTotalQuestions += directQStats.total;
-      subjectTotalLockedQuestions += directQStats.locked_roadmap_count;
-
       const totalChapterQuestions =
         directQStats.total +
         subtopics.reduce((acc, curr) => acc + curr.question_count, 0);
       const totalChapterLocked =
         directQStats.locked_roadmap_count +
         subtopics.reduce((acc, curr) => acc + curr.locked_roadmap_count, 0);
+      subjectTotalQuestions += totalChapterQuestions;
+      subjectTotalLockedQuestions += totalChapterLocked;
 
       const chapterProg = progressMap.get(chapterIdStr) || { attemptsCount: 0, highestScore: 0, lastScore: 0 };
 
@@ -394,12 +416,15 @@ export async function GET(request: Request) {
         total_questions: totalChapterQuestions,
         locked_questions: totalChapterLocked,
         subtopics,
+        practice_topic: subtopics.length === 0 ? getPracticeTopic(chapter) : null,
         progress: {
           attempts_count: chapterProg.attemptsCount,
           highest_score: chapterProg.highestScore,
         },
       };
     });
+
+    const requestedTopic = topics.find((topic) => String(topic._id) === requestedTopicId);
 
     return NextResponse.json({
       success: true,
@@ -410,6 +435,7 @@ export async function GET(request: Request) {
       })),
       selected_subject_id: String(activeSubject._id),
       chapters,
+      requested_topic: requestedTopic ? getPracticeTopic(requestedTopic) : null,
       stats: {
         totalQuestions: subjectTotalQuestions,
         totalLockedQuestions: subjectTotalLockedQuestions,

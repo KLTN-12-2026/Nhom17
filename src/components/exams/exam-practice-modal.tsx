@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { ExamDataToEdit, OptionItem } from "./exam-creator-modal";
+import MathText from "@/components/common/math-text";
 
 interface ExamPracticeModalProps {
   isOpen: boolean;
@@ -254,7 +255,7 @@ function PracticeTestContent({ exam, onClose }: PracticeTestContentProps) {
 
                   {/* Nội dung câu hỏi */}
                   <div className="text-sm font-semibold text-slate-900 dark:text-white leading-relaxed">
-                    {currentQ.content}
+                    <MathText text={currentQ.content} />
                   </div>
 
                   {/* 4 phương án chọn */}
@@ -283,7 +284,9 @@ function PracticeTestContent({ exam, onClose }: PracticeTestContentProps) {
                           >
                             {opt.option_label}
                           </span>
-                          <span className="text-xs leading-relaxed flex-1">{opt.content}</span>
+                          <span className="text-xs leading-relaxed flex-1">
+                            <MathText text={opt.content} />
+                          </span>
                         </button>
                       );
                     })}
@@ -474,7 +477,7 @@ function PracticeTestContent({ exam, onClose }: PracticeTestContentProps) {
                       </div>
 
                       <div className="text-xs font-semibold text-slate-900 dark:text-white">
-                        {q.content}
+                        <MathText text={q.content} />
                       </div>
 
                       {/* Các phương án */}
@@ -495,7 +498,9 @@ function PracticeTestContent({ exam, onClose }: PracticeTestContentProps) {
                               }`}
                             >
                               <span className="font-bold w-5">{opt.option_label}.</span>
-                              <span className="flex-1">{opt.content}</span>
+                              <span className="flex-1">
+                                <MathText text={opt.content} />
+                              </span>
                               {opt.is_correct && <span className="text-emerald-600 font-bold">✓ Đáp án chuẩn</span>}
                               {wasChosen && !opt.is_correct && <span className="text-rose-600 font-bold">✕ Bạn chọn</span>}
                             </div>
@@ -505,7 +510,7 @@ function PracticeTestContent({ exam, onClose }: PracticeTestContentProps) {
 
                       {q.explanation && (
                         <div className="p-3 rounded-xl bg-white/80 dark:bg-slate-800/60 border border-slate-200/60 text-xs text-slate-600 dark:text-slate-400">
-                          <strong>Lời giải chi tiết:</strong> {q.explanation}
+                          <strong>Lời giải chi tiết:</strong> <MathText text={q.explanation} />
                         </div>
                       )}
                     </div>

@@ -13,8 +13,9 @@ import {
   toRoadmapStages,
   validateRoadmapReferences,
 } from "@/lib/roadmaps";
-import { safeDeleteRoadmapFile } from "@/lib/roadmap-files";
+import { canAttachRoadmapUpload, safeDeleteRoadmapFile } from "@/lib/roadmap-files";
 import { LearningProgress, Order, Roadmap } from "@/models";
+import { chapterConfigurationKey, validateChapterPublication } from "@/lib/roadmap-chapters";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -88,33 +89,124 @@ export async function PUT(request: Request, { params }: RouteContext) {
     }
 
     const previousCover = roadmap.cover_image || "";
+    if (
+      parsed.data.cover_image &&
+      parsed.data.cover_image !== previousCover &&
+      parsed.data.cover_image.startsWith("/uploads/roadmaps/") &&
+      !canAttachRoadmapUpload(parsed.data.cover_image, user)
+    ) {
+      return NextResponse.json(
+        { success: false, message: "Hãy tải ảnh bìa lộ trình lên bằng tài khoản của bạn." },
+        { status: 400 },
+      );
+    }
+
     const previousFileUrls = new Set(
-      getRoadmapContents(roadmap)
-        .map((c) => c.resource_url || "")
-        .filter(Boolean),
+      getRoadmapContents(roadmap).map((content) => content.resource_url || "").filter(Boolean),
     );
+    const nextSubjectId = new mongoose.Types.ObjectId(parsed.data.subject_id);
+    const nextStages = toRoadmapStages(parsed.data.stages);
+    const nextContents = toRoadmapContents(parsed.data.contents);
+
+    const hasUnauthorizedUpload = nextContents.some(
+      (item) =>
+        item.resource_url &&
+        item.resource_url.startsWith("/uploads/roadmaps/") &&
+        (parsed.data.is_published || !previousFileUrls.has(item.resource_url)) &&
+        !canAttachRoadmapUpload(item.resource_url, user),
+    );
+    if (hasUnauthorizedUpload) {
+      return NextResponse.json(
+        { success: false, message: "Hãy tải tệp lộ trình lên bằng tài khoản của bạn." },
+        { status: 400 },
+      );
+    }
+
+    const [hasLearners, hasOrders] = await Promise.all([
+      LearningProgress.exists({ roadmap_id: roadmap._id }),
+      Order.exists({
+        roadmap_id: roadmap._id,
+        status: { $in: ["pending", "completed"] },
+      }),
+    ]);
+    const hasActiveEngagement = Boolean(hasLearners || hasOrders);
+
+    const enablingChapters = !roadmap.chapter_unlocking && parsed.data.chapter_unlocking === true;
+    if (enablingChapters) {
+      if (roadmap.is_published || hasActiveEngagement) {
+        return NextResponse.json(
+          { success: false, message: "Chỉ có thể bật học theo chương cho bản nháp chưa có học viên hoặc đơn hàng." },
+          { status: 409 },
+        );
+      }
+    }
+    if (roadmap.chapter_unlocking || enablingChapters) {
+      if (nextContents.some((item) =>
+        item.resource_url &&
+        (parsed.data.is_published || !previousFileUrls.has(item.resource_url)) &&
+        !canAttachRoadmapUpload(item.resource_url, user)
+      )) {
+        return NextResponse.json({ success: false, message: "Hãy tải tệp lộ trình lên bằng tài khoản của bạn." }, { status: 400 });
+      }
+      const nextRoadmap = { _id: roadmap._id, subject_id: nextSubjectId, stages: nextStages, contents: nextContents };
+      if (roadmap.chapter_config_locked && (
+        String(roadmap.subject_id) !== String(nextSubjectId) ||
+        roadmap.price !== parsed.data.price ||
+        chapterConfigurationKey(roadmap.toObject()) !== chapterConfigurationKey(nextRoadmap)
+      )) {
+        return NextResponse.json({ success: false, message: "Cấu hình đã xuất bản. Hãy tạo lộ trình mới để đổi môn, giá, nội dung hoặc điểm đạt." }, { status: 409 });
+      }
+      if (parsed.data.is_published) {
+        const error = await validateChapterPublication(nextRoadmap, user);
+        if (error) return NextResponse.json({ success: false, message: error }, { status: 400 });
+        roadmap.chapter_config_locked = true;
+      }
+      roadmap.chapter_unlocking = true;
+    } else if (hasActiveEngagement) {
+      if (roadmap.is_published && !parsed.data.is_published) {
+        return NextResponse.json(
+          { success: false, message: "Không thể chuyển lộ trình về bản nháp khi đã có học viên hoặc đơn hàng." },
+          { status: 409 },
+        );
+      }
+      const nextRoadmap = { _id: roadmap._id, subject_id: nextSubjectId, stages: nextStages, contents: nextContents };
+      if (
+        String(roadmap.subject_id) !== String(nextSubjectId) ||
+        roadmap.price !== parsed.data.price ||
+        chapterConfigurationKey(roadmap.toObject()) !== chapterConfigurationKey(nextRoadmap)
+      ) {
+        return NextResponse.json(
+          { success: false, message: "Lộ trình đã có học viên hoặc đơn hàng, không thể đổi môn, giá hoặc cấu trúc nội dung." },
+          { status: 409 },
+        );
+      }
+    }
+
     const nextFileUrls = new Set(
       parsed.data.contents.map((c) => c.resource_url || "").filter(Boolean),
     );
 
     roadmap.title = parsed.data.title;
-    roadmap.subject_id = new mongoose.Types.ObjectId(parsed.data.subject_id);
+    roadmap.subject_id = nextSubjectId;
     roadmap.description = parsed.data.description;
     roadmap.price = parsed.data.price;
     roadmap.cover_image = parsed.data.cover_image;
     roadmap.is_published = parsed.data.is_published;
-    roadmap.contents = toRoadmapContents(parsed.data.contents);
-    roadmap.stages = toRoadmapStages(parsed.data.stages);
+    roadmap.contents = nextContents;
+    roadmap.stages = nextStages;
+    roadmap.$where = { updatedAt: roadmap.updatedAt };
     await roadmap.save();
     const roadmapData = roadmap.toObject();
 
-    // Dọn dẹp file ảnh bìa hoặc tài liệu cũ không còn được sử dụng
+    // Dọn dẹp file ảnh bìa hoặc tài liệu cũ không còn được sử dụng (chỉ xóa vật lý khi chưa có học viên/đơn hàng)
     if (previousCover && previousCover !== parsed.data.cover_image) {
       await safeDeleteRoadmapFile(previousCover);
     }
-    for (const oldUrl of previousFileUrls) {
-      if (!nextFileUrls.has(oldUrl)) {
-        await safeDeleteRoadmapFile(oldUrl);
+    if (!hasActiveEngagement) {
+      for (const oldUrl of previousFileUrls) {
+        if (!nextFileUrls.has(oldUrl)) {
+          await safeDeleteRoadmapFile(oldUrl);
+        }
       }
     }
 
@@ -124,6 +216,9 @@ export async function PUT(request: Request, { params }: RouteContext) {
       message: "Đã cập nhật lộ trình.",
     });
   } catch (error) {
+    if (error instanceof mongoose.Error.DocumentNotFoundError) {
+      return NextResponse.json({ success: false, message: "Lộ trình vừa được cập nhật. Vui lòng mở lại để lưu." }, { status: 409 });
+    }
     if (error instanceof SyntaxError) {
       return NextResponse.json(
         { success: false, message: "Nội dung gửi lên không phải JSON hợp lệ." },

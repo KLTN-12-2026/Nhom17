@@ -1,11 +1,13 @@
 import { redirect } from "next/navigation";
-import Link from "next/link";
 import mongoose from "mongoose";
 import { getCurrentUser } from "@/lib/auth-guards";
 import { connectDB } from "@/lib/db";
-import { Exam, ExamRoom } from "@/models";
+import { ExamAttempt, ExamRoom, LearningProgress } from "@/models";
+import { finalizeAllExpiredRooms } from "@/lib/exam-grading";
 import RoleDashboardShell from "@/components/dashboard/role-dashboard-shell";
-import InstructorAnalyticsView from "@/components/instructor/instructor-analytics-view";
+import InstructorAnalyticsView, {
+  type IRoomAnalyticsItem,
+} from "@/components/instructor/instructor-analytics-view";
 
 export const dynamic = "force-dynamic";
 
@@ -19,62 +21,202 @@ export default async function InstructorAnalyticsPage() {
   }
 
   await connectDB();
+  await finalizeAllExpiredRooms();
 
-  const examFilter: Record<string, unknown> =
+  const roomFilter =
     user.role === "admin"
-      ? {}
-      : { created_by: new mongoose.Types.ObjectId(user.id) };
+      ? { status: "finished" }
+      : {
+          teacher_id: new mongoose.Types.ObjectId(user.id),
+          status: "finished",
+        };
 
-  const exams = await Exam.find(examFilter)
-    .populate("subject_id", "subject_name")
-    .sort({ createdAt: -1 })
-    .select("title max_score pass_score subject_id")
+  const rooms = await ExamRoom.find(roomFilter)
+    .populate({
+      path: "exam_id",
+      select: "title total_questions max_score pass_score",
+    })
+    .sort({ end_time: -1, start_time: -1, createdAt: -1 })
     .lean();
 
-  const examIds = exams.map((e) => e._id);
-  const roomFilter: Record<string, unknown> =
-    user.role === "admin"
-      ? { exam_id: { $in: examIds } }
-      : { teacher_id: new mongoose.Types.ObjectId(user.id), exam_id: { $in: examIds } };
-  const rooms = examIds.length
-    ? await ExamRoom.find(roomFilter)
-        .select("_id room_code status exam_id")
-        .sort({ createdAt: -1 })
-        .lean()
-    : [];
-  const examTitles = new Map(exams.map((exam) => [String(exam._id), exam.title]));
+  const roomIds = rooms.map((r) => r._id);
+  const attempts =
+    roomIds.length > 0
+      ? await ExamAttempt.find({
+          room_id: { $in: roomIds },
+          attempt_type: { $ne: "practice" },
+          status: { $in: ["submitted", "timed_out", "revoked"] },
+        })
+          .populate("user_id", "name email")
+          .select(
+            "room_id user_id status score total_correct total_wrong duration_seconds submit_time createdAt"
+          )
+          .sort({ submit_time: -1, createdAt: -1 })
+          .lean()
+      : [];
+
+  const attemptsByRoom = new Map<
+    string,
+    Array<{
+      attempt_id: string;
+      user_id: string;
+      student_name: string;
+      student_email: string;
+      attempt_status: string;
+      score: number;
+      total_correct: number;
+      total_wrong: number;
+      duration_seconds: number;
+      submit_time: string;
+    }>
+  >();
+
+  const seenByRoom = new Map<string, Set<string>>();
+
+  for (const att of attempts) {
+    if (!att.room_id) continue;
+    const rId = String(att.room_id);
+    const list = attemptsByRoom.get(rId) || [];
+    const student = att.user_id as {
+      _id?: mongoose.Types.ObjectId;
+      name?: string;
+      email?: string;
+    } | null;
+    const studentId = student?._id ? String(student._id) : "";
+    if (studentId) {
+      let seen = seenByRoom.get(rId);
+      if (!seen) {
+        seen = new Set<string>();
+        seenByRoom.set(rId, seen);
+      }
+      if (seen.has(studentId)) continue;
+      seen.add(studentId);
+    }
+    list.push({
+      attempt_id: String(att._id),
+      user_id: studentId,
+      student_name: student?.name || "Thí sinh",
+      student_email: student?.email || "",
+      attempt_status: att.status || "submitted",
+      score: typeof att.score === "number" ? att.score : 0,
+      total_correct: att.total_correct || 0,
+      total_wrong: att.total_wrong || 0,
+      duration_seconds: att.duration_seconds || 0,
+      submit_time: (att.submit_time || att.createdAt).toISOString(),
+    });
+    attemptsByRoom.set(rId, list);
+  }
+
+  const roadmapIds = [
+    ...new Set(
+      rooms
+        .map((room) => (room.roadmap_id ? String(room.roadmap_id) : ""))
+        .filter((rid) => mongoose.Types.ObjectId.isValid(rid))
+    ),
+  ];
+  const roadmapEnrollments =
+    roadmapIds.length > 0
+      ? await LearningProgress.find({
+          roadmap_id: { $in: roadmapIds.map((rid) => new mongoose.Types.ObjectId(rid)) },
+        })
+          .select("roadmap_id user_id")
+          .lean()
+      : [];
+  const learnersByRoadmap = new Map<string, string[]>();
+  for (const entry of roadmapEnrollments) {
+    const rid = String(entry.roadmap_id);
+    const uid = String(entry.user_id);
+    const list = learnersByRoadmap.get(rid) || [];
+    list.push(uid);
+    learnersByRoadmap.set(rid, list);
+  }
+
+  const roomItems: IRoomAnalyticsItem[] = rooms.map((room) => {
+    const rId = String(room._id);
+    const examObj = room.exam_id as {
+      _id?: mongoose.Types.ObjectId;
+      title?: string;
+      total_questions?: number;
+      max_score?: number;
+      pass_score?: number;
+    } | null;
+
+    const rows = attemptsByRoom.get(rId) || [];
+    const maxScore = examObj?.max_score || 10;
+    const passScore = examObj?.pass_score || 5;
+    const totalSubmissions = rows.length;
+
+    const directInvitedIds = Array.isArray(room.invited_students)
+      ? room.invited_students.map((id: mongoose.Types.ObjectId) => String(id))
+      : [];
+    const roadmapLearnerIds = room.roadmap_id
+      ? learnersByRoadmap.get(String(room.roadmap_id)) || []
+      : [];
+    const invitedIds = [...new Set([...directInvitedIds, ...roadmapLearnerIds])];
+    const submittedUserIds = new Set(rows.map((r) => r.user_id).filter(Boolean));
+    const absentCount =
+      invitedIds.length > 0
+        ? invitedIds.filter((id) => !submittedUserIds.has(id)).length
+        : 0;
+
+    const avgScore =
+      totalSubmissions > 0
+        ? Math.round(
+            (rows.reduce((sum, r) => sum + r.score, 0) / totalSubmissions) * 10
+          ) / 10
+        : 0;
+    const highestScore =
+      totalSubmissions > 0 ? Math.max(...rows.map((r) => r.score)) : 0;
+    const lowestScore =
+      totalSubmissions > 0 ? Math.min(...rows.map((r) => r.score)) : 0;
+    const passRate =
+      totalSubmissions > 0
+        ? Math.round(
+            (rows.filter((r) => r.score >= passScore).length /
+              totalSubmissions) *
+              100
+          )
+        : 0;
+
+    return {
+      room_id: rId,
+      room_code: room.room_code,
+      room_status: room.status,
+      start_time: room.start_time ? new Date(room.start_time).toISOString() : "",
+      end_time: room.end_time ? new Date(room.end_time).toISOString() : "",
+      exam_id: examObj?._id ? String(examObj._id) : "",
+      exam_title: examObj?.title || "Đề thi đã xóa",
+      total_questions: examObj?.total_questions || 0,
+      max_score: maxScore,
+      pass_score: passScore,
+      invited_count: invitedIds.length,
+      absent_count: absentCount,
+      total_submissions: totalSubmissions,
+      average_score: avgScore,
+      highest_score: highestScore,
+      lowest_score: lowestScore,
+      pass_rate: passRate,
+      submissions: rows.map((row) => ({
+        attempt_id: row.attempt_id,
+        student_name: row.student_name,
+        student_email: row.student_email,
+        attempt_status: row.attempt_status,
+        score: row.score,
+        total_correct: row.total_correct,
+        total_wrong: row.total_wrong,
+        duration_seconds: row.duration_seconds,
+        submit_time: row.submit_time,
+      })),
+    };
+  });
 
   return (
     <RoleDashboardShell
       user={user}
-      title="Báo Cáo Phổ Điểm & Chẩn Đoán Lớp Học AI"
-      subtitle="Tổng hợp phổ điểm, nhận diện mảng kiến thức nhiều học sinh bị sai và xuất bảng điểm Excel"
-      actions={
-        <Link
-          href="/instructor/exams"
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition"
-        >
-          ← Quản lý đề thi
-        </Link>
-      }
+      title="Báo Cáo Kết Quả Thi"
+      hideRoleSubtitle
     >
-      <InstructorAnalyticsView
-        exams={exams.map((exam) => {
-          const subject = exam.subject_id as { subject_name?: string } | null;
-          return {
-            exam_id: String(exam._id),
-            title: exam.title,
-            subject_name: subject?.subject_name || "Môn học chung",
-          };
-        })}
-        rooms={rooms.map((room) => ({
-          room_id: String(room._id),
-          room_code: room.room_code,
-          status: room.status,
-          exam_id: String(room.exam_id),
-          exam_title: examTitles.get(String(room.exam_id)) || "Đề thi",
-        }))}
-      />
+      <InstructorAnalyticsView rooms={roomItems} />
     </RoleDashboardShell>
   );
 }

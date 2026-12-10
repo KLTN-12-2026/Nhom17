@@ -1,11 +1,13 @@
 import mongoose from "mongoose";
 import { Exam, LearningProgress, Order, Roadmap } from "@/models";
 import { getRoadmapContents } from "@/lib/roadmaps";
+import { getChapterItemAccess } from "@/lib/roadmap-chapters";
 
 export async function getAccessibleRoadmapExam(
   roadmapId: string,
   examId: string,
   userId: string,
+  contentId?: string | null,
 ) {
   if (
     !mongoose.Types.ObjectId.isValid(roadmapId) ||
@@ -20,28 +22,32 @@ export async function getAccessibleRoadmapExam(
     _id: roadmapId,
     is_published: true,
   }).lean();
-  if (
-    !roadmap ||
-    !getRoadmapContents(roadmap).some(
+  const content = roadmap && getRoadmapContents(roadmap).find(
       (content) =>
         content.content_type === "exam" &&
-        String(content.exam_id) === examId,
-    )
-  ) {
+        String(content.exam_id) === examId &&
+        (!roadmap.chapter_unlocking || String(content._id) === contentId),
+  );
+  if (!roadmap || !content) {
     return {
       error: { status: 404, message: "Không tìm thấy đề thi trong lộ trình." },
     } as const;
   }
 
+  const chapterAccess = roadmap.chapter_unlocking
+    ? await getChapterItemAccess(roadmap, userId, String(content._id))
+    : null;
+  if (chapterAccess && "status" in chapterAccess) return { error: chapterAccess } as const;
+
   const userObjectId = new mongoose.Types.ObjectId(userId);
   const [progress, completedOrder] = await Promise.all([
-    roadmap.price === 0
+    !chapterAccess && roadmap.price === 0
       ? LearningProgress.exists({
           roadmap_id: roadmap._id,
           user_id: userObjectId,
         })
       : Promise.resolve(null),
-    roadmap.price > 0
+    !chapterAccess && roadmap.price > 0
       ? Order.exists({
           roadmap_id: roadmap._id,
           user_id: userObjectId,
@@ -50,8 +56,8 @@ export async function getAccessibleRoadmapExam(
       : Promise.resolve(null),
   ]);
   if (
-    (roadmap.price === 0 && !progress) ||
-    (roadmap.price > 0 && !completedOrder)
+    !chapterAccess && ((roadmap.price === 0 && !progress) ||
+    (roadmap.price > 0 && !completedOrder))
   ) {
     return {
       error: {
@@ -71,5 +77,6 @@ export async function getAccessibleRoadmapExam(
     } as const;
   }
 
-  return { roadmap, exam } as const;
+  const chapter = chapterAccess?.state && { ...chapterAccess.state, contentId: content._id! };
+  return { roadmap, exam, chapter } as const;
 }

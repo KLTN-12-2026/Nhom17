@@ -48,25 +48,43 @@ export async function GET(
       );
     }
 
+    const url = new URL(request.url);
+    const roomId = url.searchParams.get("roomId");
+    const validRoomId =
+      roomId && mongoose.Types.ObjectId.isValid(roomId)
+        ? new mongoose.Types.ObjectId(roomId)
+        : null;
+
     await finalizeAllExpiredRooms({ exam_id: exam._id });
-    const finishedRooms = await ExamRoom.find({
+    const finishedRoomFilter: Record<string, unknown> = {
       exam_id: new mongoose.Types.ObjectId(id),
       status: "finished",
-    })
+    };
+    if (validRoomId) {
+      finishedRoomFilter._id = validRoomId;
+    }
+
+    const finishedRooms = await ExamRoom.find(finishedRoomFilter)
       .select("_id")
       .lean();
 
-    // Chỉ phân tích kết quả đã chốt; room-null chính là bài thi theo lộ trình.
-    const attemptRows = await ExamAttempt.find({
+    // Chỉ phân tích kết quả đã chốt; khi không truyền roomId, room-null là bài thi theo lộ trình.
+    const attemptQuery: Record<string, unknown> = {
       exam_id: new mongoose.Types.ObjectId(id),
-      attempt_type: "official",
+      attempt_type: { $ne: "practice" },
       status: { $in: ["submitted", "timed_out"] },
-      $or: [
+    };
+    if (validRoomId) {
+      attemptQuery.room_id = { $in: finishedRooms.map((room) => room._id) };
+    } else {
+      attemptQuery.$or = [
         { room_id: null },
         { room_id: { $exists: false } },
         { room_id: { $in: finishedRooms.map((room) => room._id) } },
-      ],
-    })
+      ];
+    }
+
+    const attemptRows = await ExamAttempt.find(attemptQuery)
       .populate({
         path: "answers.question_id",
         select: "content difficulty_level topic_id options",

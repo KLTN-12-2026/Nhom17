@@ -10,6 +10,8 @@ interface WaitingRoomData {
   status: "waiting" | "in_progress" | "finished";
   start_time: string;
   end_time: string;
+  camera_required?: boolean;
+  demo_mode?: boolean;
   teacher_id?: { name: string } | null;
   exam_id?: {
     _id: string;
@@ -30,6 +32,23 @@ interface StudentJoinRoomViewProps {
   currentUserName?: string | null;
 }
 
+interface RoomPreflightData {
+  _id: string;
+  room_code: string;
+  status: "waiting" | "in_progress";
+  camera_required: boolean;
+  demo_mode: boolean;
+}
+
+type CameraPreflightStatus =
+  | "camera"
+  | "demo"
+  | "no_device"
+  | "permission_denied"
+  | "busy"
+  | "unsupported"
+  | "skipped";
+
 export default function StudentJoinRoomView({
   initialRoomCode = "",
   initialRoomId = "",
@@ -43,114 +62,18 @@ export default function StudentJoinRoomView({
   const [errorMsg, setErrorMsg] = useState("");
   const [activeRoomId, setActiveRoomId] = useState<string>(initialRoomId);
   const [waitingRoom, setWaitingRoom] = useState<WaitingRoomData | null>(null);
-  const [cameraStatus, setCameraStatus] = useState<
-    "idle" | "checking" | "ready" | "error"
-  >("idle");
-  const [cameraError, setCameraError] = useState("");
-  const cameraVideoRef = useRef<HTMLVideoElement | null>(null);
-  const cameraStreamRef = useRef<MediaStream | null>(null);
-  const cameraRequestIdRef = useRef(0);
-
-  const stopCameraCheck = useCallback(() => {
-    cameraRequestIdRef.current += 1;
-    cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
-    cameraStreamRef.current = null;
-    if (cameraVideoRef.current) {
-      cameraVideoRef.current.srcObject = null;
-    }
-    setCameraStatus("idle");
-    setCameraError("");
-  }, []);
-
-  const checkCamera = useCallback(async () => {
-    const requestId = ++cameraRequestIdRef.current;
-    cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
-    cameraStreamRef.current = null;
-    if (cameraVideoRef.current) {
-      cameraVideoRef.current.srcObject = null;
-    }
-    setCameraStatus("checking");
-    setCameraError("");
-    let stream: MediaStream | null = null;
-
-    try {
-      if (!navigator.mediaDevices?.getUserMedia) {
-        throw new Error("Trình duyệt này không hỗ trợ truy cập webcam.");
-      }
-
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          width: { ideal: 640 },
-          height: { ideal: 480 },
-          facingMode: "user",
-        },
-        audio: false,
-      });
-
-      if (requestId !== cameraRequestIdRef.current) {
-        stream.getTracks().forEach((track) => track.stop());
-        return;
-      }
-
-      cameraStreamRef.current = stream;
-      const video = cameraVideoRef.current;
-      if (!video) {
-        throw new Error("Không thể hiển thị hình ảnh webcam trong phòng chờ.");
-      }
-      video.srcObject = stream;
-      await video.play();
-
-      if (requestId !== cameraRequestIdRef.current) {
-        stream.getTracks().forEach((track) => track.stop());
-        return;
-      }
-
-      for (const track of stream.getVideoTracks()) {
-        track.addEventListener(
-          "ended",
-          () => {
-            if (requestId !== cameraRequestIdRef.current) return;
-            cameraStreamRef.current = null;
-            setCameraStatus("error");
-            setCameraError("Webcam đã bị ngắt. Hãy kết nối lại và kiểm tra webcam.");
-          },
-          { once: true },
-        );
-      }
-
-      setCameraStatus("ready");
-    } catch (error) {
-      if (requestId !== cameraRequestIdRef.current) return;
-      stream?.getTracks().forEach((track) => track.stop());
-      cameraStreamRef.current = null;
-      if (cameraVideoRef.current) {
-        cameraVideoRef.current.srcObject = null;
-      }
-      const errorName =
-        typeof error === "object" && error !== null && "name" in error
-          ? String(error.name)
-          : "";
-      setCameraStatus("error");
-      setCameraError(
-        errorName === "NotFoundError"
-          ? "Không tìm thấy webcam. Hãy kết nối camera rồi thử lại."
-          : errorName === "NotAllowedError" || errorName === "SecurityError"
-            ? "Chưa được cấp quyền webcam. Hãy cho phép camera trong trình duyệt rồi thử lại."
-            : error instanceof Error
-              ? error.message
-              : "Không thể truy cập webcam. Hãy kiểm tra thiết bị và thử lại.",
-      );
-    }
-  }, []);
-
-  useEffect(
-    () => () => {
-      cameraRequestIdRef.current += 1;
-      cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
-      cameraStreamRef.current = null;
-    },
-    [],
+  const [preflightRoom, setPreflightRoom] = useState<RoomPreflightData | null>(
+    null
   );
+  const [cameraStatus, setCameraStatus] =
+    useState<CameraPreflightStatus | null>(null);
+  const [cameraError, setCameraError] = useState("");
+  const [cameraChecking, setCameraChecking] = useState(false);
+  const [skipCameraCheck, setSkipCameraCheck] = useState(false);
+  const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
+  const [sampleVideoUrl, setSampleVideoUrl] = useState<string | null>(null);
+  const [sampleVideoName, setSampleVideoName] = useState("");
+  const preflightVideoRef = useRef<HTMLVideoElement | null>(null);
 
   const joinByCode = useCallback(
     async (codeToJoin: string) => {
@@ -166,7 +89,10 @@ export default function StudentJoinRoomView({
         const res = await fetch("/api/student/rooms/join", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ room_code: normalized }),
+          body: JSON.stringify({
+            room_code: normalized,
+            action: "preflight",
+          }),
         });
         const data = await res.json();
 
@@ -182,10 +108,12 @@ export default function StudentJoinRoomView({
           return;
         }
 
-        setActiveRoomId(data.room_id);
-        setWaitingRoom(data.room || null);
+        setPreflightRoom(data.room as RoomPreflightData);
+        setCameraStatus(null);
+        setCameraError("");
+        setSkipCameraCheck(false);
       } catch {
-        setErrorMsg("Không thể kết nối đến máy chủ. Vui lòng thử lại.");
+        setErrorMsg("Không thể kiểm tra phòng thi. Vui lòng thử lại.");
       } finally {
         setJoining(false);
       }
@@ -193,47 +121,216 @@ export default function StudentJoinRoomView({
     [router]
   );
 
-  // Tự động tham gia nếu URL truyền sẵn ?room_code=...
+  const stopCameraPreview = useCallback(() => {
+    setCameraStream((currentStream) => {
+      currentStream?.getTracks().forEach((track) => track.stop());
+      return null;
+    });
+    const video = preflightVideoRef.current;
+    if (video) {
+      video.pause();
+      video.srcObject = null;
+      video.removeAttribute("src");
+      video.load();
+    }
+  }, []);
+
+  const handleCameraCheck = async () => {
+    stopCameraPreview();
+    if (sampleVideoUrl) {
+      URL.revokeObjectURL(sampleVideoUrl);
+      setSampleVideoUrl(null);
+      setSampleVideoName("");
+    }
+    setCameraStatus(null);
+    setCameraError("");
+    setSkipCameraCheck(false);
+    setCameraChecking(true);
+    let pendingStream: MediaStream | null = null;
+
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new DOMException("Camera API không được hỗ trợ", "NotSupportedError");
+      }
+      pendingStream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false,
+      });
+      const video = preflightVideoRef.current;
+      if (!video) {
+        throw new Error("Không tìm thấy khung xem trước camera.");
+      }
+      video.srcObject = pendingStream;
+      await video.play();
+      setCameraStream(pendingStream);
+      pendingStream = null;
+      setCameraStatus("camera");
+    } catch (error) {
+      pendingStream?.getTracks().forEach((track) => track.stop());
+      const errorName =
+        error instanceof DOMException
+          ? error.name
+          : typeof error === "object" && error !== null && "name" in error
+            ? String(error.name)
+            : "";
+      if (["NotFoundError", "DevicesNotFoundError"].includes(errorName)) {
+        setCameraStatus("no_device");
+        setCameraError("Không tìm thấy webcam hoặc thiết bị camera.");
+      } else if (
+        ["NotAllowedError", "PermissionDeniedError", "SecurityError"].includes(
+          errorName
+        )
+      ) {
+        setCameraStatus("permission_denied");
+        setCameraError(
+          "Quyền truy cập camera bị trình duyệt hoặc hệ điều hành từ chối."
+        );
+      } else if (
+        ["NotReadableError", "TrackStartError", "AbortError"].includes(errorName)
+      ) {
+        setCameraStatus("busy");
+        setCameraError(
+          "Camera đang bận hoặc bị ứng dụng khác chiếm dụng. Hãy đóng ứng dụng đó rồi thử lại."
+        );
+      } else {
+        setCameraStatus("unsupported");
+        setCameraError("Không thể khởi tạo camera trên thiết bị hoặc trình duyệt này.");
+      }
+    } finally {
+      setCameraChecking(false);
+    }
+  };
+
+  const handleSampleVideoChange = (
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("video/")) {
+      setCameraError("Vui lòng chọn một tệp video mẫu hợp lệ.");
+      return;
+    }
+    stopCameraPreview();
+    setCameraStatus(null);
+    setCameraError("");
+    setSkipCameraCheck(false);
+    setSampleVideoName(file.name);
+    setSampleVideoUrl(URL.createObjectURL(file));
+  };
+
+  useEffect(() => {
+    if (!sampleVideoUrl) return;
+    const video = preflightVideoRef.current;
+    if (!video) return;
+    let cancelled = false;
+    video.srcObject = null;
+    video.src = sampleVideoUrl;
+    video.load();
+    video.play().then(
+      () => {
+        if (!cancelled) setCameraStatus("demo");
+      },
+      () => {
+        if (!cancelled) {
+          setCameraStatus(null);
+          setCameraError("Không thể phát video mẫu đã chọn.");
+        }
+      }
+    );
+    return () => {
+      cancelled = true;
+      if (video.src === sampleVideoUrl) {
+        video.pause();
+        video.removeAttribute("src");
+        video.load();
+      }
+    };
+  }, [sampleVideoUrl]);
+
+  useEffect(
+    () => () => {
+      cameraStream?.getTracks().forEach((track) => track.stop());
+    },
+    [cameraStream]
+  );
+
+  useEffect(
+    () => () => {
+      if (sampleVideoUrl) URL.revokeObjectURL(sampleVideoUrl);
+    },
+    [sampleVideoUrl]
+  );
+
+  const enterRoomAfterPreflight = async () => {
+    if (!preflightRoom || joining) return;
+
+    const acceptedStatus =
+      cameraStatus === "camera"
+        ? "camera"
+        : preflightRoom.camera_required === false &&
+            preflightRoom.demo_mode &&
+            cameraStatus === "demo"
+          ? "demo"
+          : preflightRoom.camera_required === false && skipCameraCheck
+            ? "skipped"
+            : null;
+
+    if (!acceptedStatus) {
+      setErrorMsg(
+        preflightRoom.camera_required
+          ? "Phòng thi yêu cầu kiểm tra webcam thật trước khi vào."
+          : "Hãy kiểm tra camera, chọn video Demo hoặc xác nhận tiếp tục không có camera."
+      );
+      return;
+    }
+
+    setJoining(true);
+    setErrorMsg("");
+    try {
+      const res = await fetch("/api/student/rooms/join", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          room_code: preflightRoom.room_code,
+          action: "join",
+          camera_status: acceptedStatus,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setErrorMsg(data.message || "Không thể vào phòng thi.");
+        return;
+      }
+
+      stopCameraPreview();
+      setSampleVideoUrl(null);
+      setPreflightRoom(null);
+      if (data.already_submitted) {
+        router.push(`/student/exam/${data.room_id}`);
+        return;
+      }
+      if (data.room_status === "in_progress") {
+        router.push(`/student/exam/${data.room_id}`);
+        return;
+      }
+      setActiveRoomId(data.room_id);
+      setWaitingRoom(data.room || null);
+    } catch {
+      setErrorMsg("Không thể kết nối đến máy chủ. Vui lòng thử lại.");
+    } finally {
+      setJoining(false);
+    }
+  };
+
+  // URL room_code chỉ nạp chính sách phòng; chưa ghi danh thí sinh.
   useEffect(() => {
     const code = initialRoomCode.trim().toUpperCase();
     if (!code || initialRoomId) return;
-
-    let ignore = false;
-    fetch("/api/student/rooms/join", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ room_code: code }),
-    })
-      .then(async (res) => ({ ok: res.ok, data: await res.json() }))
-      .then(({ ok, data }) => {
-        if (ignore) return;
-        if (!ok || !data.success) {
-          setErrorMsg(
-            data.message ||
-              "Không thể tham gia phòng thi. Vui lòng kiểm tra mã phòng."
-          );
-          return;
-        }
-        if (data.already_submitted) {
-          router.push(`/student/exam/${data.room_id}`);
-          return;
-        }
-        setActiveRoomId(data.room_id);
-        setWaitingRoom(data.room || null);
-      })
-      .catch(() => {
-        if (!ignore) {
-          setErrorMsg("Không thể kết nối đến máy chủ. Vui lòng thử lại.");
-        }
-      })
-      .finally(() => {
-        if (!ignore) setJoining(false);
-      });
-
-    return () => {
-      ignore = true;
-    };
-  }, [initialRoomCode, initialRoomId, router]);
+    const timer = window.setTimeout(() => {
+      void joinByCode(code);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [initialRoomCode, initialRoomId, joinByCode]);
 
   // Đồng bộ trạng thái phòng chờ mỗi 2 giây
   useEffect(() => {
@@ -251,7 +348,6 @@ export default function StudentJoinRoomView({
 
         if (!res.ok || !data.success) {
           setErrorMsg(data.message || "Phòng thi không còn khả dụng.");
-          stopCameraCheck();
           setActiveRoomId("");
           setWaitingRoom(null);
           return;
@@ -260,7 +356,7 @@ export default function StudentJoinRoomView({
         const r: WaitingRoomData = data.room;
         setWaitingRoom(r);
 
-        if (r.status === "in_progress" && cameraStatus === "ready") {
+        if (r.status === "in_progress") {
           router.push(`/student/exam/${r._id}`);
           return;
         }
@@ -269,7 +365,6 @@ export default function StudentJoinRoomView({
           if (data.my_attempt) {
             router.push(`/student/exam/${r._id}`);
           } else {
-            stopCameraCheck();
             setErrorMsg("Ca thi này đã kết thúc.");
             setActiveRoomId("");
             setWaitingRoom(null);
@@ -286,7 +381,7 @@ export default function StudentJoinRoomView({
       cancelled = true;
       clearInterval(interval);
     };
-  }, [activeRoomId, cameraStatus, router, stopCameraCheck]);
+  }, [activeRoomId, router]);
 
   // Gửi tín hiệu ngắt kết nối khi đóng tab tại phòng chờ
   useEffect(() => {
@@ -325,11 +420,14 @@ export default function StudentJoinRoomView({
 
           <div className="relative z-10 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
+              {waitingRoom.demo_mode && (
+                <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-black bg-amber-500/20 text-amber-200 border border-amber-400/40">
+                  DEMO • Phòng thi mô phỏng
+                </span>
+              )}
               <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-400/30">
                 <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
-                {waitingRoom.status === "in_progress"
-                  ? "Ca thi đã bắt đầu"
-                  : "Phòng Chờ Trực Tuyến • Đã Kết Nối"}
+                Phòng Chờ Trực Tuyến • Đã Kết Nối
               </span>
 
               <span className="px-3 py-1 rounded-lg bg-white/10 font-mono text-xs font-bold tracking-widest text-white">
@@ -374,79 +472,16 @@ export default function StudentJoinRoomView({
               <div className="w-8 h-8 rounded-full border-2 border-emerald-300 border-t-transparent animate-spin shrink-0" />
               <div className="text-xs sm:text-sm">
                 <p className="font-bold text-emerald-200">
-                  {waitingRoom.status === "in_progress"
-                    ? cameraStatus === "ready"
-                      ? "Webcam đã sẵn sàng, đang vào bài thi..."
-                      : "Ca thi đã bắt đầu. Hãy hoàn tất kiểm tra webcam để vào bài."
-                    : `Xin chào ${currentUserName || "bạn"}, hệ thống đang chờ Giảng viên phát lệnh bắt đầu!`}
+                  Xin chào {currentUserName || "bạn"}, hệ thống đang chờ Giảng viên phát lệnh bắt đầu!
                 </p>
                 <p className="text-emerald-100/80 text-xs mt-0.5">
-                  {waitingRoom.status === "in_progress" && cameraStatus !== "ready"
-                    ? "Thời gian thi đã được tính theo giờ máy chủ. Hãy kiểm tra webcam ngay."
-                    : "Kiểm tra webcam tại đây trước khi Giảng viên bắt đầu để sẵn sàng vào bài thi."}
+                  Vui lòng giữ nguyên cửa sổ này. Thời gian làm bài được tính đồng bộ theo giờ máy chủ từ lúc Giảng viên phát đề.
                 </p>
               </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 sm:p-6">
-          <div className="grid grid-cols-1 sm:grid-cols-[1fr_220px] gap-5 items-center">
-            <div className="space-y-3">
-              <div>
-                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                  Kiểm tra webcam trước khi vào thi
-                </h3>
-                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                  Cho phép camera và kiểm tra hình ảnh ngay trong phòng chờ. Khi ca thi bắt đầu,
-                  hệ thống chỉ chuyển bạn vào bài sau khi webcam sẵn sàng.
-                </p>
-              </div>
-              <div
-                aria-live="polite"
-                className={`rounded-xl px-3.5 py-2.5 text-xs font-semibold ${
-                  cameraStatus === "ready"
-                    ? "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300"
-                    : cameraStatus === "error"
-                      ? "bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300"
-                      : "bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
-                }`}
-              >
-                {cameraStatus === "checking"
-                  ? "Đang yêu cầu quyền truy cập webcam..."
-                  : cameraStatus === "ready"
-                    ? "✓ Webcam hoạt động và hình ảnh đang hiển thị."
-                    : cameraError || "Chưa kiểm tra webcam. Hãy kiểm tra trước khi ca thi bắt đầu."}
-              </div>
-              <button
-                type="button"
-                onClick={() => void checkCamera()}
-                disabled={cameraStatus === "checking"}
-                className="rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 px-4 py-2.5 text-xs font-bold text-white transition"
-              >
-                {cameraStatus === "checking"
-                  ? "Đang kiểm tra..."
-                  : cameraStatus === "ready"
-                    ? "Kiểm tra lại webcam"
-                    : "Bật và kiểm tra webcam"}
-              </button>
-              <p className="text-[11px] text-slate-400">
-                Hình ảnh chỉ xem trên thiết bị trong bước kiểm tra; giám sát bài thi bắt đầu theo quy trình hiện tại.
+              <p className="text-[11px] text-slate-300">
+                Camera: {waitingRoom.camera_required === false ? "không bắt buộc" : "bắt buộc"}
+                {waitingRoom.demo_mode ? " • Chế độ Demo" : ""}
               </p>
-            </div>
-            <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl border border-slate-700 bg-slate-950">
-              <video
-                ref={cameraVideoRef}
-                autoPlay
-                playsInline
-                muted
-                className="h-full w-full object-cover -scale-x-100"
-              />
-              {cameraStatus !== "ready" && (
-                <div className="absolute inset-0 flex items-center justify-center bg-slate-950/80 px-4 text-center text-xs text-slate-300">
-                  Webcam preview sẽ hiển thị tại đây
-                </div>
-              )}
             </div>
           </div>
         </div>
@@ -470,13 +505,172 @@ export default function StudentJoinRoomView({
             <button
               type="button"
               onClick={() => {
-                stopCameraCheck();
                 setActiveRoomId("");
                 setWaitingRoom(null);
               }}
               className="text-xs font-semibold text-slate-500 hover:text-rose-600 transition cursor-pointer"
             >
               Đổi mã phòng khác
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (preflightRoom) {
+    const canEnterRoom =
+      cameraStatus === "camera" ||
+      (preflightRoom.camera_required === false &&
+        preflightRoom.demo_mode &&
+        cameraStatus === "demo") ||
+      (preflightRoom.camera_required === false && skipCameraCheck);
+
+    return (
+      <div className="max-w-3xl mx-auto space-y-5">
+        <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 shadow-sm">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                Kiểm tra trước khi vào phòng
+              </p>
+              <h2 className="mt-1 text-xl font-black text-slate-900 dark:text-white">
+                Phòng {preflightRoom.room_code}
+              </h2>
+            </div>
+            {preflightRoom.demo_mode && (
+              <span className="rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-black text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
+                DEMO
+              </span>
+            )}
+          </div>
+
+          <p className="mt-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+            {preflightRoom.camera_required
+              ? "Phòng này yêu cầu kiểm tra và kết nối webcam thật thành công trước khi ghi danh vào phòng."
+              : "Phòng này không bắt buộc webcam thật. Bạn có thể kiểm tra camera, dùng video mẫu ở chế độ Demo hoặc xác nhận tiếp tục không có camera."}
+          </p>
+
+          <div className="mt-5 grid gap-5 md:grid-cols-2">
+            <div className="space-y-3">
+              <div className="relative aspect-video overflow-hidden rounded-2xl bg-slate-950">
+                <video
+                  ref={preflightVideoRef}
+                  autoPlay
+                  muted
+                  playsInline
+                  className="h-full w-full object-cover"
+                />
+                {!cameraStream && !sampleVideoUrl && (
+                  <div className="absolute inset-0 flex items-center justify-center text-sm text-slate-400">
+                    Chưa kiểm tra nguồn hình
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleCameraCheck()}
+                disabled={cameraChecking || joining}
+                className="w-full rounded-xl bg-slate-900 px-4 py-3 text-xs font-bold text-white hover:bg-slate-700 disabled:opacity-50 dark:bg-slate-700"
+              >
+                {cameraChecking
+                  ? "Đang kiểm tra camera..."
+                  : "Kiểm tra webcam"}
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div
+                role="status"
+                className={`rounded-xl border p-3 text-xs ${
+                  cameraStatus === "camera" || cameraStatus === "demo"
+                    ? "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200"
+                    : cameraError
+                      ? "border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200"
+                      : "border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                }`}
+              >
+                {cameraStatus === "camera" && "Đã kết nối webcam thật."}
+                {cameraStatus === "demo" &&
+                  `Đã phát video mẫu Demo: ${sampleVideoName}`}
+                {cameraStatus === "no_device" &&
+                  "Không tìm thấy thiết bị camera/webcam."}
+                {cameraStatus === "permission_denied" &&
+                  "Quyền camera bị trình duyệt hoặc hệ điều hành từ chối."}
+                {cameraStatus === "busy" &&
+                  "Camera đang bận hoặc bị ứng dụng khác chiếm dụng."}
+                {cameraStatus === "unsupported" &&
+                  "Thiết bị hoặc trình duyệt không hỗ trợ truy cập camera."}
+                {cameraStatus === "skipped" &&
+                  "Đã chọn tiếp tục không có camera theo chính sách phòng."}
+                {!cameraStatus &&
+                  (cameraError || "Hãy kiểm tra webcam để tiếp tục.")}
+              </div>
+
+              {preflightRoom.demo_mode && (
+                <label className="block rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+                  Dùng video mẫu trên thiết bị (chỉ dành cho Demo)
+                  <input
+                    type="file"
+                    accept="video/*"
+                    onChange={handleSampleVideoChange}
+                    className="mt-2 block w-full text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-amber-700 file:px-3 file:py-2 file:font-bold file:text-white"
+                  />
+                  <span className="mt-2 block font-normal text-[11px] leading-relaxed">
+                    Video chỉ phát cục bộ và không được tải lên máy chủ.
+                  </span>
+                </label>
+              )}
+
+              {preflightRoom.camera_required === false && (
+                <label className="flex items-start gap-2 rounded-xl border border-slate-200 p-3 text-xs text-slate-700 dark:border-slate-700 dark:text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={skipCameraCheck}
+                    onChange={(event) =>
+                      setSkipCameraCheck(event.target.checked)
+                    }
+                    className="mt-0.5 accent-emerald-600"
+                  />
+                  <span>
+                    Tiếp tục không có camera/video theo cấu hình không bắt buộc của phòng.
+                  </span>
+                </label>
+              )}
+            </div>
+          </div>
+
+          {errorMsg && (
+            <div
+              role="alert"
+              className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300"
+            >
+              {errorMsg}
+            </div>
+          )}
+
+          <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              disabled={joining}
+              onClick={() => {
+                stopCameraPreview();
+                setSampleVideoUrl(null);
+                setPreflightRoom(null);
+                setCameraStatus(null);
+                setCameraError("");
+              }}
+              className="rounded-xl border border-slate-300 px-4 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              Đổi mã phòng
+            </button>
+            <button
+              type="button"
+              disabled={!canEnterRoom || joining}
+              onClick={() => void enterRoomAfterPreflight()}
+              className="rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {joining ? "Đang ghi danh..." : "Xác nhận kiểm tra & vào phòng"}
             </button>
           </div>
         </div>
@@ -545,7 +739,9 @@ export default function StudentJoinRoomView({
             disabled={joining}
             className="h-12 w-full rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-md shadow-emerald-600/20 transition cursor-pointer disabled:opacity-60"
           >
-            {joining ? "Đang kiểm tra & vào phòng..." : "Vào Phòng Thi →"}
+            {joining
+              ? "Đang tải chính sách phòng..."
+              : "Kiểm tra phòng & thiết bị trước khi vào →"}
           </button>
         </form>
 

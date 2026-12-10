@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { ExamDataToEdit } from "./exam-creator-modal";
+import MathText from "@/components/common/math-text";
 
 interface ExamDetailsModalProps {
   isOpen: boolean;
@@ -69,12 +70,6 @@ export default function ExamDetailsModal({
         {/* ========================================================================= */}
         <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between bg-slate-50/90 dark:bg-slate-900/90 backdrop-blur-xs shrink-0">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-gradient-to-tr from-indigo-600 to-blue-600 flex items-center justify-center text-white shadow-md shadow-indigo-500/20 shrink-0">
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-              </svg>
-            </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-sm sm:text-base md:text-lg font-bold text-slate-900 dark:text-white leading-tight truncate sm:whitespace-normal">
@@ -105,82 +100,6 @@ export default function ExamDetailsModal({
         </div>
 
         {/* ========================================================================= */}
-        {/* BANNER THÔNG TIN & CẤU HÌNH ĐỀ */}
-        {/* ========================================================================= */}
-        <div className="p-6 border-b border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0 space-y-4">
-          {/* Lưới 4 thông số */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Thời gian</span>
-              <span className="text-lg font-black text-slate-900 dark:text-white">{exam.duration_minutes} phút</span>
-            </div>
-
-            <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Tổng số câu</span>
-              <span className="text-lg font-black text-blue-600 dark:text-blue-400">{questions.length} câu</span>
-            </div>
-
-            <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Thang điểm</span>
-              <span className="text-lg font-black text-slate-900 dark:text-white">{parseFloat(totalScore.toFixed(2))} / {exam.max_score} đ</span>
-            </div>
-
-            <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Điểm đạt chuẩn</span>
-              <span className="text-lg font-black text-emerald-600 dark:text-emerald-400">{exam.pass_score} đ</span>
-            </div>
-          </div>
-
-          {/* Các cờ cấu hình (Badges) */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span
-                className={`text-xs px-2.5 py-1 rounded-lg border font-semibold flex items-center gap-1.5 ${exam.shuffle_questions
-                    ? "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950 dark:text-blue-300 dark:border-blue-800"
-                    : "bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:border-slate-700"
-                  }`}
-              >
-                <span>🔀</span>
-                <span>{exam.shuffle_questions ? "Xáo câu hỏi: Bật" : "Xáo câu hỏi: Tắt"}</span>
-              </span>
-
-              <span
-                className={`text-xs px-2.5 py-1 rounded-lg border font-semibold flex items-center gap-1.5 ${exam.shuffle_options
-                    ? "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950 dark:text-blue-300 dark:border-blue-800"
-                    : "bg-slate-100 text-slate-500 border-slate-200 dark:border-slate-800 dark:border-slate-700"
-                  }`}
-              >
-                <span>🔀</span>
-                <span>{exam.shuffle_options ? "Xáo đáp án: Bật" : "Xáo đáp án: Tắt"}</span>
-              </span>
-
-              <span
-                className={`text-xs px-2.5 py-1 rounded-lg border font-semibold flex items-center gap-1.5 ${exam.allow_view_result_immediately
-                    ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800"
-                    : "bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:border-slate-700"
-                  }`}
-              >
-                <span>👁️</span>
-                <span>{exam.allow_view_result_immediately ? "Xem đáp án sau thi: Bật" : "Xem đáp án: Tắt"}</span>
-              </span>
-            </div>
-
-            {/* Phân bố độ khó */}
-            <div className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-400">
-              <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">
-                🟢 Dễ: {easyCount}
-              </span>
-              <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200">
-                🟡 Vừa: {mediumCount}
-              </span>
-              <span className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200">
-                🔴 Khó: {hardCount}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* ========================================================================= */}
         {/* DANH SÁCH CHI TIẾT TỪNG CÂU HỎI */}
         {/* ========================================================================= */}
         <div className="p-4 sm:p-6 overflow-y-auto flex-1 min-h-0 space-y-4 overscroll-contain">
@@ -200,17 +119,6 @@ export default function ExamDetailsModal({
                 <option value="medium">🟡 Mức Vừa</option>
                 <option value="hard">🔴 Mức Khó</option>
               </select>
-
-              <button
-                type="button"
-                onClick={() => setShowOnlyAnswers(!showOnlyAnswers)}
-                className={`text-xs px-2.5 py-1.5 rounded-lg border font-semibold transition cursor-pointer ${showOnlyAnswers
-                    ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
-                    : "border-slate-300 dark:border-slate-700 text-slate-600 hover:bg-slate-50"
-                  }`}
-              >
-                {showOnlyAnswers ? "✓ Đang hiện đáp án đúng" : "Hiện đáp án đúng"}
-              </button>
             </div>
           </div>
 
@@ -247,7 +155,7 @@ export default function ExamDetailsModal({
                   </div>
 
                   <div className="text-sm font-medium text-slate-800 dark:text-slate-100">
-                    {snap.content}
+                    <MathText text={snap.content} />
                   </div>
 
                   {/* 4 đáp án */}
@@ -268,7 +176,9 @@ export default function ExamDetailsModal({
                         >
                           {opt.option_label}
                         </span>
-                        <span className="flex-1">{opt.content}</span>
+                        <span className="flex-1">
+                          <MathText text={opt.content} />
+                        </span>
                         {opt.is_correct && (
                           <span className="text-emerald-600 font-bold text-xs">✓ Đáp án đúng</span>
                         )}
@@ -279,7 +189,8 @@ export default function ExamDetailsModal({
                   {/* Lời giải */}
                   {snap.explanation && (
                     <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                      <strong className="text-slate-700 dark:text-slate-300">Lời giải chi tiết:</strong> {snap.explanation}
+                      <strong className="text-slate-700 dark:text-slate-300">Lời giải chi tiết:</strong>{" "}
+                      <MathText text={snap.explanation} />
                     </div>
                   )}
                 </div>
@@ -291,61 +202,14 @@ export default function ExamDetailsModal({
         {/* ========================================================================= */}
         {/* FOOTER ACTIONS */}
         {/* ========================================================================= */}
-        <div className="px-4 sm:px-6 py-3 sm:py-4 border-t border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-6 py-3 sm:py-4 border-t border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-end shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="w-full sm:w-auto px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-medium text-xs hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer text-center"
+            className="px-5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-medium text-xs hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer text-center"
           >
             Đóng
           </button>
-
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">
-            {onViewAiAnalytics && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onViewAiAnalytics(exam);
-                }}
-                className="w-full sm:w-auto px-4 py-2 rounded-lg bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800 text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-900/50 font-medium text-xs transition cursor-pointer flex items-center justify-center gap-1.5"
-              >
-                <svg className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
-                </svg>
-                <span>Báo Cáo AI</span>
-              </button>
-            )}
-
-            {onEditExam && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onEditExam(exam);
-                }}
-                className="w-full sm:w-auto px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 font-medium text-xs transition cursor-pointer flex items-center justify-center gap-1.5"
-              >
-                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                </svg>
-                <span>Chỉnh Sửa Đề</span>
-              </button>
-            )}
-
-            {onStartPractice && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onStartPractice(exam);
-                }}
-                className="w-full sm:w-auto px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 font-medium text-xs shadow-xs transition cursor-pointer flex items-center justify-center gap-1.5"
-              >
-                <span>✍️ Thi Thử Ngay</span>
-              </button>
-            )}
-          </div>
         </div>
       </div>
     </div>
