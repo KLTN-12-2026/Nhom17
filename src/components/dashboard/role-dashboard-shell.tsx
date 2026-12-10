@@ -63,7 +63,7 @@ const roleConfigs = {
     menuTitle: "GÓC HỌC TẬP THPT",
     title: "HỌC SINH",
     tagLabel: "Học sinh",
-    roleSubtitle: "Luyện thi trắc nghiệm THPT & Đánh giá năng lực",
+    roleSubtitle: "",
     badgeClass: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border-emerald-200/70 dark:border-emerald-900/60",
     sidebarWidget: {
       title: "Mục Tiêu Ôn Luyện",
@@ -572,7 +572,7 @@ export default function RoleDashboardShell({
           {/* Header Banner - Clean typography hierarchy */}
           <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-slate-800">
             <div>
-              {!hideRoleSubtitle && (
+              {!hideRoleSubtitle && roleConfig.roleSubtitle && (
                 <div className="flex items-center gap-2 mb-1">
                   <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
                     {roleConfig.roleSubtitle}
