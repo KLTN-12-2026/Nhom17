@@ -52,6 +52,7 @@ export default function TeacherSpecializationSection({
     SerializedTeacherSpecialization[]
   >(initialData.registrations);
   const [selectedSubjectIds, setSelectedSubjectIds] = useState<string[]>([]);
+  const [subjectSearch, setSubjectSearch] = useState("");
   const [evidenceFile, setEvidenceFile] = useState<File | null>(null);
   const [evidenceKind, setEvidenceKind] = useState<SpecializationEvidenceKind | "">("");
   const evidenceInput = useRef<HTMLInputElement>(null);
@@ -294,8 +295,22 @@ export default function TeacherSpecializationSection({
           )}
         </div>
 
+        <input
+          type="text"
+          value={subjectSearch}
+          onChange={(e) => setSubjectSearch(e.target.value)}
+          placeholder="Tìm nhanh môn học theo tên..."
+          className="w-full max-w-sm rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+        />
+
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-          {availableSubjects.map((subject) => {
+          {availableSubjects
+            .filter((subject) => {
+              const q = subjectSearch.trim().toLowerCase();
+              if (!q) return true;
+              return subject.subject_name.toLowerCase().includes(q);
+            })
+            .map((subject) => {
             const reg = registrationBySubject.get(subject._id);
             const isApproved = reg?.status === "approved";
             const isPending = reg?.status === "pending";

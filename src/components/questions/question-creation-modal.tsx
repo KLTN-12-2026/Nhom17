@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo } from "react";
 import Link from "next/link";
+import MathText from "@/components/common/math-text";
 import RoadmapSourceSelect, { type RoadmapSourceOption } from "./roadmap-source-select";
 import {
   parseQuestionsFromText,
@@ -1161,7 +1162,7 @@ export default function QuestionCreationModal({
                         </div>
 
                         <p className="font-medium text-slate-900 dark:text-slate-100 mb-2 leading-relaxed">
-                          {q.content}
+                          <MathText text={q.content} />
                         </p>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
@@ -1175,7 +1176,8 @@ export default function QuestionCreationModal({
                               }`}
                             >
                               <span>
-                                <strong>{opt.option_label}.</strong> {opt.content || "(Trống)"}
+                                <strong>{opt.option_label}.</strong>{" "}
+                                {opt.content ? <MathText text={opt.content} /> : "(Trống)"}
                               </span>
                               {opt.is_correct && <span className="text-emerald-700 dark:text-emerald-400 font-bold">✓</span>}
                             </div>
@@ -1184,7 +1186,7 @@ export default function QuestionCreationModal({
 
                         {q.explanation && (
                           <div className="mt-2 text-[11px] text-slate-500 italic">
-                            Lời giải: {q.explanation}
+                            Lời giải: <MathText text={q.explanation} />
                           </div>
                         )}
                       </div>
@@ -1589,7 +1591,7 @@ export default function QuestionCreationModal({
                         </div>
 
                         <p className="font-medium text-xs text-slate-900 dark:text-slate-100 mb-2 leading-relaxed">
-                          {q.content}
+                          <MathText text={q.content} />
                         </p>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 mb-2">
@@ -1603,7 +1605,7 @@ export default function QuestionCreationModal({
                               }`}
                             >
                               <span>
-                                <strong>{opt.option_label}.</strong> {opt.content}
+                                <strong>{opt.option_label}.</strong> <MathText text={opt.content} />
                               </span>
                               {opt.is_correct && <span className="text-emerald-700 font-bold">✓ Đáp án đúng</span>}
                             </div>
@@ -1612,7 +1614,7 @@ export default function QuestionCreationModal({
 
                         {q.explanation && (
                           <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/40 text-[11px] text-slate-500">
-                            <strong>Lời giải:</strong> {q.explanation}
+                            <strong>Lời giải:</strong> <MathText text={q.explanation} />
                           </div>
                         )}
                       </div>

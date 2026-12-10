@@ -7,7 +7,7 @@ import {
   getRoadmapStages,
   validateRoadmapReferences,
 } from "@/lib/roadmaps";
-import { Roadmap } from "@/models";
+import { LearningProgress, Order, Roadmap, Subject } from "@/models";
 import { z } from "zod";
 import { validateChapterPublication } from "@/lib/roadmap-chapters";
 
@@ -51,7 +51,40 @@ export async function PATCH(request: Request, { params }: RouteContext) {
       );
     }
 
+    if (!isPublished) {
+      const [hasLearners, hasOrders] = await Promise.all([
+        LearningProgress.exists({ roadmap_id: roadmap._id }),
+        Order.exists({
+          roadmap_id: roadmap._id,
+          status: { $in: ["pending", "completed"] },
+        }),
+      ]);
+      if (hasLearners || hasOrders) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              "Không thể chuyển lộ trình về bản nháp khi đã có học viên tham gia hoặc đơn hàng.",
+          },
+          { status: 409 },
+        );
+      }
+    }
+
     if (isPublished) {
+      const subjectDoc = await Subject.findById(roadmap.subject_id)
+        .select("is_locked")
+        .lean();
+      if (subjectDoc?.is_locked) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: "Môn học của lộ trình đã bị Admin khóa, không thể xuất bản.",
+          },
+          { status: 403 },
+        );
+      }
+
       const storedRoadmap = roadmap.toObject();
       const stages = getRoadmapStages(storedRoadmap);
       const contents = getRoadmapContents(storedRoadmap);

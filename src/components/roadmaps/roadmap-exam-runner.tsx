@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import MathText from "@/components/common/math-text";
 
 interface ExamQuestion {
   _id: string;
@@ -252,7 +253,7 @@ export default function RoadmapExamRunner({
                 Câu {currentIndex + 1} / {session.questions.length}
               </p>
               <h3 className="mt-2 whitespace-pre-line text-base font-semibold leading-7 text-slate-900 dark:text-white">
-                {currentQuestion.content}
+                <MathText text={currentQuestion.content} />
               </h3>
               <div className="mt-5 space-y-2.5">
                 {currentQuestion.options.map((option) => {
@@ -278,7 +279,9 @@ export default function RoadmapExamRunner({
                       <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-white text-xs font-bold text-indigo-600 dark:bg-slate-900 dark:text-indigo-300">
                         {option.option_label}
                       </span>
-                      <span className="whitespace-pre-line">{option.content}</span>
+                      <span className="whitespace-pre-line">
+                        <MathText text={option.content} />
+                      </span>
                     </button>
                   );
                 })}

@@ -28,6 +28,7 @@ export interface IViolationLog {
     | "fullscreen_exit"
     | "devtools_open"
     | "copy_paste_attempt"
+    | "prohibited_item"
     | "other"; // loai_vi_pham
   violation_time: Date; // thoi_diem
   violation_count: number; // so_lan_vi_pham
@@ -115,6 +116,7 @@ const ViolationLogSchema = new Schema<IViolationLog>({
       "fullscreen_exit",
       "devtools_open",
       "copy_paste_attempt",
+      "prohibited_item",
       "other",
     ],
     required: true,
@@ -318,7 +320,17 @@ ExamAttemptSchema.index(
 );
 
 const cachedAttemptModel = models.ExamAttempt;
-if (cachedAttemptModel && !cachedAttemptModel.schema.path("roadmap_exam_snapshot")) {
+const violationsSubPath = cachedAttemptModel?.schema.path("violations") as
+  | { schema?: Schema }
+  | undefined;
+const violationTypePath = violationsSubPath?.schema?.path("violation_type") as
+  | { enumValues?: string[] }
+  | undefined;
+if (
+  cachedAttemptModel &&
+  (!cachedAttemptModel.schema.path("roadmap_exam_snapshot") ||
+    !violationTypePath?.enumValues?.includes("prohibited_item"))
+) {
   mongoose.deleteModel("ExamAttempt");
 }
 

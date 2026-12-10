@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 import { z } from "zod";
 import { connectDB } from "@/lib/db";
 import { checkApiAuthorization } from "@/lib/auth-guards";
-import { ExamAttempt, ExamRoom } from "@/models";
+import { ExamAttempt, ExamRoom, LearningProgress, Order } from "@/models";
 import { finalizeRoomAndPendingAttempts } from "@/lib/exam-grading";
 
 const joinRoomSchema = z.object({
@@ -152,19 +152,41 @@ export async function POST(request: Request) {
       );
     }
 
-    // Kiểm tra quyền dự thi: nếu phòng có danh sách mời thì chỉ học viên được mời mới được vào
-    if (
+    // Kiểm tra quyền dự thi: cho phép học viên thuộc danh sách mời HOẶC đã đăng ký lộ trình gắn với phòng
+    const hasInvitedList =
       Array.isArray(roomDoc.invited_students) &&
-      roomDoc.invited_students.length > 0
-    ) {
-      const isInvited = roomDoc.invited_students.some(
-        (id: mongoose.Types.ObjectId) => String(id) === String(userObjId)
-      );
-      if (!isInvited) {
+      roomDoc.invited_students.length > 0;
+    const hasRoadmap = Boolean(roomDoc.roadmap_id);
+
+    if (hasInvitedList || hasRoadmap) {
+      const isInvited =
+        hasInvitedList &&
+        roomDoc.invited_students.some(
+          (id: mongoose.Types.ObjectId) => String(id) === String(userObjId)
+        );
+      let isEnrolledInRoadmap = false;
+      if (!isInvited && hasRoadmap) {
+        const [progressExists, completedOrderExists] = await Promise.all([
+          LearningProgress.exists({
+            roadmap_id: roomDoc.roadmap_id,
+            user_id: userObjId,
+          }),
+          Order.exists({
+            roadmap_id: roomDoc.roadmap_id,
+            user_id: userObjId,
+            status: "completed",
+          }),
+        ]);
+        isEnrolledInRoadmap = Boolean(progressExists || completedOrderExists);
+      }
+
+      if (!isInvited && !isEnrolledInRoadmap) {
         return NextResponse.json(
           {
             success: false,
-            message: "Bạn không nằm trong danh sách dự thi của phòng này.",
+            message: hasRoadmap
+              ? "Bạn cần đăng ký lộ trình tương ứng hoặc nằm trong danh sách mời để tham gia phòng thi này."
+              : "Bạn không nằm trong danh sách dự thi của phòng này.",
           },
           { status: 403 }
         );

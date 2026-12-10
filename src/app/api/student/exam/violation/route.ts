@@ -17,6 +17,7 @@ const violationSchema = z.object({
     "fullscreen_exit",
     "devtools_open",
     "copy_paste_attempt",
+    "prohibited_item",
     "other",
   ]),
   description: z.string().trim().min(1).max(500),

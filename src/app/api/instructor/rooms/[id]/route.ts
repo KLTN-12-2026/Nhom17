@@ -4,13 +4,17 @@ import { z } from "zod";
 import { connectDB } from "@/lib/db";
 import { checkApiAuthorization } from "@/lib/auth-guards";
 import { assertInstructorCanAccessExam } from "@/lib/specialization-guard";
-import { Exam, ExamAttempt, ExamRoom, Notification } from "@/models";
+import { Exam, ExamAttempt, ExamRoom, Notification, Roadmap } from "@/models";
 import {
   finalizeRoomAndPendingAttempts,
   syncCandidatesConnectionStatus,
 } from "@/lib/exam-grading";
 import { dispatchTeacherAction } from "@/lib/proctor-live-bus";
-import { cancelRoomNotifications, syncRoomNotifications } from "@/lib/room-notifications";
+import {
+  cancelRoomNotifications,
+  getRoomRecipientIds,
+  syncRoomNotifications,
+} from "@/lib/room-notifications";
 
 const patchRoomSchema = z.object({
   action: z.enum([
@@ -32,6 +36,7 @@ const patchRoomSchema = z.object({
   end_time: z.string().optional(),
   require_camera: z.boolean().optional(),
   camera_required: z.boolean().optional(),
+  roadmap_id: z.string().nullable().optional(),
   invited_students: z.array(z.string()).optional(),
 });
 
@@ -267,6 +272,8 @@ export async function PATCH(
       room.end_time = new Date(now.getTime() + durationMs);
       await room.save();
 
+      await syncRoomNotifications();
+
       return NextResponse.json({
         success: true,
         message: "Đã phát đề thi và bắt đầu tính giờ!",
@@ -454,10 +461,8 @@ export async function PATCH(
       await room.save();
 
       await cancelRoomNotifications(id);
-      const invited: mongoose.Types.ObjectId[] = Array.isArray(room.invited_students)
-        ? room.invited_students
-        : [];
-      if (invited.length > 0) {
+      const recipients = await getRoomRecipientIds(room);
+      if (recipients.length > 0) {
         const vnTime = newStart.toLocaleString("vi-VN", {
           timeZone: "Asia/Ho_Chi_Minh",
           hour: "2-digit",
@@ -467,7 +472,7 @@ export async function PATCH(
           year: "numeric",
         });
         await Notification.insertMany(
-          invited.map((uid) => ({
+          recipients.map((uid) => ({
             user_id: uid,
             room_id: room._id,
             room_code: room.room_code,
@@ -480,6 +485,8 @@ export async function PATCH(
           }))
         );
       }
+
+      await syncRoomNotifications();
 
       return NextResponse.json({
         success: true,
@@ -500,16 +507,48 @@ export async function PATCH(
         .filter((sid: string) => mongoose.Types.ObjectId.isValid(sid))
         .map((sid: string) => new mongoose.Types.ObjectId(sid));
 
+      if (body.roadmap_id !== undefined) {
+        if (!body.roadmap_id) {
+          room.roadmap_id = null;
+        } else {
+          if (!mongoose.Types.ObjectId.isValid(body.roadmap_id)) {
+            return NextResponse.json(
+              { success: false, message: "Mã lộ trình không hợp lệ." },
+              { status: 400 }
+            );
+          }
+          const roadmapDoc = await Roadmap.findById(body.roadmap_id)
+            .select("teacher_id")
+            .lean();
+          if (!roadmapDoc) {
+            return NextResponse.json(
+              { success: false, message: "Không tìm thấy lộ trình đã chọn." },
+              { status: 404 }
+            );
+          }
+          if (
+            user.role !== "admin" &&
+            String(roadmapDoc.teacher_id) !== String(user.id)
+          ) {
+            return NextResponse.json(
+              { success: false, message: "Bạn không có quyền gắn phòng thi vào lộ trình này." },
+              { status: 403 }
+            );
+          }
+          room.roadmap_id = new mongoose.Types.ObjectId(body.roadmap_id);
+        }
+      }
+
       room.invited_students = validIds;
       await room.save();
 
-      if (validIds.length > 0) {
+      if (validIds.length > 0 || room.roadmap_id) {
         await syncRoomNotifications();
       }
 
       return NextResponse.json({
         success: true,
-        message: `Đã cập nhật danh sách dự thi (${validIds.length} học viên).`,
+        message: `Đã cập nhật danh sách dự thi (${validIds.length} học viên mời trực tiếp).`,
         room,
       });
     }
@@ -527,12 +566,10 @@ export async function PATCH(
 
       await cancelRoomNotifications(id);
       const examDoc = await Exam.findById(room.exam_id).select("title").lean();
-      const invited: mongoose.Types.ObjectId[] = Array.isArray(room.invited_students)
-        ? room.invited_students
-        : [];
-      if (invited.length > 0) {
+      const recipients = await getRoomRecipientIds(room);
+      if (recipients.length > 0) {
         await Notification.insertMany(
-          invited.map((uid) => ({
+          recipients.map((uid) => ({
             user_id: uid,
             room_id: room._id,
             room_code: room.room_code,

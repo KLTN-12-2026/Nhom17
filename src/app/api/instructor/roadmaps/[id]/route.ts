@@ -88,19 +88,52 @@ export async function PUT(request: Request, { params }: RouteContext) {
       );
     }
 
-    const nextSubjectId = new mongoose.Types.ObjectId(parsed.data.subject_id);
-    const nextStages = toRoadmapStages(parsed.data.stages);
-    const nextContents = toRoadmapContents(parsed.data.contents);
+    const previousCover = roadmap.cover_image || "";
+    if (
+      parsed.data.cover_image &&
+      parsed.data.cover_image !== previousCover &&
+      parsed.data.cover_image.startsWith("/uploads/roadmaps/") &&
+      !canAttachRoadmapUpload(parsed.data.cover_image, user)
+    ) {
+      return NextResponse.json(
+        { success: false, message: "Hãy tải ảnh bìa lộ trình lên bằng tài khoản của bạn." },
+        { status: 400 },
+      );
+    }
+
     const previousFileUrls = new Set(
       getRoadmapContents(roadmap).map((content) => content.resource_url || "").filter(Boolean),
     );
+    const nextSubjectId = new mongoose.Types.ObjectId(parsed.data.subject_id);
+    const nextStages = toRoadmapStages(parsed.data.stages);
+    const nextContents = toRoadmapContents(parsed.data.contents);
+
+    const hasUnauthorizedUpload = nextContents.some(
+      (item) =>
+        item.resource_url &&
+        item.resource_url.startsWith("/uploads/roadmaps/") &&
+        (parsed.data.is_published || !previousFileUrls.has(item.resource_url)) &&
+        !canAttachRoadmapUpload(item.resource_url, user),
+    );
+    if (hasUnauthorizedUpload) {
+      return NextResponse.json(
+        { success: false, message: "Hãy tải tệp lộ trình lên bằng tài khoản của bạn." },
+        { status: 400 },
+      );
+    }
+
+    const [hasLearners, hasOrders] = await Promise.all([
+      LearningProgress.exists({ roadmap_id: roadmap._id }),
+      Order.exists({
+        roadmap_id: roadmap._id,
+        status: { $in: ["pending", "completed"] },
+      }),
+    ]);
+    const hasActiveEngagement = Boolean(hasLearners || hasOrders);
+
     const enablingChapters = !roadmap.chapter_unlocking && parsed.data.chapter_unlocking === true;
     if (enablingChapters) {
-      const [hasLearners, hasOrders] = await Promise.all([
-        LearningProgress.exists({ roadmap_id: roadmap._id }),
-        Order.exists({ roadmap_id: roadmap._id }),
-      ]);
-      if (roadmap.is_published || hasLearners || hasOrders) {
+      if (roadmap.is_published || hasActiveEngagement) {
         return NextResponse.json(
           { success: false, message: "Chỉ có thể bật học theo chương cho bản nháp chưa có học viên hoặc đơn hàng." },
           { status: 409 },
@@ -129,9 +162,26 @@ export async function PUT(request: Request, { params }: RouteContext) {
         roadmap.chapter_config_locked = true;
       }
       roadmap.chapter_unlocking = true;
+    } else if (hasActiveEngagement) {
+      if (roadmap.is_published && !parsed.data.is_published) {
+        return NextResponse.json(
+          { success: false, message: "Không thể chuyển lộ trình về bản nháp khi đã có học viên hoặc đơn hàng." },
+          { status: 409 },
+        );
+      }
+      const nextRoadmap = { _id: roadmap._id, subject_id: nextSubjectId, stages: nextStages, contents: nextContents };
+      if (
+        String(roadmap.subject_id) !== String(nextSubjectId) ||
+        roadmap.price !== parsed.data.price ||
+        chapterConfigurationKey(roadmap.toObject()) !== chapterConfigurationKey(nextRoadmap)
+      ) {
+        return NextResponse.json(
+          { success: false, message: "Lộ trình đã có học viên hoặc đơn hàng, không thể đổi môn, giá hoặc cấu trúc nội dung." },
+          { status: 409 },
+        );
+      }
     }
 
-    const previousCover = roadmap.cover_image || "";
     const nextFileUrls = new Set(
       parsed.data.contents.map((c) => c.resource_url || "").filter(Boolean),
     );
@@ -148,13 +198,15 @@ export async function PUT(request: Request, { params }: RouteContext) {
     await roadmap.save();
     const roadmapData = roadmap.toObject();
 
-    // Dọn dẹp file ảnh bìa hoặc tài liệu cũ không còn được sử dụng
+    // Dọn dẹp file ảnh bìa hoặc tài liệu cũ không còn được sử dụng (chỉ xóa vật lý khi chưa có học viên/đơn hàng)
     if (previousCover && previousCover !== parsed.data.cover_image) {
       await safeDeleteRoadmapFile(previousCover);
     }
-    for (const oldUrl of previousFileUrls) {
-      if (!nextFileUrls.has(oldUrl)) {
-        await safeDeleteRoadmapFile(oldUrl);
+    if (!hasActiveEngagement) {
+      for (const oldUrl of previousFileUrls) {
+        if (!nextFileUrls.has(oldUrl)) {
+          await safeDeleteRoadmapFile(oldUrl);
+        }
       }
     }
 

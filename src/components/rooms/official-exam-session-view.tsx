@@ -7,6 +7,7 @@ import { useWindowProctor, WindowViolationType } from "@/hooks/useWindowProctor"
 import { useWebcamProctor, WebcamViolationType } from "@/hooks/useWebcamProctor";
 import WebcamProctorView from "@/components/proctor/webcam-proctor-view";
 import ViolationAlertModal from "@/components/proctor/violation-alert-modal";
+import MathText from "@/components/common/math-text";
 
 interface ExamOptionDTO {
   _id: string;
@@ -1034,7 +1035,7 @@ export default function OfficialExamSessionView({
 
                         {/* Question Text */}
                         <div className="text-slate-900 dark:text-white text-base sm:text-[16.5px] font-medium leading-relaxed mb-4">
-                          {item.content}
+                          <MathText text={item.content} />
                         </div>
 
                         {/* Options List */}
@@ -1093,7 +1094,7 @@ export default function OfficialExamSessionView({
                                     {opt.option_label}
                                   </span>
                                   <span className="pt-0.5 leading-relaxed break-words flex-1">
-                                    {opt.content}
+                                    <MathText text={opt.content} />
                                   </span>
                                 </div>
                                 {statusPill && <div className="pl-10 sm:pl-0 shrink-0">{statusPill}</div>}
@@ -1110,7 +1111,7 @@ export default function OfficialExamSessionView({
                               <span>Giải Thích &amp; Phương Pháp Giải</span>
                             </div>
                             <div className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-line pl-5 border-l-2 border-blue-400/80">
-                              {item.explanation}
+                              <MathText text={item.explanation} />
                             </div>
                           </div>
                         )}
@@ -1649,7 +1650,7 @@ export default function OfficialExamSessionView({
 
               {/* Nội dung câu hỏi */}
               <div className="text-base sm:text-lg font-semibold text-slate-900 dark:text-white leading-relaxed whitespace-pre-wrap">
-                {currentQuestion.content}
+                <MathText text={currentQuestion.content} />
               </div>
 
               {/* Danh sách các lựa chọn đáp án */}
@@ -1680,7 +1681,7 @@ export default function OfficialExamSessionView({
                         {opt.option_label}
                       </span>
                       <span className="text-sm font-medium text-slate-800 dark:text-slate-100 leading-relaxed flex-1">
-                        {opt.content}
+                        <MathText text={opt.content} />
                       </span>
                       {isSelected && (
                         <span className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center text-xs shrink-0 font-bold shadow-xs">

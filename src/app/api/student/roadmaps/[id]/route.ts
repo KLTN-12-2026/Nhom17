@@ -9,7 +9,7 @@ import {
   getRoadmapContents,
   getRoadmapStages,
 } from "@/lib/roadmaps";
-import { Exam, LearningProgress, Order, Roadmap, Subject, Topic } from "@/models";
+import { Exam, ExamRoom, LearningProgress, Order, Roadmap, Subject, Topic } from "@/models";
 import { CHAPTER_LOCKED_MESSAGE, getChapterProgress, recordChapterProgress } from "@/lib/roadmap-chapters";
 
 type RouteContext = { params: Promise<{ id: string }> };
@@ -213,6 +213,16 @@ export async function GET(_request: Request, { params }: RouteContext) {
     }));
     const contents = chapterProgress ? stages.flatMap((stage) => stage.contents) : roadmapContents.map((content) => serializeContent(content));
 
+    const upcomingRooms = await ExamRoom.find({
+      roadmap_id: roadmap._id,
+      status: { $in: ["waiting", "in_progress"] },
+      end_time: { $gt: new Date() },
+    })
+      .populate("exam_id", "title")
+      .sort({ start_time: 1 })
+      .select("_id room_code exam_id start_time end_time status")
+      .lean();
+
     return NextResponse.json({
       success: true,
       roadmap: {
@@ -231,6 +241,17 @@ export async function GET(_request: Request, { params }: RouteContext) {
         progress_content_count: chapterProgress?.total ?? progressContentCount,
         completed_content_count: chapterProgress?.done,
         completion_percentage: chapterProgress?.percentage ?? completionPercentage,
+        upcoming_rooms: upcomingRooms.map((room) => ({
+          _id: String(room._id),
+          room_code: room.room_code,
+          exam_title:
+            (room.exam_id as { title?: string } | null)?.title || "Bài kiểm tra",
+          start_time: room.start_time
+            ? new Date(room.start_time).toISOString()
+            : "",
+          end_time: room.end_time ? new Date(room.end_time).toISOString() : "",
+          status: room.status,
+        })),
       },
     });
   } catch (error) {

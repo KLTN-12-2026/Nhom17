@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { v2 as cloudinary } from "cloudinary";
+import { isCloudinaryStorageConfigured } from "@/lib/cloudinary-storage";
 import {
   specializationEvidenceMaxBytes,
   type SpecializationEvidenceKind,
@@ -13,8 +14,7 @@ export interface SpecializationEvidenceFile {
 }
 
 export function isSpecializationEvidenceStorageConfigured() {
-  const { cloud_name, api_key, api_secret } = cloudinary.config();
-  return Boolean(cloud_name && api_key && api_secret);
+  return isCloudinaryStorageConfigured();
 }
 
 export function detectSpecializationEvidenceFormat(bytes: Buffer) {
@@ -31,6 +31,9 @@ export async function uploadSpecializationEvidence(
   kind: SpecializationEvidenceKind,
   format: SpecializationEvidenceFile["format"],
 ): Promise<SpecializationEvidenceFile> {
+  if (!isCloudinaryStorageConfigured()) {
+    throw new Error("Cloudinary storage is not configured");
+  }
   if (bytes.length > specializationEvidenceMaxBytes) {
     throw new Error("Specialization evidence exceeds upload limit");
   }
@@ -63,6 +66,7 @@ export async function uploadSpecializationEvidence(
 }
 
 export async function discardUnlinkedSpecializationEvidence(evidence: SpecializationEvidenceFile) {
+  if (!isCloudinaryStorageConfigured()) return;
   try {
     await cloudinary.uploader.destroy(evidence.public_id, {
       resource_type: evidence.resource_type,
@@ -74,6 +78,7 @@ export async function discardUnlinkedSpecializationEvidence(evidence: Specializa
 }
 
 export function signSpecializationEvidenceDownload(evidence: SpecializationEvidenceFile) {
+  isCloudinaryStorageConfigured();
   return cloudinary.utils.private_download_url(evidence.public_id, evidence.format, {
     resource_type: evidence.resource_type,
     type: "authenticated",

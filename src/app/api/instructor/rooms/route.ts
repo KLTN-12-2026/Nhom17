@@ -7,7 +7,7 @@ import {
   assertInstructorCanAccessExam,
   getApprovedSubjectIdsForUser,
 } from "@/lib/specialization-guard";
-import { Exam, ExamAttempt, ExamRoom } from "@/models";
+import { Exam, ExamAttempt, ExamRoom, Roadmap } from "@/models";
 import { finalizeAllExpiredRooms } from "@/lib/exam-grading";
 import { syncRoomNotifications } from "@/lib/room-notifications";
 
@@ -21,6 +21,7 @@ const createRoomSchema = z.object({
   duration_minutes: z.coerce.number().int().min(1).max(480).optional(),
   start_time: z.string().optional(),
   end_time: z.string().optional(),
+  roadmap_id: z.string().nullable().optional(),
   invited_students: z.array(z.string()).optional(),
   require_camera: z.boolean().optional(),
   camera_required: z.boolean().optional(),
@@ -79,6 +80,7 @@ export async function GET(request: Request) {
           select: "subject_name code is_locked",
         },
       })
+      .populate({ path: "roadmap_id", select: "title", strictPopulate: false })
       .populate("teacher_id", "name email")
       .sort({ createdAt: -1 })
       .lean();
@@ -139,9 +141,26 @@ export async function GET(request: Request) {
           ? invitedIds.filter((id) => uniqueCandidateIds.has(id)).length
           : uniqueCandidateIds.size;
 
+      const roadmapObj = room.roadmap_id as
+        | { _id?: mongoose.Types.ObjectId; title?: string }
+        | mongoose.Types.ObjectId
+        | null;
+      const roadmapIdStr =
+        roadmapObj && typeof roadmapObj === "object" && "_id" in roadmapObj
+          ? String(roadmapObj._id)
+          : roadmapObj
+            ? String(roadmapObj)
+            : null;
+      const roadmapTitle =
+        roadmapObj && typeof roadmapObj === "object" && "title" in roadmapObj
+          ? roadmapObj.title || ""
+          : "";
+
       return {
         ...room,
         _id: String(room._id),
+        roadmap_id: roadmapIdStr,
+        roadmap_title: roadmapTitle,
         candidates_count: candidatesCount,
         invited_count: invitedIds.length,
         invited_students: invitedIds,
@@ -327,12 +346,42 @@ export async function POST(request: Request) {
       }
     }
 
+    let validRoadmapId: mongoose.Types.ObjectId | null = null;
+    if (parsed.roadmap_id && parsed.roadmap_id.trim()) {
+      if (!mongoose.Types.ObjectId.isValid(parsed.roadmap_id)) {
+        return NextResponse.json(
+          { success: false, message: "Mã lộ trình không hợp lệ." },
+          { status: 400 }
+        );
+      }
+      const roadmapDoc = await Roadmap.findById(parsed.roadmap_id)
+        .select("teacher_id")
+        .lean();
+      if (!roadmapDoc) {
+        return NextResponse.json(
+          { success: false, message: "Không tìm thấy lộ trình đã chọn." },
+          { status: 404 }
+        );
+      }
+      if (
+        user.role !== "admin" &&
+        String(roadmapDoc.teacher_id) !== String(user.id)
+      ) {
+        return NextResponse.json(
+          { success: false, message: "Bạn không có quyền gắn phòng thi vào lộ trình này." },
+          { status: 403 }
+        );
+      }
+      validRoadmapId = new mongoose.Types.ObjectId(parsed.roadmap_id);
+    }
+
     const validInvitedIds = (parsed.invited_students || [])
       .filter((id) => mongoose.Types.ObjectId.isValid(id))
       .map((id) => new mongoose.Types.ObjectId(id));
 
-    const resolvedCameraRequired =
-      parsed.camera_required ?? parsed.require_camera ?? true;
+    const resolvedCameraRequired = parsed.demo_mode
+      ? false
+      : (parsed.camera_required ?? parsed.require_camera ?? true);
 
     const newRoom = await ExamRoom.create({
       room_code: finalRoomCode,
@@ -341,15 +390,20 @@ export async function POST(request: Request) {
       start_time: startTime,
       end_time: endTime,
       status: "waiting",
+      roadmap_id: validRoadmapId,
       invited_students: validInvitedIds,
       require_camera: resolvedCameraRequired,
       candidates: [],
       camera_required: resolvedCameraRequired,
-      demo_mode: parsed.demo_mode,
+      demo_mode: Boolean(parsed.demo_mode),
     });
 
-    if (validInvitedIds.length > 0) {
-      await syncRoomNotifications();
+    if (validInvitedIds.length > 0 || validRoadmapId) {
+      try {
+        await syncRoomNotifications();
+      } catch (syncErr) {
+        console.error("Lỗi đồng bộ thông báo khi tạo phòng:", syncErr);
+      }
     }
 
     const populatedRoom = await ExamRoom.findById(newRoom._id)
@@ -362,13 +416,14 @@ export async function POST(request: Request) {
           select: "subject_name code is_locked",
         },
       })
+      .populate({ path: "roadmap_id", select: "title", strictPopulate: false })
       .populate("teacher_id", "name email")
       .lean();
 
     return NextResponse.json(
       {
         success: true,
-        message: `Đã tạo phòng thi trực tuyến với mã ${finalRoomCode}!`,
+        message: `Đã tạo phòng thi với mã ${finalRoomCode}!`,
         room: populatedRoom,
       },
       { status: 201 }

@@ -2,7 +2,11 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 
-export type WebcamViolationType = "no_face" | "multiple_faces" | "looking_away";
+export type WebcamViolationType =
+  | "no_face"
+  | "multiple_faces"
+  | "looking_away"
+  | "prohibited_item";
 
 export type FaceProctorStatus =
   | "initializing"
@@ -10,7 +14,76 @@ export type FaceProctorStatus =
   | "no_face"
   | "multiple_faces"
   | "looking_away"
+  | "prohibited_item"
   | "camera_error";
+
+const PROHIBITED_LABELS: Record<string, string> = {
+  "cell phone": "điện thoại di động",
+  book: "sách / vở / tài liệu",
+  laptop: "thiết bị điện tử (laptop)",
+};
+
+interface CocoSsdPrediction {
+  class: string;
+  score: number;
+}
+
+interface CocoSsdModel {
+  detect: (input: HTMLVideoElement) => Promise<CocoSsdPrediction[]>;
+}
+
+let cachedCocoSsdModelPromise: Promise<CocoSsdModel | null> | null = null;
+
+function loadExternalScript(id: string, src: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (typeof window === "undefined") return reject(new Error("No window"));
+    const existing = document.getElementById(id) as HTMLScriptElement | null;
+    if (existing) {
+      if (existing.dataset.loaded === "1") return resolve();
+      existing.addEventListener("load", () => resolve(), { once: true });
+      existing.addEventListener("error", () => reject(new Error(`Failed to load ${src}`)), { once: true });
+      return;
+    }
+    const script = document.createElement("script");
+    script.id = id;
+    script.src = src;
+    script.async = true;
+    script.crossOrigin = "anonymous";
+    script.onload = () => {
+      script.dataset.loaded = "1";
+      resolve();
+    };
+    script.onerror = () => reject(new Error(`Failed to load ${src}`));
+    document.head.appendChild(script);
+  });
+}
+
+function loadCocoSsdModel(): Promise<CocoSsdModel | null> {
+  if (typeof window === "undefined") return Promise.resolve(null);
+  if (cachedCocoSsdModelPromise) return cachedCocoSsdModelPromise;
+
+  cachedCocoSsdModelPromise = (async () => {
+    try {
+      await loadExternalScript(
+        "tfjs-core-script",
+        "https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"
+      );
+      await loadExternalScript(
+        "tfjs-coco-ssd-script",
+        "https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"
+      );
+      const win = window as unknown as {
+        cocoSsd?: { load: () => Promise<CocoSsdModel> };
+      };
+      if (!win.cocoSsd) return null;
+      return await win.cocoSsd.load();
+    } catch {
+      return null;
+    }
+  })();
+
+  return cachedCocoSsdModelPromise;
+}
 
 export type CameraIssue =
   | "no_device"
@@ -193,6 +266,7 @@ export function useWebcamProctor({
   });
 
   const lastViolationTimeRef = useRef<number>(0);
+  const prohibitedAlertUntilRef = useRef<number>(0);
   const isEnabledRef = useRef<boolean>(enabled);
   const onViolationRef = useRef(onViolation);
 
@@ -474,7 +548,11 @@ export function useWebcamProctor({
             }
           }
 
-          setFaceStatus(currentStatus);
+          setFaceStatus(
+            Date.now() < prohibitedAlertUntilRef.current
+              ? "prohibited_item"
+              : currentStatus
+          );
 
           // Kích hoạt vi phạm khi enabled === true và vượt ngưỡng thời gian
           if (isEnabledRef.current && violationToTrigger && onViolationRef.current) {
@@ -539,6 +617,82 @@ export function useWebcamProctor({
           detectorInstance.close();
         } catch { }
       }
+    };
+  }, [stream, enabled, demoVideoUrl, captureSnapshot]);
+
+  // 3. Nhận diện vật dụng cấm (điện thoại, sách/vở, laptop) chạy song song với FaceDetection
+  useEffect(() => {
+    if ((!stream && !demoVideoUrl) || !enabled) return;
+
+    let isCancelled = false;
+    let timer: NodeJS.Timeout | null = null;
+    let consecutiveHits = 0;
+    let lastObjectViolationAt = 0;
+
+    async function setupAndRunObjectDetection() {
+      const model = await loadCocoSsdModel();
+      if (isCancelled || !model) return;
+
+      const tick = async () => {
+        if (isCancelled) return;
+        const video = videoRef.current;
+
+        if (
+          video &&
+          video.readyState >= 2 &&
+          !video.paused &&
+          isEnabledRef.current
+        ) {
+          try {
+            const predictions = await model.detect(video);
+            const matched = predictions
+              .filter(
+                (p) =>
+                  p.score >= 0.6 &&
+                  Boolean(PROHIBITED_LABELS[p.class])
+              )
+              .sort((a, b) => b.score - a.score)[0];
+
+            if (matched) {
+              consecutiveHits += 1;
+              if (consecutiveHits >= 2) {
+                prohibitedAlertUntilRef.current = Date.now() + 2600;
+                setFaceStatus("prohibited_item");
+                const now = Date.now();
+                if (
+                  now - lastObjectViolationAt >= 15000 &&
+                  onViolationRef.current
+                ) {
+                  lastObjectViolationAt = now;
+                  consecutiveHits = 0;
+                  const snapshot = captureSnapshot();
+                  const label = PROHIBITED_LABELS[matched.class];
+                  onViolationRef.current(
+                    "prohibited_item",
+                    `Phát hiện vật dụng nghi ngờ (${label}, độ tin cậy ${Math.round(matched.score * 100)}%).`,
+                    snapshot
+                  );
+                }
+              }
+            } else {
+              consecutiveHits = 0;
+            }
+          } catch {
+            // Bỏ qua lỗi frame để không ảnh hưởng giám sát khuôn mặt
+          }
+        }
+
+        timer = setTimeout(tick, 2500);
+      };
+
+      tick();
+    }
+
+    setupAndRunObjectDetection();
+
+    return () => {
+      isCancelled = true;
+      if (timer) clearTimeout(timer);
     };
   }, [stream, enabled, demoVideoUrl, captureSnapshot]);
 

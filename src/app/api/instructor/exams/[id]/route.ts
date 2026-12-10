@@ -1,5 +1,5 @@
 import { connectDB } from "@/lib/db";
-import { Exam, ExamAttempt, ExamRoom } from "@/models";
+import { Exam, ExamAttempt, ExamRoom, Roadmap } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
 import {
   assertInstructorCanAccessExam,
@@ -276,17 +276,32 @@ export async function DELETE(
     });
     if (specError) return specError;
 
-    // Kiểm tra xem đề thi có đang được mở phòng thi trực tuyến không
-    const hasOpenRoom = await ExamRoom.exists({
-      exam_id: id,
-      status: { $in: ["waiting", "in_progress"] },
-    });
+    // Kiểm tra xem đề thi có đang được mở phòng thi không
+    const [hasOpenRoom, usedInRoadmap] = await Promise.all([
+      ExamRoom.exists({
+        exam_id: id,
+        status: { $in: ["waiting", "in_progress"] },
+      }),
+      Roadmap.exists({
+        $or: [{ "contents.exam_id": id }, { "stages.contents.exam_id": id }],
+      }),
+    ]);
     if (hasOpenRoom) {
       return NextResponse.json(
         {
           success: false,
           message:
-            "Không thể xóa đề thi khi đang có phòng thi trực tuyến đang chờ hoặc đang diễn ra.",
+            "Không thể xóa đề thi khi đang có phòng thi đang chờ hoặc đang diễn ra.",
+        },
+        { status: 400 },
+      );
+    }
+    if (usedInRoadmap) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            "Không thể xóa đề thi vì đề thi đang được gắn trong một lộ trình học.",
         },
         { status: 400 },
       );

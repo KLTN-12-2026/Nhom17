@@ -7,8 +7,11 @@ import {
   readStudyMaterialFile,
   StudyMaterialFileError,
 } from "@/lib/material-files";
+import { buildMaterialPreviewPayload } from "@/lib/material-preview";
 import { StudyMaterial } from "@/models/StudyMaterial";
 import { getReadableStudyMaterials } from "@/lib/study-material-access";
+
+export const runtime = "nodejs";
 
 export async function GET(
   request: Request,
@@ -43,6 +46,15 @@ export async function GET(
     const { material } = readable;
     const buffer = await readStudyMaterialFile(material.stored_name);
     const { searchParams } = new URL(request.url);
+    if (searchParams.get("preview") === "1") {
+      const payload = await buildMaterialPreviewPayload(
+        buffer,
+        material.file_name,
+      );
+      return NextResponse.json(payload, {
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    }
     const forceDownload = searchParams.get("download") === "1";
     const disposition =
       !forceDownload && canInlinePreview(material.file_name)
@@ -61,6 +73,16 @@ export async function GET(
       },
     });
   } catch (error) {
+    if ((error as { code?: string })?.code === "ENOENT") {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            "Không tìm thấy tệp tài liệu trên Cloudinary hoặc máy chủ cục bộ.",
+        },
+        { status: 404 },
+      );
+    }
     if (error instanceof StudyMaterialFileError) {
       return NextResponse.json(
         { success: false, message: error.message },

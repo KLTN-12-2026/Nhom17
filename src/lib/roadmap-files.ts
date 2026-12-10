@@ -1,6 +1,17 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, unlink, writeFile } from "node:fs/promises";
+import { access, readFile, unlink } from "node:fs/promises";
 import path from "node:path";
+import {
+  CloudinaryStorageError,
+  deletePublicImageFromCloudinary,
+  deleteRawFileFromCloudinary,
+  downloadRawFileFromCloudinary,
+  extractCloudinaryCoverPublicId,
+  isCloudinaryStorageConfigured,
+  rawFileExistsInCloudinary,
+  uploadPublicImageToCloudinary,
+  uploadRawFileToCloudinary,
+} from "@/lib/cloudinary-storage";
 
 export type RoadmapUploadKind = "cover" | "assessment" | "material";
 
@@ -96,30 +107,128 @@ export async function saveRoadmapFile(file: File, kind: RoadmapUploadKind, owner
     throw new RoadmapUploadError("Định dạng nội dung tệp không khớp với phần mở rộng.");
   }
 
-  // Chỉ ảnh bìa nằm trong public/uploads/roadmaps; tài liệu và file câu hỏi lưu ở thư mục riêng tư
-  const uploadDirectory =
-    kind === "cover"
-      ? path.join(process.cwd(), "public", "uploads", "roadmaps")
-      : path.join(process.cwd(), "uploads", "roadmaps");
-  await mkdir(uploadDirectory, { recursive: true });
-
   if (ownerId && !/^[a-f\d]{24}$/i.test(ownerId)) throw new RoadmapUploadError("Mã người tải tệp không hợp lệ.");
-  const ownerPrefix = kind !== "cover" && ownerId ? `${ownerId}-` : "";
+
+  if (!isCloudinaryStorageConfigured()) {
+    throw new RoadmapUploadError(
+      "Máy chủ chưa cấu hình Cloudinary để lưu tệp lộ trình.",
+    );
+  }
+
+  const cleanFileName = path.basename(file.name).replace(/[\r\n]/g, "");
+
+  if (kind === "cover") {
+    const coverPublicId = `roadmap-covers/${ownerId ? `${ownerId}-` : ""}${randomUUID()}`;
+    try {
+      const secureUrl = await uploadPublicImageToCloudinary(
+        buffer,
+        coverPublicId,
+      );
+      return {
+        url: secureUrl,
+        file_name: cleanFileName,
+      };
+    } catch (err) {
+      if (err instanceof CloudinaryStorageError) {
+        throw new RoadmapUploadError(err.message);
+      }
+      throw err;
+    }
+  }
+
+  const ownerPrefix = ownerId ? `${ownerId}-` : "";
   const storedName = `${ownerPrefix}${randomUUID()}${extension}`;
-  await writeFile(path.join(uploadDirectory, storedName), buffer, {
-    flag: "wx",
-  });
+
+  try {
+    await uploadRawFileToCloudinary(buffer, `roadmap-materials/${storedName}`);
+  } catch (err) {
+    if (err instanceof CloudinaryStorageError) {
+      throw new RoadmapUploadError(err.message);
+    }
+    throw err;
+  }
 
   return {
     url: `/uploads/roadmaps/${storedName}`,
-    file_name: path.basename(file.name).replace(/[\r\n]/g, ""),
+    file_name: cleanFileName,
   };
 }
 
+export async function roadmapMaterialFileExists(
+  filename: string,
+): Promise<boolean> {
+  if (!getRoadmapMaterialFilename(`/uploads/roadmaps/${filename}`)) {
+    return false;
+  }
+
+  if (
+    isCloudinaryStorageConfigured() &&
+    (await rawFileExistsInCloudinary(`roadmap-materials/${filename}`))
+  ) {
+    return true;
+  }
+
+  try {
+    await access(path.join(process.cwd(), "uploads", "roadmaps", filename));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function readRoadmapMaterialFile(
+  filename: string,
+  privateOnly = false,
+): Promise<Buffer> {
+  if (!getRoadmapMaterialFilename(`/uploads/roadmaps/${filename}`)) {
+    throw new RoadmapUploadError("Đường dẫn tệp tải lên không hợp lệ.");
+  }
+
+  if (isCloudinaryStorageConfigured()) {
+    try {
+      const cloudBuffer = await downloadRawFileFromCloudinary(
+        `roadmap-materials/${filename}`,
+      );
+      if (cloudBuffer) {
+        return cloudBuffer;
+      }
+    } catch (err) {
+      if (err instanceof CloudinaryStorageError) {
+        throw new RoadmapUploadError(err.message);
+      }
+      throw err;
+    }
+  }
+
+  const privatePath = path.join(process.cwd(), "uploads", "roadmaps", filename);
+  try {
+    return await readFile(privatePath);
+  } catch (error) {
+    const code = (error as { code?: string })?.code;
+    if (privateOnly || code !== "ENOENT") {
+      throw error;
+    }
+  }
+
+  return readFile(
+    path.join(process.cwd(), "public", "uploads", "roadmaps", filename),
+  );
+}
+
 export async function deleteRoadmapFile(url: string) {
+  const cloudCoverPublicId = extractCloudinaryCoverPublicId(url);
+  if (cloudCoverPublicId) {
+    await deletePublicImageFromCloudinary(cloudCoverPublicId);
+    return;
+  }
+
   const filename = getRoadmapUploadFilename(url);
   if (!filename) {
     throw new RoadmapUploadError("Đường dẫn tệp tải lên không hợp lệ.");
+  }
+
+  if (getRoadmapMaterialFilename(url) && isCloudinaryStorageConfigured()) {
+    await deleteRawFileFromCloudinary(`roadmap-materials/${filename}`);
   }
 
   const candidatePaths = [
@@ -140,13 +249,18 @@ export async function deleteRoadmapFile(url: string) {
     }
   }
 
-  if (!deleted) {
+  if (!deleted && !isCloudinaryStorageConfigured()) {
     throw new RoadmapUploadError("Không tìm thấy tệp để xóa.");
   }
 }
 
 export async function safeDeleteRoadmapFile(url: string) {
-  if (!url || !getRoadmapUploadFilename(url)) return;
+  if (
+    !url ||
+    (!getRoadmapUploadFilename(url) && !extractCloudinaryCoverPublicId(url))
+  ) {
+    return;
+  }
   try {
     await deleteRoadmapFile(url);
   } catch {

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { ExamDataToEdit } from "./exam-creator-modal";
+import MathText from "@/components/common/math-text";
 
 interface ExamDetailsModalProps {
   isOpen: boolean;
@@ -154,7 +155,7 @@ export default function ExamDetailsModal({
                   </div>
 
                   <div className="text-sm font-medium text-slate-800 dark:text-slate-100">
-                    {snap.content}
+                    <MathText text={snap.content} />
                   </div>
 
                   {/* 4 đáp án */}
@@ -175,7 +176,9 @@ export default function ExamDetailsModal({
                         >
                           {opt.option_label}
                         </span>
-                        <span className="flex-1">{opt.content}</span>
+                        <span className="flex-1">
+                          <MathText text={opt.content} />
+                        </span>
                         {opt.is_correct && (
                           <span className="text-emerald-600 font-bold text-xs">✓ Đáp án đúng</span>
                         )}
@@ -186,7 +189,8 @@ export default function ExamDetailsModal({
                   {/* Lời giải */}
                   {snap.explanation && (
                     <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                      <strong className="text-slate-700 dark:text-slate-300">Lời giải chi tiết:</strong> {snap.explanation}
+                      <strong className="text-slate-700 dark:text-slate-300">Lời giải chi tiết:</strong>{" "}
+                      <MathText text={snap.explanation} />
                     </div>
                   )}
                 </div>

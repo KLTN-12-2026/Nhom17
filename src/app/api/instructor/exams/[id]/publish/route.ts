@@ -1,5 +1,5 @@
 import { connectDB } from "@/lib/db";
-import { Exam, ExamRoom } from "@/models";
+import { Exam, ExamRoom, Roadmap } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
 import { assertInstructorCanAccessExam } from "@/lib/specialization-guard";
 import { NextResponse } from "next/server";
@@ -41,16 +41,31 @@ export async function PATCH(
     const newStatus = typeof body.is_published === "boolean" ? body.is_published : !exam.is_published;
 
     if (!newStatus) {
-      const hasOpenRoom = await ExamRoom.exists({
-        exam_id: id,
-        status: { $in: ["waiting", "in_progress"] },
-      });
+      const [hasOpenRoom, usedInRoadmap] = await Promise.all([
+        ExamRoom.exists({
+          exam_id: id,
+          status: { $in: ["waiting", "in_progress"] },
+        }),
+        Roadmap.exists({
+          $or: [{ "contents.exam_id": id }, { "stages.contents.exam_id": id }],
+        }),
+      ]);
       if (hasOpenRoom) {
         return NextResponse.json(
           {
             success: false,
             message:
-              "Không thể chuyển đề thi về bản nháp khi đang có phòng thi trực tuyến đang mở.",
+              "Không thể chuyển đề thi về bản nháp khi đang có phòng thi đang mở.",
+          },
+          { status: 400 },
+        );
+      }
+      if (usedInRoadmap) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              "Không thể chuyển đề thi về bản nháp vì đề thi đang được gắn trong một lộ trình học.",
           },
           { status: 400 },
         );

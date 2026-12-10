@@ -34,6 +34,7 @@ type ReportRoom = {
   status: "waiting" | "in_progress" | "finished" | "cancelled";
   candidates: Array<{ user_id: mongoose.Types.ObjectId }>;
   invited_students?: Array<string | mongoose.Types.ObjectId>;
+  roadmap_id?: mongoose.Types.ObjectId | null;
   exam_id: mongoose.Types.ObjectId;
   teacher_id: mongoose.Types.ObjectId;
 };
@@ -121,7 +122,7 @@ export async function GET(request: Request) {
       }
       await finalizeAllExpiredRooms({ exam_id: exam._id });
       rooms = await ExamRoom.find({ exam_id: exam._id, status: { $ne: "cancelled" } })
-        .select("_id room_code status candidates invited_students exam_id teacher_id")
+        .select("_id room_code status candidates invited_students roadmap_id exam_id teacher_id")
         .lean<ReportRoom[]>();
     }
 
@@ -147,9 +148,22 @@ export async function GET(request: Request) {
     };
     const roadmaps = await Roadmap.find(roadmapFilter).select("_id").lean();
     const roadmapIds = roadmaps.map((roadmap) => roadmap._id);
+    const roomRoadmapEnrollments =
+      scope === "room" && targetRoom?.roadmap_id
+        ? await LearningProgress.find({ roadmap_id: targetRoom.roadmap_id })
+            .select("user_id")
+            .lean()
+        : [];
     const invitedRosterIds =
-      scope === "room" && Array.isArray(targetRoom?.invited_students)
-        ? [...new Set(targetRoom.invited_students.map((studentId) => String(studentId)))]
+      scope === "room"
+        ? [
+            ...new Set([
+              ...(Array.isArray(targetRoom?.invited_students)
+                ? targetRoom.invited_students.map((studentId) => String(studentId))
+                : []),
+              ...roomRoadmapEnrollments.map((entry) => String(entry.user_id)),
+            ]),
+          ]
         : [];
     const enrollments =
       invitedRosterIds.length === 0 && roadmapIds.length

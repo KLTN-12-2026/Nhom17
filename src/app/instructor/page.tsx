@@ -230,7 +230,7 @@ export default async function InstructorDashboardPage() {
               </svg>
             </div>
             <h3 className="text-sm font-semibold text-slate-900 dark:text-white mb-1.5">
-              Báo Cáo &amp; Phổ Điểm
+              Báo Cáo Kết Quả Thi
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed mb-5">
               Xem phổ điểm từng phòng thi, bảng điểm chi tiết và xuất file Excel.
@@ -240,7 +240,7 @@ export default async function InstructorDashboardPage() {
             href="/instructor/analytics"
             className="inline-flex items-center justify-between px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-medium transition cursor-pointer"
           >
-            <span>Xem báo cáo &amp; phổ điểm</span>
+            <span>Xem báo cáo kết quả thi</span>
             <span aria-hidden="true">→</span>
           </Link>
         </div>

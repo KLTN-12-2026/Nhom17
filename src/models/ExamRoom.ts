@@ -25,6 +25,7 @@ export interface IExamRoom extends Document {
   start_time: Date; // bat_dau_luc
   end_time: Date; // ket_thuc_luc
   status: "waiting" | "in_progress" | "finished" | "cancelled"; // trang_thai: Cho | DangThi | KetThuc | DaHuy
+  roadmap_id?: mongoose.Types.ObjectId | null; // Lộ trình luyện thi gắn với phòng thi
   invited_students?: mongoose.Types.ObjectId[]; // Danh sách học viên được mời dự thi
   require_camera?: boolean; // Yêu cầu bật camera khi thi
   candidates: IRoomCandidate[]; // ThiSinhPhongThi nhúng
@@ -114,6 +115,12 @@ const ExamRoomSchema = new Schema<IExamRoom>(
       default: "waiting",
       index: true,
     },
+    roadmap_id: {
+      type: Schema.Types.ObjectId,
+      ref: "Roadmap",
+      default: null,
+      index: true,
+    },
     invited_students: {
       type: [Schema.Types.ObjectId],
       ref: "User",
@@ -121,7 +128,7 @@ const ExamRoomSchema = new Schema<IExamRoom>(
     },
     require_camera: {
       type: Boolean,
-      default: false,
+      default: true,
     },
     candidates: {
       type: [RoomCandidateSchema],
@@ -140,6 +147,11 @@ const ExamRoomSchema = new Schema<IExamRoom>(
     timestamps: true,
   },
 );
+
+const cachedExamRoomModel = models.ExamRoom;
+if (cachedExamRoomModel && !cachedExamRoomModel.schema.path("roadmap_id")) {
+  mongoose.deleteModel("ExamRoom");
+}
 
 export const ExamRoom =
   models.ExamRoom || mongoose.model<IExamRoom>("ExamRoom", ExamRoomSchema);

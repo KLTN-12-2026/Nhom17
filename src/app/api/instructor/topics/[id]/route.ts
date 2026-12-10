@@ -1,5 +1,5 @@
 import { connectDB } from "@/lib/db";
-import { Subject, Topic, Question } from "@/models";
+import { Subject, Topic, Question, Roadmap } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
 import { assertInstructorCanAccessSubjects } from "@/lib/specialization-guard";
 import { NextResponse } from "next/server";
@@ -281,6 +281,22 @@ export async function DELETE(request: Request, context: RouteParams) {
         {
           success: false,
           message: `Không thể xóa chuyên đề "${topic.topic_name}" vì nhánh này đang chứa ${questionCount} câu hỏi trong ngân hàng. Hãy xóa hoặc chuyển các câu hỏi sang chuyên đề khác trước!`,
+        },
+        { status: 400 }
+      );
+    }
+
+    const usedInRoadmap = await Roadmap.exists({
+      $or: [
+        { "contents.topic_id": { $in: allBranchIds } },
+        { "stages.contents.topic_id": { $in: allBranchIds } },
+      ],
+    });
+    if (usedInRoadmap) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: `Không thể xóa chuyên đề "${topic.topic_name}" vì đang được sử dụng trong một lộ trình học.`,
         },
         { status: 400 }
       );

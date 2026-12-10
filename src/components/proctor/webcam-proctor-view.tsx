@@ -79,6 +79,11 @@ export default function WebcamProctorView({
       badgeColor = "bg-amber-950/90 text-amber-300 border-amber-700 animate-pulse";
       pulseColor = "bg-amber-400";
       break;
+    case "prohibited_item":
+      badgeText = "⚠️ Phát hiện vật dụng cấm";
+      badgeColor = "bg-red-950/90 text-red-300 border-red-700 animate-pulse";
+      pulseColor = "bg-red-500";
+      break;
     case "camera_error":
       badgeText = "❌ Lỗi webcam";
       badgeColor = "bg-red-950 text-red-400 border-red-800";

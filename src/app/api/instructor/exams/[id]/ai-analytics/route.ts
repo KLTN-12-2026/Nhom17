@@ -71,7 +71,7 @@ export async function GET(
     // Chỉ phân tích kết quả đã chốt; khi không truyền roomId, room-null là bài thi theo lộ trình.
     const attemptQuery: Record<string, unknown> = {
       exam_id: new mongoose.Types.ObjectId(id),
-      attempt_type: "official",
+      attempt_type: { $ne: "practice" },
       status: { $in: ["submitted", "timed_out"] },
     };
     if (validRoomId) {

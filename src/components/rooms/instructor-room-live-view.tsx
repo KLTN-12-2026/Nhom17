@@ -102,10 +102,8 @@ function getViolationLabel(type: string): string {
       return "Nhiều người trong camera";
     case "looking_away":
       return "Nhìn lệch màn hình";
-    case "fullscreen_exit":
-      return "Thoát toàn màn hình";
-    case "devtools_open":
-      return "Mở công cụ nhà phát triển";
+    case "prohibited_item":
+      return "Phát hiện vật dụng cấm";
     case "copy_paste_attempt":
       return "Thao tác sao chép/dán";
     default:
@@ -148,10 +146,8 @@ export default function InstructorRoomLiveView({
   const [actionLoading, setActionLoading] = useState(false);
   const [candidateActionLoading, setCandidateActionLoading] = useState<string | null>(null);
   const [reviewLoadingId, setReviewLoadingId] = useState<string | null>(null);
-  const [copiedType, setCopiedType] = useState<"code" | "link" | null>(null);
   const [serverOffsetMs, setServerOffsetMs] = useState(0);
   const [remainingSeconds, setRemainingSeconds] = useState(0);
-  const [showAiReport, setShowAiReport] = useState(false);
 
   // Modal xem bằng chứng ảnh chụp vi phạm
   const [selectedEvidence, setSelectedEvidence] = useState<{
@@ -369,23 +365,6 @@ export default function InstructorRoomLiveView({
       setErrorMsg("Lỗi kết nối máy chủ khi rà soát cảnh báo.");
     } finally {
       setReviewLoadingId(null);
-    }
-  };
-
-  const handleCopy = async (type: "code" | "link") => {
-    if (!room) return;
-    const text =
-      type === "code"
-        ? room.room_code
-        : `${window.location.origin}/student/join-room?room_code=${encodeURIComponent(
-          room.room_code
-        )}`;
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedType(type);
-      setTimeout(() => setCopiedType(null), 2000);
-    } catch {
-      // Ignore
     }
   };
 
@@ -851,7 +830,7 @@ export default function InstructorRoomLiveView({
 
       {/* Modal Phóng To Bằng Chứng Ảnh Chụp (Evidence Modal) */}
       {selectedEvidence && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs">
           <div className="w-full max-w-lg rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div>

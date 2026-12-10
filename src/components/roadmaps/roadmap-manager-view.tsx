@@ -1,6 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import MaterialPreviewModal, {
+  canPreviewMaterialInModal,
+  type MaterialPreviewTarget,
+} from "@/components/materials/material-preview-modal";
 import {
   extractTextFromDocx,
   parseQuestionsFromExcel,
@@ -70,6 +75,7 @@ interface TopicOption {
   _id: string;
   topic_name: string;
   subject_id?: string | { _id?: string; subject_name?: string };
+  parent_id?: string | { _id?: string } | null;
   level?: number;
 }
 
@@ -93,6 +99,8 @@ interface RoadmapDraft {
 interface MaterialOption {
   _id: string;
   title: string;
+  topic_id?: string | null;
+  topic_name?: string;
   file_name: string;
 }
 
@@ -105,6 +113,7 @@ interface RoadmapContentsEditorProps {
   chapterUnlocking: boolean;
   materials: MaterialOption[];
   onChange: (contents: RoadmapContent[]) => void;
+  onPreviewMaterial?: (target: MaterialPreviewTarget) => void;
 }
 
 function getSubjectName(subject: ExamOption["subject_id"] | TopicOption["subject_id"]) {
@@ -113,10 +122,28 @@ function getSubjectName(subject: ExamOption["subject_id"] | TopicOption["subject
 }
 
 function getReferenceId(
-  subject: string | { _id?: string; subject_name?: string } | undefined,
+  subject: string | { _id?: string; subject_name?: string } | null | undefined,
 ) {
   if (!subject) return "";
   return typeof subject === "string" ? subject : subject._id || "";
+}
+
+function getLessonFileHref(
+  item: { study_material_id?: string | null; resource_url?: string },
+  download = false,
+): string {
+  if (item.study_material_id) {
+    return `/api/materials/${item.study_material_id}/file${download ? "?download=1" : ""}`;
+  }
+  const url = (item.resource_url || "").trim();
+  if (!url) return "";
+  if (url.startsWith("/uploads/roadmaps/")) {
+    return `/api/instructor/roadmaps/materials/file?url=${encodeURIComponent(url)}${download ? "&download=1" : ""}`;
+  }
+  if (url.startsWith("http://") || url.startsWith("https://")) {
+    return url;
+  }
+  return "";
 }
 
 function examMatchesSubject(exam: ExamOption, subjectId: string) {
@@ -175,6 +202,7 @@ function RoadmapContentsEditor({
   chapterUnlocking,
   materials,
   onChange,
+  onPreviewMaterial,
 }: RoadmapContentsEditorProps) {
   const [contentType, setContentType] = useState<ContentType>("practice");
   const [contentSource, setContentSource] = useState<"file" | "existing">(
@@ -183,6 +211,8 @@ function RoadmapContentsEditor({
   const [selectedExam, setSelectedExam] = useState("");
   const [selectedTopic, setSelectedTopic] = useState("");
   const [selectedLessonTopic, setSelectedLessonTopic] = useState("");
+  const [materialChapterId, setMaterialChapterId] = useState("all");
+  const [materialTopicId, setMaterialTopicId] = useState("all");
   const [selectedMaterialId, setSelectedMaterialId] = useState("");
   const [lessonTitle, setLessonTitle] = useState("");
   const [materialFile, setMaterialFile] = useState<File | null>(null);
@@ -199,11 +229,75 @@ function RoadmapContentsEditor({
   const [materialInputKey, setMaterialInputKey] = useState(0);
   const [itemError, setItemError] = useState("");
 
+  const chapterTopics = useMemo(() => {
+    return topics.filter((t) => !getReferenceId(t.parent_id) || t.level === 1);
+  }, [topics]);
+
+  const chapterBranchIds = useMemo(() => {
+    const map = new Map<string, string[]>();
+    const childrenByParent = new Map<string, string[]>();
+    for (const t of topics) {
+      const pId = getReferenceId(t.parent_id);
+      if (pId) {
+        const list = childrenByParent.get(pId) || [];
+        list.push(t._id);
+        childrenByParent.set(pId, list);
+      }
+    }
+    for (const ch of chapterTopics) {
+      const branch = [ch._id];
+      const queue = [ch._id];
+      while (queue.length > 0) {
+        const curr = queue.shift()!;
+        const kids = childrenByParent.get(curr) || [];
+        for (const kid of kids) {
+          if (!branch.includes(kid)) {
+            branch.push(kid);
+            queue.push(kid);
+          }
+        }
+      }
+      map.set(ch._id, branch);
+    }
+    return map;
+  }, [chapterTopics, topics]);
+
+  const childTopicsForChapter = useMemo(() => {
+    if (materialChapterId === "all" || materialChapterId === "subject_only") {
+      return [];
+    }
+    const branch = new Set(chapterBranchIds.get(materialChapterId) || []);
+    return topics.filter((t) => t._id !== materialChapterId && branch.has(t._id));
+  }, [chapterBranchIds, materialChapterId, topics]);
+
+  const filteredMaterials = useMemo(() => {
+    return materials.filter((item) => {
+      if (materialChapterId === "subject_only") {
+        return !item.topic_id;
+      }
+      if (materialChapterId !== "all") {
+        if (materialTopicId !== "all") {
+          return item.topic_id === materialTopicId;
+        }
+        const branch = new Set(chapterBranchIds.get(materialChapterId) || [materialChapterId]);
+        return Boolean(item.topic_id && branch.has(item.topic_id));
+      }
+      return true;
+    });
+  }, [chapterBranchIds, materialChapterId, materialTopicId, materials]);
+
+  const selectedMaterialItem = useMemo(
+    () => materials.find((item) => item._id === selectedMaterialId) || null,
+    [materials, selectedMaterialId],
+  );
+
   function appendContent(content: RoadmapContent) {
     onChange([...contents, { ...content, order: contents.length + 1 }]);
     setSelectedExam("");
     setSelectedTopic("");
     setSelectedLessonTopic("");
+    setMaterialChapterId("all");
+    setMaterialTopicId("all");
     setSelectedMaterialId("");
     setLessonTitle("");
     setMaterialFile(null);
@@ -447,6 +541,52 @@ function RoadmapContentsEditor({
                 {content.file_name ? ` · ${content.file_name}` : ""}
               </p>
             </div>
+            {content.content_type === "lesson" && getLessonFileHref(content) && (() => {
+              const previewHref = getLessonFileHref(content, false);
+              const fileLabel = content.file_name || content.resource_url || content.title;
+              const isInternalPreview =
+                previewHref.startsWith("/api/") &&
+                canPreviewMaterialInModal(content.file_name || content.resource_url);
+              const isExternalLink =
+                previewHref.startsWith("http://") || previewHref.startsWith("https://");
+
+              return (
+                <div className="flex shrink-0 items-center gap-1">
+                  {isInternalPreview ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onPreviewMaterial?.({
+                          title: content.title,
+                          fileName: fileLabel,
+                          fileUrl: previewHref,
+                        })
+                      }
+                      className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
+                    >
+                      Xem
+                    </button>
+                  ) : isExternalLink ? (
+                    <a
+                      href={previewHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                    >
+                      Xem
+                    </a>
+                  ) : null}
+                  <a
+                    href={getLessonFileHref(content, true)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-indigo-600 hover:bg-indigo-50 dark:border-slate-700 dark:bg-slate-900 dark:text-indigo-300"
+                  >
+                    Tải
+                  </a>
+                </div>
+              );
+            })()}
             {chapterUnlocking && content.content_type !== "exam" && (
               <label className="inline-flex shrink-0 items-center gap-1 text-xs text-slate-600 dark:text-slate-300">
                 <input type="checkbox" checked={content.required !== false}
@@ -685,12 +825,101 @@ function RoadmapContentsEditor({
           {contentType === "lesson" && (
             <>
               {chapterUnlocking ? (
-                <select aria-label="Tài liệu từ chương trình học" value={selectedMaterialId}
-                  onChange={(event) => setSelectedMaterialId(event.target.value)}
-                  className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950">
-                  <option value="">Chọn tài liệu từ Chương trình học</option>
-                  {materials.map((item) => <option key={item._id} value={item._id}>{item.title}</option>)}
-                </select>
+                <div className="w-full space-y-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <select
+                      aria-label="Lọc tài liệu theo chương"
+                      value={materialChapterId}
+                      onChange={(event) => {
+                        setMaterialChapterId(event.target.value);
+                        setMaterialTopicId("all");
+                        setSelectedMaterialId("");
+                      }}
+                      className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-950"
+                    >
+                      <option value="all">Tất cả chương ({materials.length} tài liệu)</option>
+                      <option value="subject_only">
+                        Chung môn học ({materials.filter((m) => !m.topic_id).length})
+                      </option>
+                      {chapterTopics.map((ch) => (
+                        <option key={ch._id} value={ch._id}>
+                          Chương: {ch.topic_name}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Lọc tài liệu theo chuyên đề"
+                      value={materialTopicId}
+                      disabled={
+                        materialChapterId === "all" ||
+                        materialChapterId === "subject_only" ||
+                        childTopicsForChapter.length === 0
+                      }
+                      onChange={(event) => {
+                        setMaterialTopicId(event.target.value);
+                        setSelectedMaterialId("");
+                      }}
+                      className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950"
+                    >
+                      <option value="all">
+                        {materialChapterId === "all" || materialChapterId === "subject_only"
+                          ? "Chọn chương để lọc chuyên đề"
+                          : childTopicsForChapter.length === 0
+                            ? "Chương này chưa có chuyên đề con"
+                            : `Tất cả chuyên đề trong chương (${childTopicsForChapter.length})`}
+                      </option>
+                      {childTopicsForChapter.map((child) => (
+                        <option key={child._id} value={child._id}>
+                          Chuyên đề: {child.topic_name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      aria-label="Tài liệu từ chương trình học"
+                      value={selectedMaterialId}
+                      onChange={(event) => setSelectedMaterialId(event.target.value)}
+                      className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+                    >
+                      <option value="">
+                        Chọn tài liệu từ Chương trình học ({filteredMaterials.length})
+                      </option>
+                      {filteredMaterials.map((item) => (
+                        <option key={item._id} value={item._id}>
+                          {item.title} — {item.topic_name || "Chung môn học"} ({item.file_name})
+                        </option>
+                      ))}
+                    </select>
+                    {selectedMaterialItem && (
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {canPreviewMaterialInModal(selectedMaterialItem.file_name) && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onPreviewMaterial?.({
+                                title: selectedMaterialItem.title,
+                                fileName: selectedMaterialItem.file_name,
+                                fileUrl: `/api/materials/${selectedMaterialItem._id}/file`,
+                              })
+                            }
+                            className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 cursor-pointer"
+                          >
+                            Xem
+                          </button>
+                        )}
+                        <a
+                          href={`/api/materials/${selectedMaterialItem._id}/file?download=1`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-300"
+                        >
+                          Tải xuống
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                </div>
               ) : <select
                 value={selectedLessonTopic}
                 onChange={(event) =>
@@ -1025,10 +1254,11 @@ export default function RoadmapManagerView() {
   const [editorError, setEditorError] = useState("");
   const [leaderboardRoadmap, setLeaderboardRoadmap] = useState<RoadmapItem | null>(null);
   const [previewRoadmap, setPreviewRoadmap] = useState<RoadmapItem | null>(null);
+  const [previewMaterial, setPreviewMaterial] = useState<MaterialPreviewTarget | null>(null);
   const [materialCatalog, setMaterialCatalog] = useState<{ subjectId: string; materials: MaterialOption[] } | null>(null);
 
   useEffect(() => {
-    if (!editorOpen || !draft.subject_id || !draft.chapterUnlocking) return;
+    if (!editorOpen || !draft.subject_id) return;
     const controller = new AbortController();
     const subjectId = draft.subject_id;
     fetch(`/api/materials?subjectId=${encodeURIComponent(subjectId)}`, { signal: controller.signal })
@@ -1040,7 +1270,7 @@ export default function RoadmapManagerView() {
         if (!controller.signal.aborted) setEditorError("Không thể tải kho tài liệu của môn đã chọn.");
       });
     return () => controller.abort();
-  }, [draft.chapterUnlocking, draft.subject_id, editorOpen]);
+  }, [draft.subject_id, editorOpen]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -1632,6 +1862,14 @@ export default function RoadmapManagerView() {
                     >
                       Bảng xếp hạng
                     </button>
+                    {roadmap.is_published && !roadmapSubjectLocked && (
+                      <Link
+                        href={`/instructor/rooms?roadmapId=${roadmap._id}`}
+                        className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300"
+                      >
+                        + Tạo phòng thi
+                      </Link>
+                    )}
                     {!roadmapSubjectLocked && (
                       <>
                         <button
@@ -1987,6 +2225,7 @@ export default function RoadmapManagerView() {
                       onChange={(nextContents) =>
                         updateStage(stageIdx, { contents: nextContents })
                       }
+                      onPreviewMaterial={setPreviewMaterial}
                     />
                   </div>
                 ))}
@@ -2179,6 +2418,52 @@ export default function RoadmapManagerView() {
                                 {item.file_name ? ` · ${item.file_name}` : ""}
                               </p>
                             </div>
+                            {item.content_type === "lesson" && getLessonFileHref(item) && (() => {
+                              const previewHref = getLessonFileHref(item, false);
+                              const fileLabel = item.file_name || item.resource_url || item.title;
+                              const isInternalPreview =
+                                previewHref.startsWith("/api/") &&
+                                canPreviewMaterialInModal(item.file_name || item.resource_url);
+                              const isExternalLink =
+                                previewHref.startsWith("http://") || previewHref.startsWith("https://");
+
+                              return (
+                                <div className="flex shrink-0 items-center gap-1.5">
+                                  {isInternalPreview ? (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setPreviewMaterial({
+                                          title: item.title,
+                                          fileName: fileLabel,
+                                          fileUrl: previewHref,
+                                        })
+                                      }
+                                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
+                                    >
+                                      Xem
+                                    </button>
+                                  ) : isExternalLink ? (
+                                    <a
+                                      href={previewHref}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                                    >
+                                      Xem
+                                    </a>
+                                  ) : null}
+                                  <a
+                                    href={getLessonFileHref(item, true)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50 dark:border-slate-700 dark:bg-slate-900 dark:text-indigo-300"
+                                  >
+                                    Tải xuống
+                                  </a>
+                                </div>
+                              );
+                            })()}
                           </div>
                         ))
                       )}
@@ -2222,6 +2507,10 @@ export default function RoadmapManagerView() {
           </div>
         </div>
       )}
+      <MaterialPreviewModal
+        target={previewMaterial}
+        onClose={() => setPreviewMaterial(null)}
+      />
     </div>
   );
 }

@@ -209,17 +209,21 @@ export async function POST(request: Request, { params }: RouteContext) {
     attempt.status = timedOut ? "timed_out" : "submitted";
     await attempt.save();
 
-    // Tự động đánh dấu hoàn thành đề thi tương ứng trong tiến độ lộ trình
+    const legacyPassed = !timedOut && score >= access.exam.pass_score;
+
+    // Tự động đánh dấu hoàn thành đề thi tương ứng trong tiến độ lộ trình khi đạt điểm chuẩn
     const roadmapContents = getRoadmapContents(access.roadmap);
-    const matchingExamContentIds = roadmapContents
-      .filter(
-        (c) =>
-          c.content_type === "exam" &&
-          c.exam_id &&
-          String(c.exam_id) === examId &&
-          c._id,
-      )
-      .map((c) => c._id as mongoose.Types.ObjectId);
+    const matchingExamContentIds = legacyPassed
+      ? roadmapContents
+          .filter(
+            (c) =>
+              c.content_type === "exam" &&
+              c.exam_id &&
+              String(c.exam_id) === examId &&
+              c._id,
+          )
+          .map((c) => c._id as mongoose.Types.ObjectId)
+      : [];
 
     if (matchingExamContentIds.length > 0) {
       const completableIds = new Set(
@@ -260,7 +264,7 @@ export async function POST(request: Request, { params }: RouteContext) {
       total_wrong: totalQuestions - totalCorrect,
       total_questions: totalQuestions,
       pass_score: access.exam.pass_score,
-      passed: score >= access.exam.pass_score,
+      passed: legacyPassed,
       timed_out: timedOut,
       duration_seconds: durationSeconds,
     });

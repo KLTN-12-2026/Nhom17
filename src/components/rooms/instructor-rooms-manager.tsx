@@ -24,6 +24,24 @@ interface StudentOption {
   email: string;
 }
 
+interface RoadmapContentRef {
+  content_type?: string;
+  exam_id?: string | null;
+}
+
+interface RoadmapStageRef {
+  contents?: RoadmapContentRef[];
+}
+
+interface RoadmapOption {
+  _id: string;
+  title: string;
+  subject_id?: string;
+  is_published?: boolean;
+  stages?: RoadmapStageRef[];
+  contents?: RoadmapContentRef[];
+}
+
 interface RoomItem {
   _id: string;
   room_code: string;
@@ -31,6 +49,8 @@ interface RoomItem {
   start_time: string;
   end_time: string;
   candidates_count: number;
+  roadmap_id?: string | null;
+  roadmap_title?: string;
   invited_count?: number;
   invited_students?: string[];
   require_camera?: boolean;
@@ -73,29 +93,19 @@ function toLocalInputValue(iso?: string): string {
     .slice(0, 16);
 }
 
-interface RoomStats {
-  total: number;
-  waiting: number;
-  in_progress: number;
-  finished: number;
-}
-
 interface InstructorRoomsManagerProps {
   initialExamId?: string;
+  initialRoadmapId?: string;
 }
 
 export default function InstructorRoomsManager({
   initialExamId = "",
+  initialRoadmapId = "",
 }: InstructorRoomsManagerProps) {
   const router = useRouter();
   const [rooms, setRooms] = useState<RoomItem[]>([]);
-  const [stats, setStats] = useState<RoomStats>({
-    total: 0,
-    waiting: 0,
-    in_progress: 0,
-    finished: 0,
-  });
   const [publishedExams, setPublishedExams] = useState<ExamOption[]>([]);
+  const [roadmaps, setRoadmaps] = useState<RoadmapOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<
     "all" | "waiting" | "in_progress" | "finished" | "cancelled"
@@ -104,17 +114,18 @@ export default function InstructorRoomsManager({
   const [rescheduleRoom, setRescheduleRoom] = useState<RoomItem | null>(null);
   const [rescheduleStart, setRescheduleStart] = useState("");
   const [rescheduleEnd, setRescheduleEnd] = useState("");
-  const [rescheduleCamera, setRescheduleCamera] = useState(false);
   const [rescheduling, setRescheduling] = useState(false);
   const [rescheduleError, setRescheduleError] = useState("");
-  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
   const [roomToDelete, setRoomToDelete] = useState<RoomItem | null>(null);
 
   // Modal tạo phòng thi
-  const [isModalOpen, setIsModalOpen] = useState(Boolean(initialExamId));
+  const [isModalOpen, setIsModalOpen] = useState(
+    Boolean(initialExamId || initialRoadmapId)
+  );
   const [selectedExamId, setSelectedExamId] = useState(initialExamId);
+  const [selectedRoadmapId, setSelectedRoadmapId] = useState<string>(initialRoadmapId);
   const [customRoomCode, setCustomRoomCode] = useState("");
   const [customDuration, setCustomDuration] = useState<string>("");
   const [startTimeInput, setStartTimeInput] = useState<string>(() => {
@@ -125,14 +136,13 @@ export default function InstructorRoomsManager({
     const d = new Date(Date.now() + 65 * 60 * 1000);
     return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   });
-  const [cameraRequired, setCameraRequired] = useState(true);
-  const [demoMode, setDemoMode] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
   const [students, setStudents] = useState<StudentOption[]>([]);
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
   const [studentSearch, setStudentSearch] = useState("");
   const [inviteModalRoom, setInviteModalRoom] = useState<RoomItem | null>(null);
+  const [inviteRoadmapId, setInviteRoadmapId] = useState<string>("");
   const [inviteSelectedIds, setInviteSelectedIds] = useState<string[]>([]);
   const [inviteSearch, setInviteSearch] = useState("");
   const [savingInvite, setSavingInvite] = useState(false);
@@ -140,21 +150,25 @@ export default function InstructorRoomsManager({
 
   const loadData = useCallback(async () => {
     try {
-      const [roomsRes, examsRes, studentsRes] = await Promise.all([
+      const [roomsRes, examsRes, studentsRes, roadmapsRes] = await Promise.all([
         fetch("/api/instructor/rooms"),
         fetch("/api/instructor/exams?status=published"),
         fetch("/api/instructor/students"),
+        fetch("/api/instructor/roadmaps"),
       ]);
       const roomsData = await roomsRes.json();
       const examsData = await examsRes.json();
       const studentsData = await studentsRes.json();
+      const roadmapsData = await roadmapsRes.json();
 
       if (roomsData.success) {
         setRooms(roomsData.rooms || []);
-        if (roomsData.stats) setStats(roomsData.stats);
       }
       if (studentsData.success && Array.isArray(studentsData.students)) {
         setStudents(studentsData.students);
+      }
+      if (roadmapsData.success && Array.isArray(roadmapsData.roadmaps)) {
+        setRoadmaps(roadmapsData.roadmaps);
       }
       if (examsData.success && Array.isArray(examsData.exams)) {
         const writableExams = (examsData.exams as ExamOption[]).filter(
@@ -189,15 +203,18 @@ export default function InstructorRoomsManager({
       fetch("/api/instructor/rooms").then((res) => res.json()),
       fetch("/api/instructor/exams?status=published").then((res) => res.json()),
       fetch("/api/instructor/students").then((res) => res.json()),
+      fetch("/api/instructor/roadmaps").then((res) => res.json()),
     ])
-      .then(([roomsData, examsData, studentsData]) => {
+      .then(([roomsData, examsData, studentsData, roadmapsData]) => {
         if (ignore) return;
         if (roomsData.success) {
           setRooms(roomsData.rooms || []);
-          if (roomsData.stats) setStats(roomsData.stats);
         }
         if (studentsData.success && Array.isArray(studentsData.students)) {
           setStudents(studentsData.students);
+        }
+        if (roadmapsData.success && Array.isArray(roadmapsData.roadmaps)) {
+          setRoadmaps(roadmapsData.roadmaps);
         }
         if (examsData.success && Array.isArray(examsData.exams)) {
           const writableExams = (examsData.exams as ExamOption[]).filter(
@@ -292,10 +309,21 @@ export default function InstructorRoomsManager({
     const matchedExam = publishedExams.find((e) => e._id === selectedExamId);
     const startMs = new Date(startTimeInput).getTime();
     const durationNum = matchedExam?.duration_minutes || (customDuration ? Number(customDuration) : 45);
-    const endMs = startMs + durationNum * 60000;
+    const parsedEndMs = new Date(endTimeInput).getTime();
+    const endMs = Number.isNaN(parsedEndMs) ? startMs + durationNum * 60000 : parsedEndMs;
 
-    if (Number.isNaN(startMs)) {
-      setCreateError("Vui lòng nhập đầy đủ ngày giờ bắt đầu.");
+    if (Number.isNaN(startMs) || Number.isNaN(endMs)) {
+      setCreateError("Vui lòng nhập đầy đủ ngày giờ bắt đầu và kết thúc.");
+      return;
+    }
+    if (endMs <= startMs) {
+      setCreateError("Giờ kết thúc phải sau giờ bắt đầu.");
+      return;
+    }
+    if ((endMs - startMs) / 60000 < durationNum) {
+      setCreateError(
+        `Khoảng thời gian mở phòng phải lớn hơn hoặc bằng thời lượng đề thi (${durationNum} phút).`
+      );
       return;
     }
 
@@ -310,9 +338,11 @@ export default function InstructorRoomsManager({
           duration_minutes: durationNum,
           start_time: new Date(startMs).toISOString(),
           end_time: new Date(endMs).toISOString(),
-          require_camera: cameraRequired,
-          camera_required: cameraRequired,
-          demo_mode: demoMode,
+          roadmap_id: selectedRoadmapId || null,
+          invited_students: selectedStudentIds,
+          require_camera: true,
+          camera_required: true,
+          demo_mode: false,
         }),
       });
       const data = await res.json();
@@ -323,6 +353,7 @@ export default function InstructorRoomsManager({
 
       setIsModalOpen(false);
       setCustomRoomCode("");
+      setSelectedRoadmapId("");
       setSelectedStudentIds([]);
       setStudentSearch("");
       if (data.room?._id) {
@@ -334,22 +365,6 @@ export default function InstructorRoomsManager({
       setCreateError("Lỗi kết nối máy chủ khi tạo phòng thi.");
     } finally {
       setCreating(false);
-    }
-  };
-
-  const handleCopyInvite = async (room: RoomItem, mode: "code" | "link") => {
-    const text =
-      mode === "code"
-        ? room.room_code
-        : `${window.location.origin}/student/join-room?room_code=${encodeURIComponent(
-            room.room_code
-          )}`;
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedId(`${room._id}_${mode}`);
-      setTimeout(() => setCopiedId(null), 2000);
-    } catch {
-      // Fallback
     }
   };
 
@@ -378,7 +393,6 @@ export default function InstructorRoomsManager({
     setRescheduleRoom(room);
     setRescheduleStart(toLocalInputValue(room.start_time));
     setRescheduleEnd(toLocalInputValue(room.end_time));
-    setRescheduleCamera(Boolean(room.require_camera));
     setRescheduleError("");
   };
 
@@ -389,10 +403,21 @@ export default function InstructorRoomsManager({
 
     const startMs = new Date(rescheduleStart).getTime();
     const durationMin = rescheduleRoom.exam_id?.duration_minutes || 45;
-    const endMs = startMs + durationMin * 60000;
+    const parsedEndMs = new Date(rescheduleEnd).getTime();
+    const endMs = Number.isNaN(parsedEndMs) ? startMs + durationMin * 60000 : parsedEndMs;
 
-    if (Number.isNaN(startMs)) {
-      setRescheduleError("Vui lòng nhập đầy đủ thời gian bắt đầu mới.");
+    if (Number.isNaN(startMs) || Number.isNaN(endMs)) {
+      setRescheduleError("Vui lòng nhập đầy đủ thời gian bắt đầu và kết thúc mới.");
+      return;
+    }
+    if (endMs <= startMs) {
+      setRescheduleError("Giờ kết thúc mới phải sau giờ bắt đầu mới.");
+      return;
+    }
+    if ((endMs - startMs) / 60000 < durationMin) {
+      setRescheduleError(
+        `Thời gian mở phòng phải lớn hơn hoặc bằng thời lượng đề thi (${durationMin} phút).`
+      );
       return;
     }
 
@@ -424,6 +449,7 @@ export default function InstructorRoomsManager({
 
   const openInviteModal = (room: RoomItem) => {
     setInviteModalRoom(room);
+    setInviteRoadmapId(room.roadmap_id || "");
     setInviteSelectedIds(room.invited_students || []);
     setInviteSearch("");
     setInviteError("");
@@ -440,6 +466,7 @@ export default function InstructorRoomsManager({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "update_invited",
+          roadmap_id: inviteRoadmapId || null,
           invited_students: inviteSelectedIds,
         }),
       });
@@ -589,7 +616,7 @@ export default function InstructorRoomsManager({
             Chưa có phòng thi nào trong mục này
           </p>
           <p className="text-xs text-slate-500 dark:text-slate-400 mb-4 max-w-md mx-auto">
-            Tạo phòng thi trực tuyến từ đề thi đã xuất bản để cấp mã PIN cho học viên tham gia phòng chờ và làm bài đồng bộ.
+            Tạo phòng thi từ đề thi đã xuất bản để cấp mã PIN cho học viên tham gia phòng chờ và làm bài đồng bộ.
           </p>
           <button
             type="button"
@@ -651,11 +678,15 @@ export default function InstructorRoomsManager({
                     </div>
                   </div>
 
-                  <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 line-clamp-1 mb-0.5">
+                  <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 line-clamp-1 mb-1">
                     Đề thi: {exam?.title || "Đề thi đã bị xóa"}
                   </p>
+                  {room.roadmap_title && (
+                    <p className="mb-1.5 text-[11px] font-medium text-indigo-600 dark:text-indigo-400 line-clamp-1">
+                      Lộ trình: {room.roadmap_title}
+                    </p>
+                  )}
                   <p className="mb-3 text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                    {room.demo_mode ? "DEMO • " : ""}
                     Camera {room.camera_required === false ? "không bắt buộc" : "bắt buộc"}
                   </p>
 
@@ -775,7 +806,7 @@ export default function InstructorRoomsManager({
               </button>
             </div>
 
-            <form onSubmit={handleCreateRoom} className="p-6 space-y-4">
+            <form onSubmit={handleCreateRoom} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
               {publishedExams.length === 0 ? (
                 <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-4 text-xs text-amber-800 dark:text-amber-300 space-y-2">
                   <p className="font-semibold">
@@ -869,61 +900,189 @@ export default function InstructorRoomsManager({
                       />
                     </div>
                   </div>
-                  {startTimeInput && !Number.isNaN(new Date(startTimeInput).getTime()) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5">
+                        Ngày kết thúc
+                      </label>
+                      <input
+                        type="date"
+                        value={endTimeInput.slice(0, 10)}
+                        onChange={(e) => {
+                          const datePart = e.target.value;
+                          const timePart = endTimeInput.slice(11, 16) || "09:00";
+                          if (datePart) {
+                            setEndTimeInput(`${datePart}T${timePart}`);
+                          }
+                        }}
+                        required
+                        className="w-full h-11 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs sm:text-sm text-slate-900 dark:text-white outline-none focus:border-blue-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5">
+                        Giờ kết thúc (Giờ VN)
+                      </label>
+                      <input
+                        type="time"
+                        value={endTimeInput.slice(11, 16)}
+                        onChange={(e) => {
+                          const timePart = e.target.value;
+                          const datePart =
+                            endTimeInput.slice(0, 10) ||
+                            startTimeInput.slice(0, 10) ||
+                            toLocalInputValue().slice(0, 10);
+                          if (timePart) {
+                            setEndTimeInput(`${datePart}T${timePart}`);
+                          }
+                        }}
+                        required
+                        className="w-full h-11 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs sm:text-sm text-slate-900 dark:text-white outline-none focus:border-blue-500"
+                      />
+                    </div>
+                  </div>
+                  {endTimeInput && !Number.isNaN(new Date(endTimeInput).getTime()) && (
                     <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70 text-xs">
                       <span className="text-slate-500 dark:text-slate-400">
-                        Kết thúc dự kiến
+                        Đóng phòng vào lúc
                       </span>
                       <strong className="text-slate-900 dark:text-white">
-                        {formatVnDateTime(
-                          new Date(
-                            new Date(startTimeInput).getTime() +
-                              (publishedExams.find((e) => e._id === selectedExamId)
-                                ?.duration_minutes || 45) *
-                                60000
-                          ).toISOString()
-                        )}
+                        {formatVnDateTime(new Date(endTimeInput).toISOString())}
                       </strong>
                     </div>
                   )}
-                  <div className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 p-4">
-                    <label className="flex items-start gap-2.5 text-xs text-slate-700 dark:text-slate-200">
-                      <input
-                        type="checkbox"
-                        checked={cameraRequired}
-                        onChange={(event) =>
-                          setCameraRequired(event.target.checked)
-                        }
-                        className="mt-0.5 accent-blue-600"
-                      />
-                      <span>
-                        <strong>Yêu cầu camera thật</strong>
-                        <span className="block mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                          Khi bật, thí sinh phải cấp quyền và kết nối webcam trước khi làm bài.
-                        </span>
-                      </span>
+
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5">
+                      Gắn vào Lộ trình luyện thi (Tùy chọn)
                     </label>
-                    <label className="flex items-start gap-2.5 text-xs text-slate-700 dark:text-slate-200">
-                      <input
-                        type="checkbox"
-                        checked={demoMode}
-                        onChange={(event) => {
-                          const enabled = event.target.checked;
-                          setDemoMode(enabled);
-                          setCameraRequired(!enabled);
-                        }}
-                        className="mt-0.5 accent-amber-600"
-                      />
-                      <span>
-                        <strong>Phòng Demo</strong>
-                        <span className="block mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                          Gắn nhãn Demo rõ ràng, mặc định không bắt buộc webcam thật và cho phép dùng video mẫu cục bộ.
-                        </span>
-                      </span>
-                    </label>
+                    <select
+                      value={selectedRoadmapId}
+                      onChange={(e) => setSelectedRoadmapId(e.target.value)}
+                      className="w-full h-11 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 text-xs sm:text-sm text-slate-900 dark:text-white outline-none focus:border-blue-500"
+                    >
+                      <option value="">Không gắn lộ trình (Phòng thi tự do)</option>
+                      {(() => {
+                        const activeExam = publishedExams.find((ex) => ex._id === selectedExamId);
+                        const activeSubjectId = activeExam?.subject_id?._id || "";
+                        const containsSelectedExam = (rm: RoadmapOption) => {
+                          if (!selectedExamId) return false;
+                          const stageItems = (rm.stages || []).flatMap((s) => s.contents || []);
+                          const allItems = [...stageItems, ...(rm.contents || [])];
+                          return allItems.some(
+                            (item) =>
+                              item.content_type === "exam" &&
+                              item.exam_id &&
+                              String(item.exam_id) === selectedExamId
+                          );
+                        };
+                        const sortedRoadmaps = [...roadmaps].sort((a, b) => {
+                          const aScore =
+                            (containsSelectedExam(a) ? 2 : 0) +
+                            (activeSubjectId && a.subject_id === activeSubjectId ? 1 : 0);
+                          const bScore =
+                            (containsSelectedExam(b) ? 2 : 0) +
+                            (activeSubjectId && b.subject_id === activeSubjectId ? 1 : 0);
+                          return bScore - aScore;
+                        });
+                        return sortedRoadmaps.map((rm) => {
+                          const hasExam = containsSelectedExam(rm);
+                          const sameSubject =
+                            Boolean(activeSubjectId && rm.subject_id === activeSubjectId);
+                          return (
+                            <option key={rm._id} value={rm._id}>
+                              {rm.title}
+                              {hasExam ? " (Chứa đề thi)" : sameSubject ? " (Cùng môn)" : ""}
+                              {rm.is_published === false ? " (Bản nháp)" : ""}
+                            </option>
+                          );
+                        });
+                      })()}
+                    </select>
+                    <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                      Học viên đã đăng ký lộ trình này sẽ tự động nhận thông báo lịch thi khi đến giờ. Chọn &ldquo;Không gắn lộ trình&rdquo; nếu muốn mở phòng tự do hoặc chỉ mời học viên lẻ.
+                    </p>
                   </div>
+
+                  <div className="space-y-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/40 p-3.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                        Mời học viên dự thi (Tùy chọn • {selectedStudentIds.length})
+                      </span>
+                      {students.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedStudentIds(
+                              selectedStudentIds.length === students.length
+                                ? []
+                                : students.map((s) => s._id)
+                            )
+                          }
+                          className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                        >
+                          {selectedStudentIds.length === students.length
+                            ? "Bỏ chọn tất cả"
+                            : "Chọn tất cả"}
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="text"
+                      value={studentSearch}
+                      onChange={(e) => setStudentSearch(e.target.value)}
+                      placeholder="Tìm học viên theo tên hoặc email..."
+                      className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs text-slate-900 dark:text-white outline-none focus:border-blue-500"
+                    />
+                    <div className="max-h-36 overflow-y-auto rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800">
+                      {students.length === 0 ? (
+                        <div className="px-3 py-3 text-center text-[11px] text-slate-400">
+                          Chưa có học viên nào trong hệ thống.
+                        </div>
+                      ) : (
+                        students
+                          .filter((s) => {
+                            const q = studentSearch.trim().toLowerCase();
+                            if (!q) return true;
+                            return (
+                              s.name.toLowerCase().includes(q) ||
+                              s.email.toLowerCase().includes(q)
+                            );
+                          })
+                          .map((s) => {
+                            const checked = selectedStudentIds.includes(s._id);
+                            return (
+                              <label
+                                key={s._id}
+                                className="flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() =>
+                                    setSelectedStudentIds((prev) =>
+                                      checked
+                                        ? prev.filter((id) => id !== s._id)
+                                        : [...prev, s._id]
+                                    )
+                                  }
+                                  className="w-3.5 h-3.5 rounded border-slate-300 text-blue-600"
+                                />
+                                <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                                  {s.name}
+                                </span>
+                                <span className="text-slate-400 truncate ml-auto text-[11px]">
+                                  {s.email}
+                                </span>
+                              </label>
+                            );
+                          })
+                      )}
+                    </div>
+                  </div>
+
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                    Lưu ý: Ca thi áp dụng đồng hồ đồng bộ theo giờ máy chủ từ lúc bạn bấm Phát đề cho tất cả thí sinh. Học viên vào muộn sẽ có thời gian còn lại ít hơn theo mốc kết thúc chung của phòng.
+                    Lưu ý: Phòng thi mặc định yêu cầu thí sinh bật camera giám sát. Học viên vào muộn sẽ có thời gian làm bài còn lại ít hơn theo mốc kết thúc chung của phòng.
                   </p>
                 </>
               )}
@@ -1071,7 +1230,15 @@ export default function InstructorRoomsManager({
                     onChange={(e) => {
                       const datePart = e.target.value;
                       const timePart = rescheduleStart.slice(11, 16) || "08:00";
-                      if (datePart) setRescheduleStart(`${datePart}T${timePart}`);
+                      if (datePart) {
+                        const nextStart = `${datePart}T${timePart}`;
+                        setRescheduleStart(nextStart);
+                        const durationMin = rescheduleRoom.exam_id?.duration_minutes || 45;
+                        const sMs = new Date(nextStart).getTime();
+                        if (!Number.isNaN(sMs)) {
+                          setRescheduleEnd(toLocalInputValue(new Date(sMs + durationMin * 60000).toISOString()));
+                        }
+                      }
                     }}
                     required
                     className="w-full h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs sm:text-sm text-slate-900 dark:text-white outline-none focus:border-blue-500"
@@ -1089,25 +1256,65 @@ export default function InstructorRoomsManager({
                       const datePart =
                         rescheduleStart.slice(0, 10) ||
                         toLocalInputValue().slice(0, 10);
-                      if (timePart) setRescheduleStart(`${datePart}T${timePart}`);
+                      if (timePart) {
+                        const nextStart = `${datePart}T${timePart}`;
+                        setRescheduleStart(nextStart);
+                        const durationMin = rescheduleRoom.exam_id?.duration_minutes || 45;
+                        const sMs = new Date(nextStart).getTime();
+                        if (!Number.isNaN(sMs)) {
+                          setRescheduleEnd(toLocalInputValue(new Date(sMs + durationMin * 60000).toISOString()));
+                        }
+                      }
                     }}
                     required
                     className="w-full h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs sm:text-sm text-slate-900 dark:text-white outline-none focus:border-blue-500"
                   />
                 </div>
               </div>
-              {rescheduleStart && !Number.isNaN(new Date(rescheduleStart).getTime()) && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5">
+                    Ngày kết thúc mới
+                  </label>
+                  <input
+                    type="date"
+                    value={rescheduleEnd.slice(0, 10)}
+                    onChange={(e) => {
+                      const datePart = e.target.value;
+                      const timePart = rescheduleEnd.slice(11, 16) || "09:00";
+                      if (datePart) setRescheduleEnd(`${datePart}T${timePart}`);
+                    }}
+                    required
+                    className="w-full h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs sm:text-sm text-slate-900 dark:text-white outline-none focus:border-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5">
+                    Giờ kết thúc mới (VN)
+                  </label>
+                  <input
+                    type="time"
+                    value={rescheduleEnd.slice(11, 16)}
+                    onChange={(e) => {
+                      const timePart = e.target.value;
+                      const datePart =
+                        rescheduleEnd.slice(0, 10) ||
+                        rescheduleStart.slice(0, 10) ||
+                        toLocalInputValue().slice(0, 10);
+                      if (timePart) setRescheduleEnd(`${datePart}T${timePart}`);
+                    }}
+                    required
+                    className="w-full h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs sm:text-sm text-slate-900 dark:text-white outline-none focus:border-blue-500"
+                  />
+                </div>
+              </div>
+              {rescheduleEnd && !Number.isNaN(new Date(rescheduleEnd).getTime()) && (
                 <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70 text-xs">
                   <span className="text-slate-500 dark:text-slate-400">
-                    Kết thúc dự kiến mới
+                    Đóng phòng lúc (giờ VN)
                   </span>
                   <strong className="text-slate-900 dark:text-white">
-                    {formatVnDateTime(
-                      new Date(
-                        new Date(rescheduleStart).getTime() +
-                          (rescheduleRoom.exam_id?.duration_minutes || 45) * 60000
-                      ).toISOString()
-                    )}
+                    {formatVnDateTime(new Date(rescheduleEnd).toISOString())}
                   </strong>
                 </div>
               )}
@@ -1157,6 +1364,24 @@ export default function InstructorRoomsManager({
             </div>
 
             <form onSubmit={handleSaveInvite} className="p-6 space-y-4">
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5">
+                  Gắn vào Lộ trình luyện thi (Tùy chọn)
+                </label>
+                <select
+                  value={inviteRoadmapId}
+                  onChange={(e) => setInviteRoadmapId(e.target.value)}
+                  className="w-full h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs text-slate-900 dark:text-white outline-none focus:border-blue-500"
+                >
+                  <option value="">Không gắn lộ trình</option>
+                  {roadmaps.map((rm) => (
+                    <option key={rm._id} value={rm._id}>
+                      {rm.title}
+                      {rm.is_published === false ? " (Bản nháp)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
                   Đã chọn {inviteSelectedIds.length} học viên

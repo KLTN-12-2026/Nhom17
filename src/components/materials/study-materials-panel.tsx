@@ -3,6 +3,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { getAdminUserProfileHref } from "@/lib/admin-links";
+import MaterialPreviewModal, {
+  canPreviewMaterialInModal,
+  type MaterialPreviewTarget,
+} from "./material-preview-modal";
 
 export interface StudyMaterialTopicOption {
   _id: string;
@@ -41,7 +45,6 @@ interface StudyMaterialsPanelProps {
   filterTopicId?: string;
 }
 
-const PREVIEWABLE_EXTENSIONS = new Set([".pdf", ".txt", ".md", ".csv"]);
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 
 function formatBytes(bytes: number): string {
@@ -49,14 +52,6 @@ function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-
-function canPreviewFile(fileName: string): boolean {
-  const lower = fileName.toLowerCase();
-  for (const ext of PREVIEWABLE_EXTENSIONS) {
-    if (lower.endsWith(ext)) return true;
-  }
-  return false;
 }
 
 export default function StudyMaterialsPanel({
@@ -82,6 +77,8 @@ export default function StudyMaterialsPanel({
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [previewTarget, setPreviewTarget] =
+    useState<MaterialPreviewTarget | null>(null);
 
   const [prevResetKey, setPrevResetKey] = useState(
     `${subjectId}_${filterTopicId}`,
@@ -255,7 +252,7 @@ export default function StudyMaterialsPanel({
             </span>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Tài liệu đính kèm theo môn học hoặc từng chuyên đề (hỗ trợ PDF, DOCX, XLSX, CSV, TXT, MD tối đa 20 MB)
+            Tài liệu đính kèm theo môn học hoặc từng chuyên đề (hỗ trợ PDF, DOCX, XLSX, XLS, CSV, TXT, MD tối đa 20 MB)
           </p>
         </div>
 
@@ -390,7 +387,7 @@ export default function StudyMaterialsPanel({
         ) : (
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {filteredMaterials.map((m) => {
-              const previewable = canPreviewFile(m.file_name);
+              const previewable = canPreviewMaterialInModal(m.file_name);
               const isTopicLocked = m.topic_id
                 ? Boolean(topicLockedMap.get(String(m.topic_id)))
                 : false;
@@ -452,14 +449,19 @@ export default function StudyMaterialsPanel({
 
                   <div className="flex items-center gap-1.5 shrink-0">
                     {previewable && (
-                      <a
-                        href={`/api/materials/${m._id}/file`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition"
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewTarget({
+                            title: m.title,
+                            fileName: m.file_name,
+                            fileUrl: `/api/materials/${m._id}/file`,
+                          })
+                        }
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer"
                       >
                         Xem
-                      </a>
+                      </button>
                     )}
                     <a
                       href={`/api/materials/${m._id}/file?download=1`}
@@ -484,6 +486,11 @@ export default function StudyMaterialsPanel({
           </div>
         )}
       </div>
+
+      <MaterialPreviewModal
+        target={previewTarget}
+        onClose={() => setPreviewTarget(null)}
+      />
     </div>
   );
 }

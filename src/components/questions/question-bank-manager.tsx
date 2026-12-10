@@ -5,6 +5,7 @@ import QuestionCreationModal from "@/components/questions/question-creation-moda
 import RoadmapSourceSelect, { type RoadmapSourceOption } from "./roadmap-source-select";
 import Link from "next/link";
 import { getAdminUserProfileHref } from "@/lib/admin-links";
+import MathText from "@/components/common/math-text";
 
 export interface CurrentUser {
   id: string;
@@ -1579,7 +1580,7 @@ export default function QuestionBankManager({
 
                     {/* Question Content */}
                     <div className="text-slate-900 dark:text-slate-100 font-medium text-sm leading-relaxed mb-4 whitespace-pre-line">
-                      {q.content}
+                      <MathText text={q.content} />
                     </div>
 
                     {/* 4 Options Grid */}
@@ -1603,7 +1604,9 @@ export default function QuestionBankManager({
                             {opt.option_label || ["A", "B", "C", "D"][oIdx]}
                           </span>
                           <div className="flex-1 pt-0.5 min-w-0">
-                            <span className="leading-relaxed">{opt.content}</span>
+                            <span className="leading-relaxed">
+                              <MathText text={opt.content} />
+                            </span>
                             {opt.is_correct && (
                               <span className="ml-1.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
                                 (Đáp án đúng)
@@ -1630,7 +1633,7 @@ export default function QuestionBankManager({
                             <span className="font-semibold text-slate-900 dark:text-white block mb-1">
                               Phương pháp giải chi tiết:
                             </span>
-                            {q.explanation}
+                            <MathText text={q.explanation} className="whitespace-pre-line" />
                           </div>
                         )}
                       </div>
