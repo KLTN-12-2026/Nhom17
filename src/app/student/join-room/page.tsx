@@ -39,7 +39,6 @@ export default async function StudentJoinRoomPage({
     <RoleDashboardShell
       user={user}
       title="Tham Gia Phòng Thi"
-      subtitle="Nhập mã phòng từ giảng viên để vào phòng chờ đồng bộ và tham gia làm bài thi tính giờ"
     >
       <StudentJoinRoomView
         initialRoomCode={rawCode}

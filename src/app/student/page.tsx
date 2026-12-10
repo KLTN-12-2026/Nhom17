@@ -314,7 +314,6 @@ export default async function StudentDashboardPage() {
     <RoleDashboardShell
       user={user}
       title="Bàn Học Trực Tuyến & Luyện Thi AI"
-      subtitle="Theo dõi tiến độ học tập, tham gia phòng thi trực tuyến và nhận gợi ý thông minh từ AI"
       actions={
         <Link
           href="/student/join-room"
