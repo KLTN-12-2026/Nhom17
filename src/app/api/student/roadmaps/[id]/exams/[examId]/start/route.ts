@@ -4,8 +4,6 @@ import { checkApiAuthorization } from "@/lib/auth-guards";
 import { connectDB } from "@/lib/db";
 import { getAccessibleRoadmapExam } from "@/lib/student-roadmap-exam";
 import { ExamAttempt, Question } from "@/models";
-import { chapterExamQuestionFilter } from "@/lib/roadmap-chapters";
-import { getBoundRoadmapIds } from "@/lib/roadmap-question-source";
 import type { IExamOptionSnapshot, IExamQuestion } from "@/models/Exam";
 
 type RouteContext = {
@@ -46,20 +44,6 @@ export async function POST(request: Request, { params }: RouteContext) {
         { status: 409 },
       );
     }
-    if (!access.chapter) {
-      const boundIds = await getBoundRoadmapIds(
-        examQuestions.map((question) => question.question_id),
-      );
-      if (boundIds.some((rid) => rid !== String(access.roadmap._id))) {
-        return NextResponse.json(
-          {
-            success: false,
-            message: "Đề thi có câu hỏi độc quyền thuộc một lộ trình khác.",
-          },
-          { status: 409 },
-        );
-      }
-    }
 
     const durationMs = Math.max(1, access.exam.duration_minutes) * 60 * 1000;
     const attemptFilter = {
@@ -86,10 +70,12 @@ export async function POST(request: Request, { params }: RouteContext) {
         access.chapter &&
         (await Question.countDocuments({
           _id: { $in: [...distinctQuestionIds] },
-          ...chapterExamQuestionFilter(access.roadmap._id),
         })) !== distinctQuestionIds.size
       ) {
-        return NextResponse.json({ success: false, message: "Bài test có câu hỏi ngoài phạm vi lộ trình." }, { status: 409 });
+        return NextResponse.json(
+          { success: false, message: "Bài test có câu hỏi không còn tồn tại trong ngân hàng." },
+          { status: 409 },
+        );
       }
       try {
         const created = await ExamAttempt.create({

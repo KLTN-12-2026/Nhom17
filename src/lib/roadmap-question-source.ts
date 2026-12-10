@@ -30,8 +30,15 @@ export async function getBoundRoadmapIds(questionIds: Types.ObjectId[]): Promise
 }
 
 export async function resolveRoadmapQuestionSource(user: AuthenticatedUser, source: unknown, topicIds: string[]) {
+  if (
+    source === null ||
+    source === undefined ||
+    (typeof source === "string" && !source.trim())
+  ) {
+    return { sourceId: null } as const;
+  }
   if (typeof source !== "string" || !mongoose.Types.ObjectId.isValid(source)) {
-    return { error: NextResponse.json({ success: false, message: "Hãy chọn lộ trình nguồn cho câu hỏi độc quyền." }, { status: 400 }) } as const;
+    return { error: NextResponse.json({ success: false, message: "Hãy chọn lộ trình nguồn hợp lệ cho câu hỏi độc quyền." }, { status: 400 }) } as const;
   }
   const roadmap = await Roadmap.findOne({
     _id: source,
