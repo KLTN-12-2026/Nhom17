@@ -1,12 +1,12 @@
 import { redirect } from "next/navigation";
-import Link from "next/link";
 import mongoose from "mongoose";
 import { getCurrentUser } from "@/lib/auth-guards";
 import { connectDB } from "@/lib/db";
-import { Exam, ExamAttempt } from "@/models";
+import { ExamAttempt, ExamRoom } from "@/models";
+import { finalizeAllExpiredRooms } from "@/lib/exam-grading";
 import RoleDashboardShell from "@/components/dashboard/role-dashboard-shell";
 import InstructorAnalyticsView, {
-  type IExamAnalyticsOverview,
+  type IRoomAnalyticsItem,
 } from "@/components/instructor/instructor-analytics-view";
 
 export const dynamic = "force-dynamic";
@@ -21,39 +21,48 @@ export default async function InstructorAnalyticsPage() {
   }
 
   await connectDB();
+  await finalizeAllExpiredRooms();
 
-  const examFilter =
+  const roomFilter =
     user.role === "admin"
-      ? {}
-      : { created_by: new mongoose.Types.ObjectId(user.id) };
+      ? { status: "finished" }
+      : {
+          teacher_id: new mongoose.Types.ObjectId(user.id),
+          status: "finished",
+        };
 
-  const exams = await Exam.find(examFilter)
-    .populate("subject_id", "subject_name")
-    .sort({ createdAt: -1 })
+  const rooms = await ExamRoom.find(roomFilter)
+    .populate({
+      path: "exam_id",
+      select: "title total_questions max_score pass_score",
+    })
+    .sort({ end_time: -1, start_time: -1, createdAt: -1 })
     .lean();
 
-  const examIds = exams.map((e) => e._id);
+  const roomIds = rooms.map((r) => r._id);
   const attempts =
-    examIds.length > 0
+    roomIds.length > 0
       ? await ExamAttempt.find({
-          exam_id: { $in: examIds },
+          room_id: { $in: roomIds },
           attempt_type: { $ne: "practice" },
-          status: { $in: ["submitted", "timed_out"] },
+          status: { $in: ["submitted", "timed_out", "revoked"] },
         })
           .populate("user_id", "name email")
           .select(
-            "exam_id user_id score total_correct total_wrong duration_seconds submit_time createdAt"
+            "room_id user_id status score total_correct total_wrong duration_seconds submit_time createdAt"
           )
           .sort({ submit_time: -1, createdAt: -1 })
           .lean()
       : [];
 
-  const attemptsByExam = new Map<
+  const attemptsByRoom = new Map<
     string,
     Array<{
       attempt_id: string;
+      user_id: string;
       student_name: string;
       student_email: string;
+      attempt_status: string;
       score: number;
       total_correct: number;
       total_wrong: number;
@@ -63,31 +72,53 @@ export default async function InstructorAnalyticsPage() {
   >();
 
   for (const att of attempts) {
-    if (!att.exam_id) continue;
-    const eId = String(att.exam_id);
-    const list = attemptsByExam.get(eId) || [];
-    const student = att.user_id as { name?: string; email?: string } | null;
+    if (!att.room_id) continue;
+    const rId = String(att.room_id);
+    const list = attemptsByRoom.get(rId) || [];
+    const student = att.user_id as {
+      _id?: mongoose.Types.ObjectId;
+      name?: string;
+      email?: string;
+    } | null;
     list.push({
       attempt_id: String(att._id),
+      user_id: student?._id ? String(student._id) : "",
       student_name: student?.name || "Thí sinh",
       student_email: student?.email || "",
+      attempt_status: att.status || "submitted",
       score: typeof att.score === "number" ? att.score : 0,
       total_correct: att.total_correct || 0,
       total_wrong: att.total_wrong || 0,
       duration_seconds: att.duration_seconds || 0,
       submit_time: (att.submit_time || att.createdAt).toISOString(),
     });
-    attemptsByExam.set(eId, list);
+    attemptsByRoom.set(rId, list);
   }
 
-  const examItems: IExamAnalyticsOverview[] = exams.map((exam) => {
-    const eId = String(exam._id);
-    const subjectObj = exam.subject_id as { subject_name?: string } | null;
-    const rows = attemptsByExam.get(eId) || [];
-    const maxScore = exam.max_score || 10;
-    const passScore = exam.pass_score || 5;
+  const roomItems: IRoomAnalyticsItem[] = rooms.map((room) => {
+    const rId = String(room._id);
+    const examObj = room.exam_id as {
+      _id?: mongoose.Types.ObjectId;
+      title?: string;
+      total_questions?: number;
+      max_score?: number;
+      pass_score?: number;
+    } | null;
 
+    const rows = attemptsByRoom.get(rId) || [];
+    const maxScore = examObj?.max_score || 10;
+    const passScore = examObj?.pass_score || 5;
     const totalSubmissions = rows.length;
+
+    const invitedIds: string[] = Array.isArray(room.invited_students)
+      ? room.invited_students.map((id: mongoose.Types.ObjectId) => String(id))
+      : [];
+    const submittedUserIds = new Set(rows.map((r) => r.user_id).filter(Boolean));
+    const absentCount =
+      invitedIds.length > 0
+        ? invitedIds.filter((id) => !submittedUserIds.has(id)).length
+        : 0;
+
     const avgScore =
       totalSubmissions > 0
         ? Math.round(
@@ -108,37 +139,34 @@ export default async function InstructorAnalyticsPage() {
         : 0;
 
     return {
-      exam_id: eId,
-      title: exam.title,
-      subject_name: subjectObj?.subject_name || "Môn học chung",
-      total_questions: exam.total_questions || exam.questions?.length || 0,
+      room_id: rId,
+      room_code: room.room_code,
+      room_status: room.status,
+      start_time: room.start_time ? new Date(room.start_time).toISOString() : "",
+      end_time: room.end_time ? new Date(room.end_time).toISOString() : "",
+      exam_id: examObj?._id ? String(examObj._id) : "",
+      exam_title: examObj?.title || "Đề thi đã xóa",
+      total_questions: examObj?.total_questions || 0,
       max_score: maxScore,
       pass_score: passScore,
-      is_published: Boolean(exam.is_published),
+      invited_count: invitedIds.length,
+      absent_count: absentCount,
       total_submissions: totalSubmissions,
       average_score: avgScore,
       highest_score: highestScore,
       lowest_score: lowestScore,
       pass_rate: passRate,
-      submissions: rows,
+      submissions: rows.map(({ user_id: _uid, ...rest }) => rest),
     };
   });
 
   return (
     <RoleDashboardShell
       user={user}
-      title="Báo Cáo Phổ Điểm & Chẩn Đoán Lớp Học AI"
-      subtitle="Tổng hợp phổ điểm, nhận diện mảng kiến thức nhiều học sinh bị sai và xuất bảng điểm Excel"
-      actions={
-        <Link
-          href="/instructor/exams"
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition"
-        >
-          ← Quản lý đề thi
-        </Link>
-      }
+      title="Báo Cáo & Phổ Điểm"
+      hideRoleSubtitle
     >
-      <InstructorAnalyticsView exams={examItems} />
+      <InstructorAnalyticsView rooms={roomItems} />
     </RoleDashboardShell>
   );
 }

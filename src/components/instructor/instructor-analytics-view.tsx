@@ -9,6 +9,7 @@ export interface IExamSubmissionRow {
   attempt_id: string;
   student_name: string;
   student_email: string;
+  attempt_status?: string;
   score: number;
   total_correct: number;
   total_wrong: number;
@@ -16,14 +17,19 @@ export interface IExamSubmissionRow {
   submit_time: string;
 }
 
-export interface IExamAnalyticsOverview {
+export interface IRoomAnalyticsItem {
+  room_id: string;
+  room_code: string;
+  room_status: string;
+  start_time: string;
+  end_time: string;
   exam_id: string;
-  title: string;
-  subject_name: string;
+  exam_title: string;
   total_questions: number;
   max_score: number;
   pass_score: number;
-  is_published: boolean;
+  invited_count: number;
+  absent_count: number;
   total_submissions: number;
   average_score: number;
   highest_score: number;
@@ -32,25 +38,60 @@ export interface IExamAnalyticsOverview {
   submissions: IExamSubmissionRow[];
 }
 
+function formatVnDate(iso?: string): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    hour: "2-digit",
+    minute: "2-digit",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
+}
+
 export default function InstructorAnalyticsView({
-  exams,
+  rooms,
 }: {
-  exams: IExamAnalyticsOverview[];
+  rooms: IRoomAnalyticsItem[];
 }) {
-  // Ưu tiên chọn sẵn đề thi đầu tiên có thí sinh nộp bài
-  const defaultExam =
-    exams.find((e) => e.total_submissions > 0) || exams[0] || null;
-  const [selectedExamId, setSelectedExamId] = useState<string>(
-    defaultExam?.exam_id || ""
-  );
-  const [openAiModal, setOpenAiModal] = useState<boolean>(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedExamFilter, setSelectedExamFilter] = useState("all");
+  const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
+  const [openAiModal, setOpenAiModal] = useState(false);
 
-  const selectedExam = useMemo(
-    () => exams.find((e) => e.exam_id === selectedExamId) || null,
-    [exams, selectedExamId]
+  const examOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const r of rooms) {
+      if (r.exam_id && !map.has(r.exam_id)) {
+        map.set(r.exam_id, r.exam_title);
+      }
+    }
+    return Array.from(map.entries()).map(([id, title]) => ({ id, title }));
+  }, [rooms]);
+
+  const filteredRooms = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return rooms.filter((r) => {
+      if (selectedExamFilter !== "all" && r.exam_id !== selectedExamFilter) {
+        return false;
+      }
+      if (q) {
+        const codeMatch = r.room_code.toLowerCase().includes(q);
+        const titleMatch = r.exam_title.toLowerCase().includes(q);
+        if (!codeMatch && !titleMatch) return false;
+      }
+      return true;
+    });
+  }, [rooms, searchQuery, selectedExamFilter]);
+
+  const selectedRoom = useMemo(
+    () => rooms.find((r) => r.room_id === selectedRoomId) || null,
+    [rooms, selectedRoomId]
   );
 
-  // Phân bố phổ điểm chuẩn hóa về thang 10
   const distribution = useMemo(() => {
     const bands = [
       { label: "< 4.0 (Yếu)", count: 0, color: "bg-rose-500" },
@@ -60,10 +101,10 @@ export default function InstructorAnalyticsView({
       { label: "8.0 - 10 (Giỏi)", count: 0, color: "bg-emerald-500" },
     ];
 
-    if (!selectedExam || selectedExam.total_submissions === 0) return bands;
+    if (!selectedRoom || selectedRoom.total_submissions === 0) return bands;
 
-    for (const sub of selectedExam.submissions) {
-      const maxSc = selectedExam.max_score || 10;
+    for (const sub of selectedRoom.submissions) {
+      const maxSc = selectedRoom.max_score || 10;
       const norm10 = maxSc > 0 ? (sub.score / maxSc) * 10 : sub.score;
       if (norm10 < 4) bands[0].count += 1;
       else if (norm10 < 5) bands[1].count += 1;
@@ -73,305 +114,372 @@ export default function InstructorAnalyticsView({
     }
 
     return bands;
-  }, [selectedExam]);
+  }, [selectedRoom]);
 
   const handleExportExcel = () => {
-    if (!selectedExam || selectedExam.submissions.length === 0) return;
+    if (!selectedRoom || selectedRoom.submissions.length === 0) return;
 
-    const rows = selectedExam.submissions.map((s, idx) => ({
+    const rows = selectedRoom.submissions.map((s, idx) => ({
       STT: idx + 1,
       "Họ và tên": s.student_name,
       Email: s.student_email,
       "Điểm số": s.score,
-      "Thang điểm": selectedExam.max_score,
+      "Thang điểm": selectedRoom.max_score,
       "Số câu đúng": s.total_correct,
       "Số câu sai": s.total_wrong,
       "Thời gian (giây)": s.duration_seconds,
-      "Thời điểm nộp": new Date(s.submit_time).toLocaleString("vi-VN"),
+      "Thời điểm nộp": formatVnDate(s.submit_time),
     }));
 
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "BangDiem");
-    const safeTitle = selectedExam.title
-      .replace(/[^a-zA-Z0-9\u00C0-\u1EF9\s_-]/g, "")
-      .trim()
-      .slice(0, 40);
-    XLSX.writeFile(wb, `PhoDiem_${safeTitle || "DeThi"}.xlsx`);
+    XLSX.writeFile(wb, `PhoDiem_Phong_${selectedRoom.room_code}.xlsx`);
   };
 
-  if (exams.length === 0) {
+  if (rooms.length === 0) {
     return (
-      <div className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-12 text-center space-y-3 shadow-xs">
-        <div className="w-14 h-14 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center mx-auto text-2xl">
-          📊
-        </div>
-        <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
-          Chưa có đề thi nào để thống kê
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center space-y-3">
+        <h2 className="text-base font-bold text-slate-900 dark:text-white">
+          Chưa có phòng thi nào để thống kê
         </h2>
-        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-          Hãy tạo và phát hành đề thi, sau đó mở phòng thi trực tuyến để AI tổng hợp phổ điểm và lỗ hổng kiến thức của lớp.
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Hãy tạo phòng thi để xem phổ điểm và bảng điểm thí sinh.
         </p>
-        <div className="pt-2">
+        <div className="pt-1">
           <Link
-            href="/instructor/exams"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 px-5 py-2.5 text-xs font-bold shadow-xs transition hover:opacity-90"
+            href="/instructor/rooms"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 px-4 py-2 text-xs font-semibold"
           >
-            + Tạo đề thi ngay
+            Đi tới Quản lý phòng thi
           </Link>
         </div>
       </div>
     );
   }
 
-  const maxBandCount = Math.max(1, ...distribution.map((b) => b.count));
+  // Lớp 2: Xem chi tiết 1 phòng thi cụ thể
+  if (selectedRoom) {
+    const maxBandCount = Math.max(1, ...distribution.map((b) => b.count));
 
-  return (
-    <div className="space-y-6 pb-10">
-      {/* 1. Thanh chọn đề thi & Hành động */}
-      <div className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex-1 min-w-0 space-y-1">
-          <label
-            htmlFor="exam-analytics-select"
-            className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 block"
-          >
-            Chọn đề thi cần xem phổ điểm &amp; báo cáo AI
-          </label>
-          <select
-            id="exam-analytics-select"
-            value={selectedExamId}
-            onChange={(e) => setSelectedExamId(e.target.value)}
-            className="w-full max-w-2xl rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-sm font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-          >
-            {exams.map((exam) => (
-              <option key={exam.exam_id} value={exam.exam_id}>
-                {exam.title} — {exam.subject_name} ({exam.total_submissions} bài nộp)
-              </option>
-            ))}
-          </select>
-        </div>
+    return (
+      <div className="space-y-5 pb-10">
+        {/* Thanh điều hướng & Thao tác */}
+        <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setSelectedRoomId(null)}
+              className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer shrink-0"
+            >
+              ← Quay lại
+            </button>
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                Phòng {selectedRoom.room_code} • {selectedRoom.exam_title}
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                Bắt đầu: {formatVnDate(selectedRoom.start_time)}
+              </p>
+            </div>
+          </div>
 
-        {selectedExam && (
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={handleExportExcel}
-              disabled={selectedExam.total_submissions === 0}
-              className="px-4 py-2.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 disabled:opacity-40 text-xs font-bold transition cursor-pointer"
+              disabled={selectedRoom.total_submissions === 0}
+              className="px-3.5 py-2 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 disabled:opacity-40 text-xs font-semibold transition cursor-pointer"
             >
-              📥 Xuất Excel bảng điểm
+              Xuất Excel bảng điểm
             </button>
-            <button
-              type="button"
-              onClick={() => setOpenAiModal(true)}
-              className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-xs font-bold shadow-md shadow-indigo-600/20 transition cursor-pointer"
-            >
-              🤖 Phân Tích AI Lớp Học &amp; Câu Sai Nhiều
-            </button>
+            {selectedRoom.exam_id && (
+              <button
+                type="button"
+                onClick={() => setOpenAiModal(true)}
+                className="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-900 text-white text-xs font-semibold transition cursor-pointer"
+              >
+                Phân tích AI
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* 4 ô tóm tắt */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Đã chấm
+            </span>
+            <div className="text-2xl font-bold text-slate-900 dark:text-white mt-1">
+              {selectedRoom.total_submissions}
+              {selectedRoom.invited_count > 0 ? (
+                <span className="text-xs font-normal text-slate-400">
+                  {" "}
+                  / {selectedRoom.invited_count}
+                </span>
+              ) : (
+                <span className="text-xs font-normal text-slate-400"> bài</span>
+              )}
+            </div>
+            {selectedRoom.invited_count > 0 && (
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Vắng / chưa nộp: {selectedRoom.absent_count}
+              </p>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Điểm trung bình
+            </span>
+            <div className="text-2xl font-bold text-slate-900 dark:text-white mt-1">
+              {selectedRoom.average_score}
+              <span className="text-xs font-normal text-slate-400">
+                {" "}
+                / {selectedRoom.max_score}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Ngưỡng đạt: {selectedRoom.pass_score} điểm
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Thấp nhất – Cao nhất
+            </span>
+            <div className="text-2xl font-bold text-slate-900 dark:text-white mt-1">
+              {selectedRoom.lowest_score} – {selectedRoom.highest_score}đ
+            </div>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Đề gồm {selectedRoom.total_questions} câu
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Tỷ lệ đạt
+            </span>
+            <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">
+              {selectedRoom.pass_rate}%
+            </div>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Đạt từ {selectedRoom.pass_score} điểm
+            </p>
+          </div>
+        </div>
+
+        {/* Phổ điểm & Bảng điểm */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+              Phân Bố Phổ Điểm (Thang 10)
+            </h3>
+            <div className="space-y-3">
+              {distribution.map((band) => {
+                const pct =
+                  selectedRoom.total_submissions > 0
+                    ? Math.round(
+                        (band.count / selectedRoom.total_submissions) * 100
+                      )
+                    : 0;
+                const barWidth = Math.round((band.count / maxBandCount) * 100);
+                return (
+                  <div key={band.label} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs font-medium">
+                      <span className="text-slate-700 dark:text-slate-300">
+                        {band.label}
+                      </span>
+                      <span className="text-slate-500">
+                        {band.count} em ({pct}%)
+                      </span>
+                    </div>
+                    <div className="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${band.color}`}
+                        style={{ width: `${barWidth}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="lg:col-span-2 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white mb-4">
+              Bảng Điểm Thí Sinh ({selectedRoom.total_submissions})
+            </h3>
+            {selectedRoom.submissions.length === 0 ? (
+              <div className="py-10 text-center text-xs text-slate-500 border border-dashed border-slate-200 dark:border-slate-800 rounded-xl">
+                Chưa có học sinh nào nộp bài trong phòng này.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-100 dark:border-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                      <th className="pb-2.5 pr-3">Thí sinh</th>
+                      <th className="pb-2.5 pr-3">Đúng / Sai</th>
+                      <th className="pb-2.5 pr-3">Điểm</th>
+                      <th className="pb-2.5 text-right">Nộp lúc</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                    {selectedRoom.submissions.map((sub) => (
+                      <tr key={sub.attempt_id}>
+                        <td className="py-2.5 pr-3">
+                          <div className="font-semibold text-slate-900 dark:text-white">
+                            {sub.student_name}
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            {sub.student_email}
+                          </div>
+                        </td>
+                        <td className="py-2.5 pr-3 font-medium">
+                          <span className="text-emerald-600 dark:text-emerald-400">
+                            {sub.total_correct} đúng
+                          </span>{" "}
+                          /{" "}
+                          <span className="text-rose-600 dark:text-rose-400">
+                            {sub.total_wrong} sai
+                          </span>
+                        </td>
+                        <td className="py-2.5 pr-3 font-bold text-slate-900 dark:text-white">
+                          {sub.score} / {selectedRoom.max_score}
+                          {sub.attempt_status === "revoked" && (
+                            <span className="ml-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400">
+                              Đình chỉ
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 text-right text-slate-500 text-[11px]">
+                          {formatVnDate(sub.submit_time)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <ExamAiAnalyticsModal
+          isOpen={openAiModal}
+          onClose={() => setOpenAiModal(false)}
+          examId={selectedRoom.exam_id || null}
+          roomId={selectedRoom.room_id}
+          examTitle={selectedRoom.exam_title}
+        />
+      </div>
+    );
+  }
+
+  // Lớp 1: Danh sách các phòng thi để lọc & bấm Xem chi tiết
+  return (
+    <div className="space-y-5 pb-10">
+      {/* Thanh lọc theo tên bài thi & phòng thi */}
+      <div className="border border-slate-200/80 dark:border-slate-800 p-3 rounded-xl bg-white dark:bg-slate-900 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+        <div className="relative flex-1">
+          <span className="absolute inset-y-0 left-3 flex items-center text-slate-400 pointer-events-none">
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+          </span>
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Tìm theo tên bài thi hoặc mã phòng..."
+            className="w-full text-xs pl-8 pr-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/40 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-slate-400"
+          />
+        </div>
+
+        <select
+          value={selectedExamFilter}
+          onChange={(e) => setSelectedExamFilter(e.target.value)}
+          className="text-xs py-2 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-medium focus:outline-none"
+        >
+          <option value="all">Tất cả đề thi ({examOptions.length})</option>
+          {examOptions.map((ex) => (
+            <option key={ex.id} value={ex.id}>
+              {ex.title}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* Bảng danh sách phòng thi */}
+      <div className="border border-slate-200/80 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-900 overflow-hidden">
+        {filteredRooms.length === 0 ? (
+          <div className="py-12 text-center text-xs text-slate-500">
+            Không tìm thấy phòng thi phù hợp.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  <th className="py-3 px-4">Phòng</th>
+                  <th className="py-3 px-4">Đề thi</th>
+                  <th className="py-3 px-4">Thời gian (VN)</th>
+                  <th className="py-3 px-4 text-center">Đã nộp</th>
+                  <th className="py-3 px-4 text-center">Điểm TB</th>
+                  <th className="py-3 px-4 text-center">Tỷ lệ đạt</th>
+                  <th className="py-3 px-4 text-right">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                {filteredRooms.map((room) => (
+                  <tr
+                    key={room.room_id}
+                    className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30 transition-colors"
+                  >
+                    <td className="py-3 px-4 font-bold text-slate-900 dark:text-white whitespace-nowrap">
+                      {room.room_code}
+                    </td>
+                    <td className="py-3 px-4 font-medium text-slate-800 dark:text-slate-200">
+                      {room.exam_title}
+                    </td>
+                    <td className="py-3 px-4 text-slate-500 whitespace-nowrap">
+                      {formatVnDate(room.start_time)}
+                    </td>
+                    <td className="py-3 px-4 text-center font-semibold text-slate-900 dark:text-white whitespace-nowrap">
+                      {room.total_submissions}
+                      {room.invited_count > 0 ? ` / ${room.invited_count}` : ""}
+                    </td>
+                    <td className="py-3 px-4 text-center font-semibold text-slate-900 dark:text-white whitespace-nowrap">
+                      {room.total_submissions > 0
+                        ? `${room.average_score}/${room.max_score}`
+                        : "—"}
+                    </td>
+                    <td className="py-3 px-4 text-center font-semibold whitespace-nowrap">
+                      {room.total_submissions > 0 ? (
+                        <span className="text-emerald-600 dark:text-emerald-400">
+                          {room.pass_rate}%
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
+                    </td>
+                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedRoomId(room.room_id)}
+                        className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-900 text-white text-xs font-medium transition cursor-pointer"
+                      >
+                        Xem chi tiết →
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </div>
-
-      {selectedExam && (
-        <>
-          {/* Cảnh báo điều kiện ràng buộc PB15 khi số mẫu ít */}
-          {selectedExam.total_submissions > 0 &&
-            selectedExam.total_submissions < 3 && (
-              <div className="rounded-2xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/30 px-4 py-3 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2.5">
-                <span className="text-base shrink-0">⚠️</span>
-                <span>
-                  <strong>Lưu ý độ tin cậy dữ liệu (PB15):</strong> Đề thi hiện mới có{" "}
-                  <strong>{selectedExam.total_submissions}</strong> lượt nộp bài chính thức. Khi có từ{" "}
-                  <strong>3 thí sinh</strong> trở lên hoàn thành bài thi, phân tích phổ điểm và đề xuất củng cố của AI sẽ khách quan hơn.
-                </span>
-              </div>
-            )}
-
-          {/* 2. 4 Thẻ thống kê KPI */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                Tổng bài nộp
-              </span>
-              <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white mt-1">
-                {selectedExam.total_submissions}{" "}
-                <span className="text-xs font-normal text-slate-400">bài</span>
-              </div>
-              <p className="text-xs text-slate-500 mt-1">
-                Đề gồm {selectedExam.total_questions} câu
-              </p>
-            </div>
-
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                Điểm trung bình
-              </span>
-              <div className="text-2xl sm:text-3xl font-black text-indigo-600 dark:text-indigo-400 mt-1">
-                {selectedExam.average_score}{" "}
-                <span className="text-xs font-normal text-slate-400">
-                  / {selectedExam.max_score}
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 mt-1">
-                Ngưỡng đạt: {selectedExam.pass_score} điểm
-              </p>
-            </div>
-
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                Biên độ điểm
-              </span>
-              <div className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white mt-1">
-                {selectedExam.lowest_score}đ ➔ {selectedExam.highest_score}đ
-              </div>
-              <p className="text-xs text-slate-500 mt-1">Thấp nhất – Cao nhất</p>
-            </div>
-
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                Tỷ lệ đạt chuẩn
-              </span>
-              <div
-                className={`text-2xl sm:text-3xl font-black mt-1 ${
-                  selectedExam.pass_rate >= 70
-                    ? "text-emerald-600 dark:text-emerald-400"
-                    : selectedExam.pass_rate >= 50
-                      ? "text-amber-600 dark:text-amber-400"
-                      : "text-rose-600 dark:text-rose-400"
-                }`}
-              >
-                {selectedExam.pass_rate}%
-              </div>
-              <p className="text-xs text-slate-500 mt-1">
-                Đạt từ {selectedExam.pass_score} điểm trở lên
-              </p>
-            </div>
-          </div>
-
-          {/* 3. Biểu đồ phổ điểm & Bảng kết quả */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Biểu đồ phân bố điểm */}
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xs space-y-4">
-              <div>
-                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                  Phân Bố Phổ Điểm (Quy đổi thang 10)
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Số lượng thí sinh theo từng ngưỡng năng lực
-                </p>
-              </div>
-
-              <div className="space-y-3 pt-1">
-                {distribution.map((band) => {
-                  const pct =
-                    selectedExam.total_submissions > 0
-                      ? Math.round(
-                          (band.count / selectedExam.total_submissions) * 100
-                        )
-                      : 0;
-                  const barWidth = Math.round((band.count / maxBandCount) * 100);
-                  return (
-                    <div key={band.label} className="space-y-1">
-                      <div className="flex items-center justify-between text-xs font-semibold">
-                        <span className="text-slate-700 dark:text-slate-300">
-                          {band.label}
-                        </span>
-                        <span className="text-slate-500">
-                          {band.count} em ({pct}%)
-                        </span>
-                      </div>
-                      <div className="w-full h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                        <div
-                          className={`h-full rounded-full ${band.color} transition-all duration-500`}
-                          style={{ width: `${barWidth}%` }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Bảng chi tiết thí sinh */}
-            <div className="lg:col-span-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xs">
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                    Bảng Điểm Thí Sinh ({selectedExam.total_submissions})
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Tổng hợp từ các phòng thi trực tuyến (đã loại bỏ lượt tự luyện)
-                  </p>
-                </div>
-              </div>
-
-              {selectedExam.submissions.length === 0 ? (
-                <div className="py-12 text-center text-xs text-slate-500 border border-dashed border-slate-200 dark:border-slate-800 rounded-xl">
-                  Chưa có học sinh nào nộp bài cho đề thi này.
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-100 dark:border-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                        <th className="pb-2.5 pr-3">Thí sinh</th>
-                        <th className="pb-2.5 pr-3">Đúng / Sai</th>
-                        <th className="pb-2.5 pr-3">Điểm</th>
-                        <th className="pb-2.5 text-right">Nộp lúc</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
-                      {selectedExam.submissions.map((sub) => (
-                        <tr
-                          key={sub.attempt_id}
-                          className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
-                        >
-                          <td className="py-3 pr-3">
-                            <div className="font-semibold text-slate-900 dark:text-white">
-                              {sub.student_name}
-                            </div>
-                            <div className="text-[11px] text-slate-400">
-                              {sub.student_email}
-                            </div>
-                          </td>
-                          <td className="py-3 pr-3 font-medium">
-                            <span className="text-emerald-600 dark:text-emerald-400">
-                              {sub.total_correct} đúng
-                            </span>{" "}
-                            /{" "}
-                            <span className="text-rose-600 dark:text-rose-400">
-                              {sub.total_wrong} sai
-                            </span>
-                          </td>
-                          <td className="py-3 pr-3 font-black text-indigo-600 dark:text-indigo-400">
-                            {sub.score} / {selectedExam.max_score}
-                          </td>
-                          <td className="py-3 text-right text-slate-500 text-[11px]">
-                            {new Date(sub.submit_time).toLocaleString("vi-VN", {
-                              day: "2-digit",
-                              month: "2-digit",
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          </div>
-        </>
-      )}
-
-      {/* Modal Báo cáo AI Chẩn đoán lớp học */}
-      <ExamAiAnalyticsModal
-        isOpen={openAiModal}
-        onClose={() => setOpenAiModal(false)}
-        examId={selectedExam?.exam_id || null}
-        examTitle={selectedExam?.title}
-      />
     </div>
   );
 }

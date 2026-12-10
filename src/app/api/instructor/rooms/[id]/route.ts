@@ -4,18 +4,31 @@ import { z } from "zod";
 import { connectDB } from "@/lib/db";
 import { checkApiAuthorization } from "@/lib/auth-guards";
 import { assertInstructorCanAccessExam } from "@/lib/specialization-guard";
-import { Exam, ExamAttempt, ExamRoom } from "@/models";
+import { Exam, ExamAttempt, ExamRoom, Notification } from "@/models";
 import {
   finalizeRoomAndPendingAttempts,
   syncCandidatesConnectionStatus,
 } from "@/lib/exam-grading";
 import { getRecentLiveViolations, dispatchTeacherAction } from "@/lib/proctor-live-bus";
+import { cancelRoomNotifications, syncRoomNotifications } from "@/lib/room-notifications";
 
 const patchRoomSchema = z.object({
-  action: z.enum(["start", "finish", "warn_candidate", "revoke_candidate"]),
+  action: z.enum([
+    "start",
+    "finish",
+    "warn_candidate",
+    "revoke_candidate",
+    "reschedule",
+    "cancel",
+    "update_invited",
+  ]),
   candidate_id: z.string().optional(),
   attempt_id: z.string().optional(),
   message: z.string().optional(),
+  start_time: z.string().optional(),
+  end_time: z.string().optional(),
+  require_camera: z.boolean().optional(),
+  invited_students: z.array(z.string()).optional(),
 });
 
 /**
@@ -314,6 +327,155 @@ export async function PATCH(
       return NextResponse.json({
         success: true,
         message: "Đã gửi cảnh cáo tới thí sinh.",
+      });
+    }
+
+    // action === "reschedule"
+    if (action === "reschedule") {
+      if (room.status !== "waiting") {
+        return NextResponse.json(
+          { success: false, message: "Chỉ có thể đổi lịch khi phòng thi đang ở trạng thái chờ." },
+          { status: 400 }
+        );
+      }
+      if (!body.start_time || !body.end_time) {
+        return NextResponse.json(
+          { success: false, message: "Vui lòng nhập đầy đủ thời gian bắt đầu và kết thúc mới." },
+          { status: 400 }
+        );
+      }
+
+      const newStart = new Date(body.start_time);
+      const newEnd = new Date(body.end_time);
+      if (Number.isNaN(newStart.getTime()) || Number.isNaN(newEnd.getTime())) {
+        return NextResponse.json(
+          { success: false, message: "Định dạng ngày giờ không hợp lệ." },
+          { status: 400 }
+        );
+      }
+      if (newEnd.getTime() <= newStart.getTime()) {
+        return NextResponse.json(
+          { success: false, message: "Giờ kết thúc phải sau giờ bắt đầu." },
+          { status: 400 }
+        );
+      }
+
+      const examDoc = await Exam.findById(room.exam_id).select("title duration_minutes").lean();
+      const durationMin = examDoc?.duration_minutes || 45;
+      const openMinutes = (newEnd.getTime() - newStart.getTime()) / 60000;
+      if (openMinutes < durationMin) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: `Thời gian mở phòng (${Math.floor(openMinutes)} phút) phải lớn hơn hoặc bằng thời lượng đề thi (${durationMin} phút).`,
+          },
+          { status: 400 }
+        );
+      }
+
+      room.start_time = newStart;
+      room.end_time = newEnd;
+      if (typeof body.require_camera === "boolean") {
+        room.require_camera = body.require_camera;
+      }
+      await room.save();
+
+      await cancelRoomNotifications(id);
+      const invited: mongoose.Types.ObjectId[] = Array.isArray(room.invited_students)
+        ? room.invited_students
+        : [];
+      if (invited.length > 0) {
+        const vnTime = newStart.toLocaleString("vi-VN", {
+          timeZone: "Asia/Ho_Chi_Minh",
+          hour: "2-digit",
+          minute: "2-digit",
+          day: "2-digit",
+          month: "2-digit",
+          year: "numeric",
+        });
+        await Notification.insertMany(
+          invited.map((uid) => ({
+            user_id: uid,
+            room_id: room._id,
+            room_code: room.room_code,
+            type: "room_rescheduled",
+            title: `Đổi lịch thi: ${examDoc?.title || room.room_code}`,
+            message: `Phòng thi ${room.room_code} đã được dời lịch sang ${vnTime}.`,
+            action_url: `/student/join-room?code=${encodeURIComponent(room.room_code)}`,
+            is_read: false,
+            is_cancelled: false,
+          }))
+        );
+      }
+
+      return NextResponse.json({
+        success: true,
+        message: "Đã cập nhật lịch phòng thi và thông báo cho học viên.",
+        room,
+      });
+    }
+
+    // action === "update_invited"
+    if (action === "update_invited") {
+      if (room.status === "finished" || room.status === "cancelled") {
+        return NextResponse.json(
+          { success: false, message: "Không thể cập nhật danh sách mời cho phòng đã kết thúc hoặc đã hủy." },
+          { status: 400 }
+        );
+      }
+      const validIds = (body.invited_students || [])
+        .filter((sid: string) => mongoose.Types.ObjectId.isValid(sid))
+        .map((sid: string) => new mongoose.Types.ObjectId(sid));
+
+      room.invited_students = validIds;
+      await room.save();
+
+      if (validIds.length > 0) {
+        await syncRoomNotifications();
+      }
+
+      return NextResponse.json({
+        success: true,
+        message: `Đã cập nhật danh sách dự thi (${validIds.length} học viên).`,
+        room,
+      });
+    }
+
+    // action === "cancel"
+    if (action === "cancel") {
+      if (room.status !== "waiting") {
+        return NextResponse.json(
+          { success: false, message: "Chỉ có thể hủy phòng thi đang ở trạng thái chờ." },
+          { status: 400 }
+        );
+      }
+      room.status = "cancelled";
+      await room.save();
+
+      await cancelRoomNotifications(id);
+      const examDoc = await Exam.findById(room.exam_id).select("title").lean();
+      const invited: mongoose.Types.ObjectId[] = Array.isArray(room.invited_students)
+        ? room.invited_students
+        : [];
+      if (invited.length > 0) {
+        await Notification.insertMany(
+          invited.map((uid) => ({
+            user_id: uid,
+            room_id: room._id,
+            room_code: room.room_code,
+            type: "room_cancelled",
+            title: `Hủy phòng thi: ${examDoc?.title || room.room_code}`,
+            message: `Phòng thi ${room.room_code} đã bị hủy bởi giảng viên.`,
+            is_read: false,
+            is_cancelled: false,
+          }))
+        );
+      }
+
+      return NextResponse.json({
+        success: true,
+        message: "Đã hủy phòng thi và hủy các lịch nhắc cũ.",
+        room,
       });
     }
 

@@ -27,8 +27,8 @@ export default async function InstructorRoomDetailPage({
   return (
     <RoleDashboardShell
       user={user}
-      title="Điều Phối Phòng Thi Trực Tiếp"
-      subtitle="Phát lệnh bắt đầu ca thi, theo dõi tiến độ làm bài và thu bài tự động theo thời gian thực"
+      title="Chi Tiết Phòng Thi"
+      hideRoleSubtitle
     >
       <InstructorRoomLiveView roomId={id} />
     </RoleDashboardShell>

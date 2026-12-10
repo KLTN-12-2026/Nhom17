@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
-import ExamAiAnalyticsModal from "@/components/exams/exam-ai-analytics-modal";
 
 interface CandidateRecord {
   _id?: string;
@@ -57,6 +56,7 @@ interface RoomDetail {
   status: "waiting" | "in_progress" | "finished";
   start_time: string;
   end_time: string;
+  invited_students?: string[];
   candidates: CandidateRecord[];
   exam_id?: {
     _id: string;
@@ -392,7 +392,8 @@ export default function InstructorRoomLiveView({
     return (
       c.connection_status === "submitted" ||
       att?.status === "submitted" ||
-      att?.status === "timed_out"
+      att?.status === "timed_out" ||
+      att?.status === "revoked"
     );
   }).length;
 
@@ -444,41 +445,62 @@ export default function InstructorRoomLiveView({
             </div>
 
             <h2 className="text-xl sm:text-2xl font-black tracking-tight">
-              {exam?.title || "Đề thi trực tuyến"}
+              Phòng {room.room_code}
             </h2>
             <p className="text-xs sm:text-sm text-slate-300">
-              {exam?.subject_id?.subject_name || "Chuyên đề"} • {totalQuestions}{" "}
-              câu hỏi • Thang điểm {exam?.max_score || 10}
+              Đề thi: <strong className="text-white font-semibold">{exam?.title || "Đề thi trực tuyến"}</strong> • {totalQuestions} câu • Thang điểm {exam?.max_score || 10}
             </p>
-
-            {/* Mã phòng & Link mời */}
-            <div className="flex flex-wrap items-center gap-2.5 pt-1">
-              <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 border border-white/15">
-                <span className="text-[11px] uppercase tracking-wider text-slate-300 font-semibold">
-                  Mã PIN:
-                </span>
-                <span className="font-mono text-lg sm:text-xl font-black tracking-widest text-amber-300">
-                  {room.room_code}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleCopy("code")}
-                  className="ml-1 px-2 py-0.5 rounded-md bg-white/15 hover:bg-white/25 text-[11px] font-semibold cursor-pointer transition"
-                >
-                  {copiedType === "code" ? "✓ Đã chép" : "Copy mã"}
-                </button>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => handleCopy("link")}
-                className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold transition cursor-pointer"
-              >
-                {copiedType === "link"
-                  ? "✓ Đã sao chép đường dẫn vào phòng"
-                  : "🔗 Sao chép link tham gia"}
-              </button>
-            </div>
+            {(() => {
+              const invitedIds = Array.isArray(room.invited_students)
+                ? room.invited_students.map((id) => String(id))
+                : [];
+              const uniqueCandidateIds = new Set(
+                (room.candidates || [])
+                  .map((c) => (c.user_id?._id ? String(c.user_id._id) : ""))
+                  .filter(Boolean)
+              );
+              const joinedCount =
+                invitedIds.length > 0
+                  ? invitedIds.filter((id) => uniqueCandidateIds.has(id)).length
+                  : uniqueCandidateIds.size;
+              const isFull = invitedIds.length > 0 && joinedCount >= invitedIds.length;
+              return (
+                <p className="text-xs text-slate-300">
+                  Thí sinh đã vào:{" "}
+                  <strong className="text-white font-semibold">
+                    {joinedCount}
+                    {invitedIds.length > 0 ? ` / ${invitedIds.length}` : ""}
+                  </strong>
+                  {isFull && (
+                    <span className="ml-2 text-emerald-400 font-medium">(Đã đủ)</span>
+                  )}
+                </p>
+              );
+            })()}
+            <p className="text-xs text-slate-400">
+              Lịch thi (VN):{" "}
+              <span className="text-slate-200 font-medium">
+                {new Date(room.start_time).toLocaleString("vi-VN", {
+                  timeZone: "Asia/Ho_Chi_Minh",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  day: "2-digit",
+                  month: "2-digit",
+                  year: "numeric",
+                })}
+              </span>
+              {" – "}
+              <span className="text-slate-200 font-medium">
+                {new Date(room.end_time).toLocaleString("vi-VN", {
+                  timeZone: "Asia/Ho_Chi_Minh",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  day: "2-digit",
+                  month: "2-digit",
+                  year: "numeric",
+                })}
+              </span>
+            </p>
           </div>
 
           {/* Đồng hồ & Nút điều phối chính */}
@@ -504,16 +526,9 @@ export default function InstructorRoomLiveView({
             </div>
 
             {room.status === "waiting" && (
-              <button
-                type="button"
-                disabled={actionLoading}
-                onClick={() => handleRoomAction("start")}
-                className="px-6 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs sm:text-sm shadow-lg shadow-emerald-500/25 transition cursor-pointer disabled:opacity-60"
-              >
-                {actionLoading
-                  ? "Đang phát đề..."
-                  : "▶ Phát Đề & Bắt Đầu Tính Giờ"}
-              </button>
+              <div className="px-4 py-2 rounded-xl bg-amber-500/15 border border-amber-400/30 text-amber-200 text-xs font-medium text-center">
+                Phòng tự động mở đúng giờ hẹn
+              </div>
             )}
 
             {room.status === "in_progress" && (
@@ -528,16 +543,6 @@ export default function InstructorRoomLiveView({
                   : "■ Thu Bài & Kết Thúc Ca Thi"}
               </button>
             )}
-
-            {room.status === "finished" && room.exam_id?._id && (
-              <button
-                type="button"
-                onClick={() => setShowAiReport(true)}
-                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-500 hover:from-indigo-400 hover:to-purple-400 text-white font-bold text-xs sm:text-sm shadow-lg shadow-indigo-500/25 transition cursor-pointer"
-              >
-                📊 Báo Cáo AI Lớp Học
-              </button>
-            )}
           </div>
         </div>
       </div>
@@ -547,126 +552,6 @@ export default function InstructorRoomLiveView({
           {errorMsg}
         </div>
       )}
-
-      {/* Luồng Cảnh Báo Vi Phạm Thời Gian Thực (PB12 Live Proctor Feed) */}
-      <div className="border border-slate-200/80 dark:border-slate-800 rounded-2xl bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
-        <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping" />
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-              Cảnh Báo Vi Phạm Giám Sát AI Trực Tiếp
-            </h3>
-          </div>
-          <span className="text-xs text-slate-500 font-medium">
-            {liveViolations.length > 0
-              ? `${liveViolations.length} sự kiện gần nhất`
-              : "Đang lắng nghe tín hiệu camera & trình duyệt..."}
-          </span>
-        </div>
-
-        {liveViolations.length === 0 ? (
-          <div className="py-6 px-5 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
-            <span className="text-emerald-500 font-bold">✓</span>
-            <span>Chưa ghi nhận vi phạm nào. Tất cả thí sinh đang tuân thủ đúng quy chế phòng thi.</span>
-          </div>
-        ) : (
-          <div className="p-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 max-h-72 overflow-y-auto">
-            {liveViolations.map((ev) => (
-              <div
-                key={ev.id}
-                className="p-3 rounded-xl border border-rose-200/80 dark:border-rose-900/60 bg-rose-50/40 dark:bg-rose-950/20 flex flex-col justify-between gap-2.5"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <span className="font-bold text-xs text-slate-900 dark:text-white block">
-                      {ev.candidate_name || "Thí sinh"}
-                    </span>
-                    <span className="text-[11px] text-rose-600 dark:text-rose-400 font-semibold">
-                      {getViolationLabel(ev.violation_type)}
-                    </span>
-                  </div>
-                  <span
-                    className={`px-2 py-0.5 rounded text-[10px] font-black shrink-0 ${ev.violation_count >= 3
-                      ? "bg-rose-600 text-white"
-                      : "bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200"
-                      }`}
-                  >
-                    {ev.violation_count >= 3
-                      ? "⛔ ĐÌNH CHỈ"
-                      : `Lần ${ev.violation_count}/3`}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2.5">
-                  {ev.evidence_snapshot && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSelectedEvidence({
-                          candidateName: ev.candidate_name,
-                          snapshot: ev.evidence_snapshot || "",
-                          violationType: ev.violation_type,
-                          time: ev.timestamp,
-                          description: ev.description,
-                        })
-                      }
-                      className="relative w-16 h-12 rounded-lg overflow-hidden border border-slate-300 dark:border-slate-700 bg-black shrink-0 hover:ring-2 hover:ring-rose-500 cursor-pointer"
-                      title="Bấm để phóng to bằng chứng"
-                    >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={ev.evidence_snapshot}
-                        alt="Evidence"
-                        className="w-full h-full object-cover"
-                      />
-                    </button>
-                  )}
-                  <p className="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-2 leading-tight">
-                    {ev.description}
-                  </p>
-                </div>
-
-                <div className="flex items-center justify-between pt-1 border-t border-rose-200/50 dark:border-rose-900/40 text-[10px] text-slate-400">
-                  <span>{new Date(ev.timestamp).toLocaleTimeString("vi-VN")}</span>
-                  {!ev.is_revoked && (
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleCandidateAction(
-                            ev.candidate_id,
-                            ev.attempt_id,
-                            "warn_candidate",
-                            ev.candidate_name
-                          )
-                        }
-                        className="hover:text-amber-600 dark:hover:text-amber-400 font-semibold cursor-pointer"
-                      >
-                        Cảnh cáo
-                      </button>
-                      <span>•</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleCandidateAction(
-                            ev.candidate_id,
-                            ev.attempt_id,
-                            "revoke_candidate",
-                            ev.candidate_name
-                          )
-                        }
-                        className="hover:text-rose-600 dark:hover:text-rose-400 font-bold cursor-pointer"
-                      >
-                        Đình chỉ
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
 
       {/* Bảng thí sinh thời gian thực */}
       <div className="border border-slate-200/80 dark:border-slate-800 rounded-2xl bg-white dark:bg-slate-900 overflow-hidden">
@@ -1057,12 +942,6 @@ export default function InstructorRoomLiveView({
           </div>
         </div>
       )}
-      <ExamAiAnalyticsModal
-        isOpen={showAiReport}
-        onClose={() => setShowAiReport(false)}
-        examId={room.exam_id?._id || null}
-        examTitle={room.exam_id?.title}
-      />
     </div>
   );
 }
