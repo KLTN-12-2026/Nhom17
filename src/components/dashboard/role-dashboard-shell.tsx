@@ -313,7 +313,9 @@ export default function RoleDashboardShell({
         };
         if (!cancelled && data.authenticated === false) {
           await signOut({
-            callbackUrl: "/auth/login?error=AccountLocked",
+            callbackUrl: data.locked
+              ? "/auth/login?error=AccountLocked"
+              : "/auth/login",
           });
         }
       } catch {
