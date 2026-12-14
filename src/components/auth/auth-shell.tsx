@@ -73,7 +73,7 @@ export default function AuthShell({ children }: AuthShellProps) {
                 </svg>
               }
               title="Ngân Hàng Đề Thi &amp; Soạn Đề AI"
-              description="Trợ lý Gemini AI hỗ trợ biên soạn câu hỏi đa dạng mức độ từ tài liệu bài giảng và ngân hàng kiến thức trung tâm."
+              description="Trợ lý AI hỗ trợ biên soạn câu hỏi đa dạng mức độ từ tài liệu bài giảng và ngân hàng kiến thức trung tâm."
             />
 
             <FeatureCard
@@ -104,7 +104,7 @@ export default function AuthShell({ children }: AuthShellProps) {
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
             <span>Hệ thống Trung tâm sẵn sàng vận hành</span>
           </div>
-          <span className="text-[11px] text-slate-400 font-medium">Powered by Gemini AI</span>
+          <span className="text-[11px] text-slate-400 font-medium">Powered by Beeknoee</span>
         </div>
       </section>
 

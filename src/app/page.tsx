@@ -152,7 +152,7 @@ export default async function Home() {
                 </div>
               </div>
 
-              {/* Hộp gợi ý & giải thích tự động từ Gemini AI */}
+              {/* Hộp gợi ý và giải thích tự động */}
               <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-800">
                 <div className="flex items-center gap-2 mb-1.5">
                   <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-900 text-white dark:bg-white dark:text-slate-900">

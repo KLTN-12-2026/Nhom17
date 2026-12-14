@@ -76,7 +76,7 @@ export default function HeaderClient({ user }: HeaderClientProps) {
           >
             <span>Tính Năng AI</span>
             <span className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-              Gemini
+              Beeknoee
             </span>
           </Link>
           <Link
@@ -276,7 +276,7 @@ export default function HeaderClient({ user }: HeaderClientProps) {
             >
               <span>Tính Năng AI Tự Động</span>
               <span className="px-1.5 py-0.2 rounded text-[10px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
-                Gemini
+                Beeknoee
               </span>
             </Link>
             <Link

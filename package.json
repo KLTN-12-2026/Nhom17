@@ -7,11 +7,11 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test:beeknoee": "node --env-file=.env.local scripts/test-beeknoee.mjs",
     "seed:admin": "node scripts/seed-admin.mjs",
     "seed:questions": "node scripts/seed-questions.mjs"
   },
   "dependencies": {
-    "@google/generative-ai": "^0.24.1",
     "@types/katex": "^0.16.8",
     "bcryptjs": "^3.0.3",
     "cloudinary": "^2.11.0",

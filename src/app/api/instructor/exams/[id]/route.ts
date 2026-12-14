@@ -74,7 +74,7 @@ export async function GET(
     }
 
     // Kiểm tra quyền: Giáo viên chỉ xem đề của mình (hoặc admin)
-    if (user.role !== "admin" && String(exam.created_by._id || exam.created_by) !== user.id) {
+    if (user.role !== "admin" && String(exam.created_by?._id || exam.created_by) !== user.id) {
       return NextResponse.json({ success: false, message: "Bạn không có quyền truy cập đề thi này" }, { status: 403 });
     }
 

@@ -48,6 +48,7 @@ export async function GET(request: Request) {
     .lean();
 
   const items = rows
+    .filter((row) => row.user_id)
     .map((row) => {
       const teacher = row.user_id as
         | {

@@ -107,7 +107,11 @@ export async function GET(
         },
       })
       .populate("teacher_id", "name email")
-      .populate("candidates.user_id", "name email")
+      .populate({
+        path: "candidates.user_id",
+        select: "name email",
+        transform: (user, id) => user ?? { _id: id },
+      })
       .lean();
 
     const attempts = await ExamAttempt.find({ room_id: roomDoc._id })

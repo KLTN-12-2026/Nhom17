@@ -847,8 +847,8 @@ export default function PracticeSessionView({
                   </h3>
                 </div>
                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-200">
-                  {currentHint.source === "gemini"
-                    ? "Gemini AI Hint"
+                  {currentHint.source === "beeknoee"
+                    ? "Gợi ý AI"
                     : "Hướng dẫn phương pháp"}
                 </span>
               </div>
