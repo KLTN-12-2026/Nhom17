@@ -57,7 +57,7 @@ interface ExamListItem {
   updatedAt: string;
 }
 
-export default function ExamManagerView({ currentUser }: ExamManagerViewProps) {
+export default function ExamManagerView({}: ExamManagerViewProps) {
   const [exams, setExams] = useState<ExamListItem[]>([]);
   const [subjects, setSubjects] = useState<SubjectItem[]>([]);
   const [topics, setTopics] = useState<TopicItem[]>([]);
@@ -65,7 +65,7 @@ export default function ExamManagerView({ currentUser }: ExamManagerViewProps) {
 
   // Bộ lọc
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedSubjectFilter, setSelectedSubjectFilter] = useState("all");
+  const [selectedSubjectFilter] = useState("all");
   const [selectedStatusFilter, setSelectedStatusFilter] = useState<"all" | "published" | "draft">("all");
 
   // State các Modal
@@ -277,7 +277,6 @@ export default function ExamManagerView({ currentUser }: ExamManagerViewProps) {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredExams.map((exam) => {
-            const subjectName = exam.subject_id?.subject_name || "Môn chung";
             const qCount = exam.questions?.length || 0;
 
             return (

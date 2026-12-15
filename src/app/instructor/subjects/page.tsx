@@ -4,7 +4,6 @@ import RoleDashboardShell from "@/components/dashboard/role-dashboard-shell";
 import KnowledgeTreeManager from "@/components/subjects/knowledge-tree-manager";
 import { getKnowledgeTreeData } from "@/lib/knowledge-data";
 import { getApprovedSubjectIdsForUser } from "@/lib/specialization-guard";
-import Link from "next/link";
 
 export const dynamic = "force-dynamic";
 

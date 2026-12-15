@@ -2,7 +2,6 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth-guards";
 import RoleDashboardShell from "@/components/dashboard/role-dashboard-shell";
 import QuestionBankManager from "@/components/questions/question-bank-manager";
-import Link from "next/link";
 
 interface InstructorQuestionsPageProps {
   searchParams?: Promise<{
