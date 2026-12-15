@@ -163,10 +163,21 @@ Kiểm tra phép tính, đáp án và lời giải trước khi trả kết qu�
 
     let responseText: string;
     try {
-      responseText = await generateBeeknoeeText(systemPrompt, { json: true });
+      responseText = await generateBeeknoeeText(systemPrompt, {
+        json: true,
+        timeoutMs: 110_000,
+        lowThinking: true,
+      });
     } catch (error) {
       const details = getBeeknoeeErrorDetails(error);
-      console.warn("Beeknoee question generation failed", details);
+      console.warn(`Beeknoee question generation failed ${JSON.stringify(details)}`);
+
+      if (details.code === "request_timeout" || details.status === 504 || details.status === 524) {
+        return NextResponse.json(
+          { success: false, message: "Beeknoee phản hồi quá thời gian. Hãy chọn ít câu hỏi hơn và thử lại." },
+          { status: 504 },
+        );
+      }
 
       switch (details.status) {
         case 402:
