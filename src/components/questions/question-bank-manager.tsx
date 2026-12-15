@@ -493,14 +493,6 @@ export default function QuestionBankManager({
     });
   }, [subjects, topics]);
 
-  // Overall statistics
-  const overallStats = useMemo(() => {
-    const totalSubjects = subjects.length;
-    const totalTopics = topics.length;
-    const totalQuestions = subjects.reduce((sum, s) => sum + (s.questionCount || 0), 0);
-    return { totalSubjects, totalTopics, totalQuestions };
-  }, [subjects, topics]);
-
   const isSelectedSubjectLocked = Boolean(
     currentUser?.role !== "admin" && selectedSubject?.is_locked,
   );
@@ -532,12 +524,6 @@ export default function QuestionBankManager({
   function handleSelectTopic(topic: TopicItem) {
     setSelectedTopic(topic);
     setViewLevel("questions");
-  }
-
-  function handleBackToSubjects() {
-    setSelectedSubject(null);
-    setSelectedTopic(null);
-    setViewLevel("subjects");
   }
 
   function handleBackToTopics() {
@@ -971,7 +957,6 @@ export default function QuestionBankManager({
               {subjectTopicTree.map((rootNode, rIdx) => {
                 function renderTopicBranch(node: TopicTreeNode, depth: number, idxLabel: string) {
                   const hasKids = node.children.length > 0;
-                  const directCount = node.stats?.total ?? node.questionCount ?? 0;
 
                   return (
                     <div key={node._id} className="space-y-2">

@@ -589,36 +589,6 @@ function ExamCreatorContent({
     return null;
   }, [randomChapterIds, randomSubtopicIds, availableTopics]);
 
-  const randomActiveScopeName = useMemo(() => {
-    if (randomSubtopicIds.length > 0) {
-      if (randomSubtopicIds.length === 1) {
-        const t = availableTopics.find((x) => x._id === randomSubtopicIds[0]);
-        return t ? `Dạng: ${t.topic_name}` : "1 dạng bài đã chọn";
-      }
-      return `${randomSubtopicIds.length} dạng bài đã chọn`;
-    }
-    if (randomChapterIds.length > 0) {
-      if (randomChapterIds.length === 1) {
-        const c = availableTopics.find((x) => x._id === randomChapterIds[0]);
-        return c ? `Chuyên đề: ${c.topic_name}` : "1 chuyên đề đã chọn";
-      }
-      return `${randomChapterIds.length} chuyên đề đã chọn`;
-    }
-    return "Toàn bộ môn học";
-  }, [randomChapterIds, randomSubtopicIds, availableTopics]);
-
-  // Cấp 2: Dạng bài thuộc Chuyên đề đang chọn (Soạn câu mới)
-  const newQSubtopics = useMemo(() => {
-    if (!newQChapterId) return [];
-    return availableTopics.filter((t) => {
-      const pid =
-        typeof t.parent_id === "object" && t.parent_id
-          ? String((t.parent_id as { _id?: string })._id)
-          : String(t.parent_id || "");
-      return pid === newQChapterId;
-    });
-  }, [availableTopics, newQChapterId]);
-
   // Tải danh sách câu hỏi ngân hàng khi môn học thay đổi
   useEffect(() => {
     async function fetchBankQuestions() {
@@ -853,23 +823,6 @@ function ExamCreatorContent({
     }
   }
 
-  // Áp dụng Preset bốc ma trận nhanh
-  function applyPreset(presetType: "15p" | "45p" | "thpt") {
-    if (presetType === "15p") {
-      setRandomEasyCount(Math.min(3, randomTopicStats.easy));
-      setRandomMediumCount(Math.min(2, randomTopicStats.medium));
-      setRandomHardCount(0);
-    } else if (presetType === "45p") {
-      setRandomEasyCount(Math.min(4, randomTopicStats.easy));
-      setRandomMediumCount(Math.min(4, randomTopicStats.medium));
-      setRandomHardCount(Math.min(2, randomTopicStats.hard));
-    } else if (presetType === "thpt") {
-      setRandomEasyCount(Math.min(8, randomTopicStats.easy));
-      setRandomMediumCount(Math.min(8, randomTopicStats.medium));
-      setRandomHardCount(Math.min(4, randomTopicStats.hard));
-    }
-  }
-
   // Soạn câu hỏi mới trực tiếp vào đề
   async function handleCreateDirectQuestion(e: React.FormEvent) {
     e.preventDefault();
@@ -998,55 +951,6 @@ function ExamCreatorContent({
       return autoDistributeScores ? distributeScores(updated) : updated.map((q, idx) => ({ ...q, question_order: idx + 1 }));
     });
   }
-
-  function handleMoveQuestion(index: number, direction: "up" | "down") {
-    if (direction === "up" && index === 0) return;
-    if (direction === "down" && index === examQuestions.length - 1) return;
-
-    setExamQuestions((prev) => {
-      const updated = [...prev];
-      const targetIndex = direction === "up" ? index - 1 : index + 1;
-      const temp = updated[index];
-      updated[index] = updated[targetIndex];
-      updated[targetIndex] = temp;
-      return updated.map((q, idx) => ({ ...q, question_order: idx + 1 }));
-    });
-  }
-
-  // Tự động sắp xếp câu hỏi theo tiến trình sư phạm: Dễ -> Vừa -> Khó
-  function handleSortByDifficulty() {
-    const orderMap: Record<string, number> = { easy: 1, medium: 2, hard: 3 };
-    setExamQuestions((prev) => {
-      const sorted = [...prev].sort(
-        (a, b) => (orderMap[a.question_snapshot.difficulty_level] || 2) - (orderMap[b.question_snapshot.difficulty_level] || 2)
-      );
-      return sorted.map((q, idx) => ({ ...q, question_order: idx + 1 }));
-    });
-  }
-
-  // Thống kê cơ cấu đề thi hiện tại
-  const currentExamStats = useMemo(() => {
-    let easy = 0;
-    let medium = 0;
-    let hard = 0;
-    let totalScore = 0;
-
-    examQuestions.forEach((q) => {
-      totalScore += q.question_score || 0;
-      const diff = q.question_snapshot.difficulty_level;
-      if (diff === "easy") easy++;
-      else if (diff === "hard") hard++;
-      else medium++;
-    });
-
-    return {
-      total: examQuestions.length,
-      easy,
-      medium,
-      hard,
-      totalScore: parseFloat(totalScore.toFixed(2)),
-    };
-  }, [examQuestions]);
 
   // Lưu đề thi (Nháp hoặc Xuất bản)
   async function handleSaveExam(isPublish: boolean) {

@@ -1363,11 +1363,6 @@ export default function RoadmapManagerView() {
     });
   }, [roadmaps, search, statusFilter]);
 
-  const publishedCount = roadmaps.filter((roadmap) => roadmap.is_published).length;
-  const totalLearners = roadmaps.reduce(
-    (total, roadmap) => total + roadmap.learner_count,
-    0,
-  );
   const roadmapTopics = topics.filter(
     (topic) => getReferenceId(topic.subject_id) === draft.subject_id,
   );

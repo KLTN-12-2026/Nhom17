@@ -17,12 +17,8 @@ export default function ExamDetailsModal({
   isOpen,
   onClose,
   exam,
-  onStartPractice,
-  onEditExam,
-  onViewAiAnalytics,
 }: ExamDetailsModalProps) {
   const [filterDifficulty, setFilterDifficulty] = useState<string>("all");
-  const [showOnlyAnswers, setShowOnlyAnswers] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -40,20 +36,6 @@ export default function ExamDetailsModal({
     : "Chung";
 
   const questions = exam.questions || [];
-
-  // Thống kê độ khó
-  let easyCount = 0;
-  let mediumCount = 0;
-  let hardCount = 0;
-  let totalScore = 0;
-
-  questions.forEach((q) => {
-    totalScore += q.question_score || 0;
-    const diff = q.question_snapshot?.difficulty_level;
-    if (diff === "easy") easyCount++;
-    else if (diff === "hard") hardCount++;
-    else mediumCount++;
-  });
 
   const filteredQuestions = questions.filter((q) => {
     if (filterDifficulty !== "all" && q.question_snapshot?.difficulty_level !== filterDifficulty) {

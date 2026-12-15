@@ -119,7 +119,7 @@ export default function KnowledgeTreeManager({
   const isAdminView = currentUser.role === "admin";
   const [subjects, setSubjects] = useState<SubjectItem[]>(initialSubjects);
   const [topics, setTopics] = useState<TopicItem[]>(initialTopics);
-  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [, setIsRefreshing] = useState(false);
   const [togglingLockId, setTogglingLockId] = useState<string | null>(null);
 
   // Selected subject
@@ -204,16 +204,6 @@ export default function KnowledgeTreeManager({
     if (isAdminView) return false;
     if (top.is_locked) return false;
     return true;
-  }
-
-  function getCreatorLabel(
-    createdBy?: { _id: string; name?: string; email?: string } | string | null
-  ): string {
-    if (!createdBy) return "Hệ thống";
-    if (typeof createdBy === "object") {
-      return createdBy.name || createdBy.email || "Giảng viên";
-    }
-    return "Giảng viên";
   }
 
   // Selected subject object
@@ -372,18 +362,6 @@ export default function KnowledgeTreeManager({
       ...prev,
       [topicId]: prev[topicId] === false ? true : false,
     }));
-  }
-
-  function expandAll() {
-    setCollapsedNodes({});
-  }
-
-  function collapseAll() {
-    const next: Record<string, boolean> = {};
-    for (const t of subjectTopics) {
-      next[t._id] = true;
-    }
-    setCollapsedNodes(next);
   }
 
   // --- ADMIN LOCK / UNLOCK ACTIONS ---
@@ -586,10 +564,6 @@ export default function KnowledgeTreeManager({
     const isNodeLocked = Boolean(node.is_locked);
     const isSubjectLocked = Boolean(selectedSubject?.is_locked);
     const isEffectivelyLocked = isNodeLocked || isSubjectLocked;
-    const easyCount = node.subtreeStats.easy;
-    const mediumCount = node.subtreeStats.medium;
-    const hardCount = node.subtreeStats.hard;
-    const aiCount = node.subtreeStats.aiCount || 0;
 
     // ROOT CHAPTER NODE (Level 1 / depth === 0)
     if (depth === 0) {
