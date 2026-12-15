@@ -12,7 +12,7 @@ import {
 import mongoose from "mongoose";
 
 /**
- * Xây dựng lại đối tượng kết quả từ cache MongoDB mà KHÔNG gọi lại Gemini API
+ * Xây dựng lại đối tượng kết quả từ cache MongoDB
  */
 async function buildCachedAnalysisResponse(params: {
   score: number;
@@ -139,7 +139,7 @@ export async function POST(request: Request) {
     } | null;
     const maxScore = examMeta?.max_score || 10;
 
-    // Trả về cache ngay lập tức mà KHÔNG gọi lại Gemini API
+    // Trả kết quả đã lưu để tránh gọi lại dịch vụ AI.
     if (!force_refresh && attempt.ai_analysis?.weak_points) {
       const cachedResult = await buildCachedAnalysisResponse({
         score: attempt.score || 0,
@@ -202,7 +202,7 @@ export async function POST(request: Request) {
 
 /**
  * GET /api/student/practice/ai-analysis?attempt_id=...
- * Lấy nhanh phân tích AI của một lượt làm bài đã lưu (tuyệt đối không tự động gọi lại Gemini)
+ * Lấy phân tích AI đã lưu của một lượt làm bài
  */
 export async function GET(request: Request) {
   const { user, errorResponse } = await checkApiAuthorization([

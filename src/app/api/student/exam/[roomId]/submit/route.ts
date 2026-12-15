@@ -6,6 +6,7 @@ import { checkApiAuthorization } from "@/lib/auth-guards";
 import { Exam, ExamAttempt, ExamRoom } from "@/models";
 import type { IExam } from "@/models/Exam";
 import {
+  countUnansweredOfficialQuestions,
   finalizeRoomAndPendingAttempts,
   gradeOfficialAttempt,
   resolveExamQuestions,
@@ -154,6 +155,7 @@ export async function POST(
         score: attempt.score || 0,
         total_correct: attempt.total_correct || 0,
         total_wrong: attempt.total_wrong || 0,
+        total_unanswered: countUnansweredOfficialQuestions(resolvedQuestions, attempt.answers || []),
         total_questions: resolvedQuestions.length,
         duration_seconds: attempt.duration_seconds || 0,
         submit_time: attempt.submit_time || attempt.updatedAt,
@@ -309,6 +311,7 @@ export async function POST(
       score: attempt.score,
       total_correct: attempt.total_correct,
       total_wrong: attempt.total_wrong,
+      total_unanswered: countUnansweredOfficialQuestions(resolvedQuestions, graded.gradedAnswers),
       total_questions: resolvedQuestions.length,
       duration_seconds: attempt.duration_seconds,
       submit_time: attempt.submit_time,

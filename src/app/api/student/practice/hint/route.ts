@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import mongoose from "mongoose";
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import {
+  generateBeeknoeeText,
+  getBeeknoeeErrorDetails,
+  isBeeknoeeConfigured,
+} from "@/lib/ai-beeknoee";
 import { connectDB } from "@/lib/db";
 import { ExamAttempt, Question } from "@/models";
 import { checkApiAuthorization } from "@/lib/auth-guards";
@@ -27,7 +31,7 @@ interface IHintQuestionDoc {
 }
 
 /**
- * Tạo gợi ý tư duy an toàn (không tiết lộ đáp án đúng) khi không gọi được Gemini AI
+ * Tạo gợi ý tư duy an toàn khi không gọi được dịch vụ AI
  */
 function buildSmartFallbackHint(
   questionContent: string,
@@ -103,7 +107,8 @@ function containsSpoiler(
 
   if (correctOptionContent) {
     const cleanCorrect = correctOptionContent.trim().toLowerCase();
-    if (cleanCorrect.length >= 12 && lowerHint.includes(cleanCorrect)) {
+    const hintBody = lowerHint.replace(/^gợi ý\s*:\s*/, "").trim();
+    if (cleanCorrect && (hintBody === cleanCorrect || (cleanCorrect.length >= 12 && lowerHint.includes(cleanCorrect)))) {
       return true;
     }
   }
@@ -202,12 +207,8 @@ export async function POST(request: Request) {
       (o) => o.is_correct
     )?.content;
 
-    const geminiApiKey = process.env.GEMINI_API_KEY;
-    if (geminiApiKey) {
+    if (isBeeknoeeConfigured()) {
       try {
-        const genAI = new GoogleGenerativeAI(geminiApiKey);
-        const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
-
         // Chỉ gửi nội dung câu hỏi và chuyên đề (không gửi các phương án A/B/C/D hay lời giải) để chống lộ đáp án
         const prompt = `Bạn là gia sư AI môn ${subjectName} (${topicName}) cho học sinh THPT.
 Học sinh đang tự luyện và gặp khó khăn ở câu hỏi sau:
@@ -221,18 +222,17 @@ QUY TẮC BẮT BUỘC:
 - KHÔNG nhắc đến các chữ cái phương án A, B, C, D.
 - Chỉ trả về đoạn văn gợi ý thuần túy, thân thiện, bắt đầu bằng "Gợi ý: ".`;
 
-        const result = await model.generateContent(prompt);
-        const aiText = result.response.text().trim();
+        const aiText = await generateBeeknoeeText(prompt, { maxTokens: 512 });
 
-        if (aiText && !containsSpoiler(aiText, correctOptionContent)) {
+        if (!containsSpoiler(aiText, correctOptionContent)) {
           return NextResponse.json({
             success: true,
             hint: aiText,
-            source: "gemini",
+            source: "beeknoee",
           });
         }
       } catch (aiErr) {
-        console.warn("Fallback gợi ý do lỗi Gemini:", aiErr);
+        console.warn("Beeknoee hint failed", getBeeknoeeErrorDetails(aiErr));
       }
     }
 

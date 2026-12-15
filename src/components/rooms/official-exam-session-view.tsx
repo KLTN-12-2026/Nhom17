@@ -40,7 +40,7 @@ interface DetailedAnswerDTO {
 interface ExamResultDTO {
   score: number;
   total_correct: number;
-  total_wrong: number;
+  total_unanswered: number;
   total_questions: number;
   duration_seconds: number;
   submit_time: string;
@@ -293,7 +293,7 @@ export default function OfficialExamSessionView({
           setExamResult({
             score: data.score,
             total_correct: data.total_correct,
-            total_wrong: data.total_wrong,
+            total_unanswered: data.total_unanswered,
             total_questions: data.total_questions,
             duration_seconds: data.duration_seconds,
             submit_time: data.submit_time,
@@ -759,8 +759,8 @@ export default function OfficialExamSessionView({
 
     const totalQuestions = examResult.total_questions || detailedList.length || 0;
     const totalCorrect = examResult.total_correct ?? detailedList.filter((d) => d.is_correct).length;
-    const totalUnanswered = detailedList.filter((d) => !d.selected_option_id).length;
-    const totalWrong = detailedList.filter((d) => d.selected_option_id && !d.is_correct).length;
+    const totalUnanswered = examResult.total_unanswered;
+    const totalWrong = Math.max(0, totalQuestions - totalCorrect - totalUnanswered);
     const accuracyRate = totalQuestions > 0 ? Math.round((totalCorrect / totalQuestions) * 100) : 0;
 
     const displayedDetails = detailedList.filter((item) => {

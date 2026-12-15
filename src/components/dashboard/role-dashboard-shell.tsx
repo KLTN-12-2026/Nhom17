@@ -54,7 +54,7 @@ const roleConfigs = {
     badgeClass: "bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300 border-blue-200/70 dark:border-blue-900/60",
     sidebarWidget: {
       title: "Trợ Lý Soạn Đề AI",
-      metric: "Gemini 1.5",
+      metric: "Beeknoee",
       desc: "Hỗ trợ trích xuất câu hỏi chuẩn ma trận Bộ GD&ĐT từ tài liệu và giáo án.",
       badge: "Sẵn sàng hỗ trợ",
     },

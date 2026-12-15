@@ -150,6 +150,17 @@ export async function resolveExamQuestions(
   return resolved;
 }
 
+export function countUnansweredOfficialQuestions(
+  questions: ResolvedExamQuestion[],
+  answers: readonly Pick<IStudentAnswer, "question_id" | "selected_option_id">[],
+): number {
+  const selections = new Map(answers.map((answer) => [
+    String(answer.question_id),
+    answer.selected_option_id,
+  ]));
+  return questions.filter((question) => !selections.get(question.question_id)).length;
+}
+
 /**
  * Chấm điểm bài thi chính thức dựa trên Exam snapshot và danh sách đáp án đã lưu của học viên
  */

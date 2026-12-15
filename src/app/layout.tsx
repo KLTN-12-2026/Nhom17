@@ -12,7 +12,7 @@ const inter = Inter({
 export const metadata: Metadata = {
   title: "AI-Quizz — Nền Tảng Luyện Thi Trắc Nghiệm Cấp 3 & ĐGNL Tích Hợp AI",
   description:
-    "Hệ thống luyện thi trắc nghiệm THPT Quốc Gia (Lớp 10, 11, 12) & Đánh giá năng lực tích hợp trí tuệ nhân tạo Gemini 1.5. Tự động sinh câu hỏi, giám sát thi trực tuyến và chẩn đoán lỗ hổng kiến thức cho học sinh.",
+    "Hệ thống luyện thi trắc nghiệm THPT Quốc Gia (Lớp 10, 11, 12) & Đánh giá năng lực tích hợp trí tuệ nhân tạo. Tự động sinh câu hỏi, giám sát thi trực tuyến và chẩn đoán lỗ hổng kiến thức cho học sinh.",
   icons: {
     icon: "/favicon.ico",
   },

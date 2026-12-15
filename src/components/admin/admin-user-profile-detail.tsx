@@ -7,6 +7,7 @@ import SpecializationsReviewPanel, {
   type AdminSpecializationRequestItem,
 } from "@/components/admin/specializations-review-panel";
 import type { SerializedSubjectOption } from "@/lib/specializations";
+import DeleteUserDialog from "./delete-user-dialog";
 
 export interface AdminUserDetailData {
   _id: string;
@@ -62,6 +63,8 @@ export default function AdminUserProfileDetail({
     setUser(initialUser);
   }
   const [isBusy, setIsBusy] = useState(false);
+  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [toast, setToast] = useState<{
     type: "success" | "error";
     message: string;
@@ -117,12 +120,10 @@ export default function AdminUserProfileDetail({
   }
 
   async function handleMoveToTrash() {
-    if (isSelf) {
-      showToast("error", "Bạn không thể tự chuyển tài khoản của chính mình vào thùng rác!");
-      return;
-    }
+    if (isBusy || isSelf || user.is_deleted) return;
 
     setIsBusy(true);
+    setDeleteError("");
     try {
       const res = await fetch(`/api/admin/users/${user._id}`, {
         method: "DELETE",
@@ -131,23 +132,23 @@ export default function AdminUserProfileDetail({
       if (!res.ok || !data.success) {
         throw new Error(data.error || "Không thể chuyển vào thùng rác.");
       }
+      if (data.user?._id !== user._id || data.user.is_deleted !== true) {
+        throw new Error("Máy chủ chưa xác nhận chuyển tài khoản vào thùng rác.");
+      }
 
-      const nowIso = new Date().toISOString();
       setUser((prev) => ({
         ...prev,
         is_deleted: true,
-        deleted_at: nowIso,
-        status: "disabled",
-        is_active: false,
-        locked_at: nowIso,
+        deleted_at: data.user.deleted_at,
+        status: data.user.status,
+        is_active: data.user.is_active,
+        locked_at: data.user.locked_at,
       }));
+      setIsDeleteDialogOpen(false);
       showToast("success", data.message || "Đã chuyển vào thùng rác và khóa quyền truy cập.");
       startTransition(() => router.refresh());
     } catch (err) {
-      showToast(
-        "error",
-        err instanceof Error ? err.message : "Thao tác thất bại.",
-      );
+      setDeleteError(err instanceof Error ? err.message : "Thao tác thất bại.");
     } finally {
       setIsBusy(false);
     }
@@ -310,7 +311,10 @@ export default function AdminUserProfileDetail({
                   <button
                     type="button"
                     disabled={isBusy}
-                    onClick={handleMoveToTrash}
+                    onClick={() => {
+                      setDeleteError("");
+                      setIsDeleteDialogOpen(true);
+                    }}
                     className="px-4 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300 text-xs font-bold transition disabled:opacity-50 cursor-pointer"
                   >
                     Chuyển vào thùng rác
@@ -414,6 +418,16 @@ export default function AdminUserProfileDetail({
           </ul>
         )}
       </section>
+
+      {isDeleteDialogOpen && (
+        <DeleteUserDialog
+          user={user}
+          isDeleting={isBusy}
+          error={deleteError}
+          onCancel={() => setIsDeleteDialogOpen(false)}
+          onConfirm={handleMoveToTrash}
+        />
+      )}
     </div>
   );
 }

@@ -32,6 +32,7 @@ export default async function AdminSpecializationsPage() {
     .lean();
 
   const serializedRequests: AdminSpecializationRequestItem[] = rows
+    .filter((row) => row.user_id)
     .map((row) => {
       const teacher = row.user_id as
         | {

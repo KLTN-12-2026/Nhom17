@@ -5,9 +5,12 @@ import {
   assertInstructorCanAccessSubjects,
   assertInstructorCanAccessTopic,
 } from "@/lib/specialization-guard";
+import {
+  generateBeeknoeeText,
+  getBeeknoeeErrorDetails,
+  isBeeknoeeConfigured,
+} from "@/lib/ai-beeknoee";
 import { NextResponse } from "next/server";
-import { GoogleGenerativeAI, GoogleGenerativeAIFetchError } from "@google/generative-ai";
-import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 
 const optionLabels = ["A", "B", "C", "D"];
@@ -46,7 +49,7 @@ function calculateDifficultyQuotas(count: number, difficulty: string): { easy: n
 
 /**
  * POST /api/instructor/questions/generate-ai
- * Dùng Gemini sinh câu hỏi từ bài học hoặc tài liệu riêng.
+ * Dùng AI sinh câu hỏi từ bài học hoặc tài liệu riêng.
  * KHÔNG LƯU TRỰC TIẾP VÀO DB, trả về danh sách để giáo viên xem trước và chỉnh sửa!
  */
 export async function POST(request: Request) {
@@ -114,19 +117,12 @@ export async function POST(request: Request) {
       }
     }
 
-    const apiKey = process.env.GEMINI_API_KEY?.trim();
-    if (!apiKey) {
+    if (!isBeeknoeeConfigured()) {
       return NextResponse.json(
-        { success: false, message: "Máy chủ chưa cấu hình khóa Gemini để sinh câu hỏi." },
+        { success: false, message: "Máy chủ chưa cấu hình khóa Beeknoee để sinh câu hỏi." },
         { status: 503 },
       );
     }
-
-    const modelName = process.env.GEMINI_QUESTION_MODEL?.trim() || "gemini-3.5-flash-lite";
-    const model = new GoogleGenerativeAI(apiKey).getGenerativeModel({
-      model: modelName,
-      generationConfig: { responseMimeType: "application/json" },
-    });
 
     const focusGuides: Record<string, string> = {
       theory: "Tập trung 100% vào định lý, bản chất khái niệm và lý thuyết trọng tâm SGK.",
@@ -158,42 +154,44 @@ Bạn là trợ lý soạn câu hỏi trắc nghiệm tiếng Việt. Tạo đú
 ${promptText.trim() ? `Tài liệu hoặc yêu cầu bổ sung của giáo viên:
 """${promptText.trim()}"""` : ""}
 
-Chỉ trả về mảng JSON thuần, mỗi phần tử có content, difficulty_level (easy, medium hoặc hard),
-explanation và options. Mỗi options có đúng bốn phương án khác nhau, với content và
+Chỉ trả về một đối tượng JSON có trường "questions" là mảng. Mỗi câu có content,
+difficulty_level (easy, medium hoặc hard), explanation và options.
+Mỗi options có đúng bốn phương án khác nhau, với content và
 is_correct kiểu boolean. Đúng một phương án có is_correct là true.
 Kiểm tra phép tính, đáp án và lời giải trước khi trả kết quả.
 `;
 
     let responseText: string;
     try {
-      const result = await model.generateContent(systemPrompt).catch(async (error: unknown) => {
-        if (!(error instanceof GoogleGenerativeAIFetchError) || error.status !== 503) {
-          throw error;
-        }
-        await delay(750);
-        return model.generateContent(systemPrompt);
-      });
-      responseText = result.response.text();
+      responseText = await generateBeeknoeeText(systemPrompt, { json: true });
     } catch (error) {
-      const upstreamStatus = error instanceof GoogleGenerativeAIFetchError ? error.status : undefined;
-      console.warn("Gemini question generation failed", { model: modelName, status: upstreamStatus });
-      if (upstreamStatus === 503) {
-        return NextResponse.json(
-          { success: false, message: "Dịch vụ Gemini đang tạm thời không khả dụng. Vui lòng thử lại sau." },
-          { status: 503 },
-        );
+      const details = getBeeknoeeErrorDetails(error);
+      console.warn("Beeknoee question generation failed", details);
+
+      switch (details.status) {
+        case 402:
+          return NextResponse.json(
+            { success: false, message: "Số dư Beeknoee không đủ. Vui lòng liên hệ quản trị viên." },
+            { status: 402 },
+          );
+        case 429:
+          return NextResponse.json(
+            { success: false, message: "Đã chạm giới hạn sử dụng Beeknoee. Vui lòng thử lại sau." },
+            { status: 429 },
+          );
+        case 401:
+        case 403:
+        case 404:
+          return NextResponse.json(
+            { success: false, message: "Khóa hoặc model Beeknoee không khả dụng. Vui lòng liên hệ quản trị viên." },
+            { status: 502 },
+          );
+        default:
+          return NextResponse.json(
+            { success: false, message: "Không thể sinh câu hỏi bằng AI lúc này. Vui lòng thử lại." },
+            { status: details.status === 503 ? 503 : 502 },
+          );
       }
-      const message = upstreamStatus === 429
-        ? "Gemini đang giới hạn lượt yêu cầu. Vui lòng thử lại sau."
-        : upstreamStatus === 404
-          ? "Model Gemini đang cấu hình không khả dụng. Vui lòng liên hệ quản trị viên."
-          : upstreamStatus === 400 || upstreamStatus === 403
-            ? "Gemini từ chối yêu cầu. Vui lòng kiểm tra cấu hình hoặc nội dung rồi thử lại."
-            : "Không thể tạo câu hỏi từ Gemini lúc này. Vui lòng thử lại.";
-      return NextResponse.json(
-        { success: false, message },
-        { status: upstreamStatus === 429 ? 429 : 502 },
-      );
     }
 
     let payload: unknown;
@@ -202,15 +200,19 @@ Kiểm tra phép tính, đáp án và lời giải trước khi trả kết qu�
     } catch {
       payload = null;
     }
-    const parsed = z.array(generatedQuestionSchema).length(requestedCount).safeParse(payload);
-    if (!parsed.success) {
+    const parsed = z.object({
+      questions: z.array(generatedQuestionSchema).length(requestedCount),
+    }).safeParse(payload);
+    if (!parsed.success || Object.entries(quotas).some(([level, count]) =>
+      parsed.data.questions.filter((question) => question.difficulty_level === level).length !== count
+    )) {
       return NextResponse.json(
-        { success: false, message: "Gemini trả về bộ câu hỏi chưa hợp lệ. Vui lòng thử tạo lại." },
+        { success: false, message: "AI trả về bộ câu hỏi chưa hợp lệ. Vui lòng thử tạo lại." },
         { status: 502 },
       );
     }
 
-    const questions = parsed.data.map((question) => ({
+    const questions = parsed.data.questions.map((question) => ({
       ...question,
       options: question.options.map((option, index) => ({
         ...option,
@@ -222,7 +224,7 @@ Kiểm tra phép tính, đáp án và lời giải trước khi trả kết qu�
       questions.sort((a, b) => order[a.difficulty_level] - order[b.difficulty_level]);
     }
 
-    return NextResponse.json({ success: true, provider: "google-gemini", questions });
+    return NextResponse.json({ success: true, provider: "beeknoee", questions });
   } catch (error) {
     console.error("Lỗi khi sinh câu hỏi AI:", error);
     return NextResponse.json(
