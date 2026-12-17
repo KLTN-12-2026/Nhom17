@@ -158,10 +158,12 @@ const ExamSchema = new Schema<IExam>(
 
 ExamSchema.pre("validate", async function () {
   this.total_questions = this.questions.length;
-  this.max_score = this.questions.reduce(
-    (total, question) => total + (question.question_score || 1),
-    0,
-  );
+  if (!this.max_score || this.max_score <= 0) {
+    this.max_score = this.questions.reduce(
+      (total, question) => total + (question.question_score || 1),
+      0,
+    );
+  }
 
   const questionsToSnapshot = this.questions.filter(
     (question) =>

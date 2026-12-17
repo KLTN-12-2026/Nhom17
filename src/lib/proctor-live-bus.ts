@@ -19,11 +19,24 @@ if (!global.__PROCTOR_TEACHER_ACTIONS__) {
   global.__PROCTOR_TEACHER_ACTIONS__ = [];
 }
 
+const MAX_TEACHER_ACTIONS = 500;
+const ACTION_TTL_MS = 6 * 60 * 60 * 1000;
+
 export function dispatchTeacherAction(action: ITeacherAction) {
   if (!global.__PROCTOR_TEACHER_ACTIONS__) {
     global.__PROCTOR_TEACHER_ACTIONS__ = [];
   }
+  const cutoff = Date.now() - ACTION_TTL_MS;
+  global.__PROCTOR_TEACHER_ACTIONS__ = global.__PROCTOR_TEACHER_ACTIONS__.filter(
+    (item) => {
+      const ts = new Date(item.timestamp).getTime();
+      return Number.isFinite(ts) && ts >= cutoff;
+    },
+  );
   global.__PROCTOR_TEACHER_ACTIONS__.unshift(action);
+  if (global.__PROCTOR_TEACHER_ACTIONS__.length > MAX_TEACHER_ACTIONS) {
+    global.__PROCTOR_TEACHER_ACTIONS__.length = MAX_TEACHER_ACTIONS;
+  }
 }
 
 export function getTeacherActionsForAttempt(attemptId: string): ITeacherAction[] {

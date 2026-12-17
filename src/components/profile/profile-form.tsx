@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, ReactNode, useState } from "react";
+import { ChangeEvent, FormEvent, ReactNode, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   isValidOptionalPhoneNumber,
@@ -14,6 +14,8 @@ interface ProfileFormProps {
   phoneNumber: string;
   schoolName: string;
   dateOfBirth: string;
+  avatarUrl?: string;
+  hasPassword?: boolean;
   role: "student" | "instructor" | "admin";
   startDate: string;
   extraSection?: ReactNode;
@@ -62,18 +64,154 @@ export default function ProfileForm({
   phoneNumber: initialPhoneNumber,
   schoolName: initialSchoolName,
   dateOfBirth: initialDateOfBirth,
+  avatarUrl: initialAvatarUrl = "",
+  hasPassword: initialHasPassword = true,
   role,
   startDate,
   extraSection,
 }: ProfileFormProps) {
   const router = useRouter();
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const [name, setName] = useState(initialName);
   const [phoneNumber, setPhoneNumber] = useState(initialPhoneNumber);
   const [schoolName, setSchoolName] = useState(initialSchoolName);
   const [dateOfBirth, setDateOfBirth] = useState(initialDateOfBirth);
+  const [avatarUrl, setAvatarUrl] = useState(initialAvatarUrl);
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+  const [avatarError, setAvatarError] = useState("");
+  const [avatarSuccess, setAvatarSuccess] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+
+  const [hasPasswordState, setHasPasswordState] = useState(initialHasPassword);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
+  const [passwordError, setPasswordError] = useState("");
+  const [passwordSuccess, setPasswordSuccess] = useState("");
+
+  async function handleAvatarChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    setAvatarError("");
+    setAvatarSuccess("");
+
+    if (file.size > 2 * 1024 * 1024) {
+      setAvatarError("Ảnh đại diện không được vượt quá 2 MB.");
+      return;
+    }
+
+    setIsUploadingAvatar(true);
+    try {
+      const formData = new FormData();
+      formData.append("avatar", file);
+      const response = await fetch("/api/profile/avatar", {
+        method: "POST",
+        body: formData,
+      });
+      const result = (await response.json()) as {
+        success?: boolean;
+        avatar_url?: string;
+        message?: string;
+        error?: string;
+      };
+      if (!response.ok || !result.success) {
+        throw new Error(result.error ?? "Không thể tải ảnh đại diện.");
+      }
+      setAvatarUrl(result.avatar_url ?? "");
+      setAvatarSuccess(result.message ?? "Đã cập nhật ảnh đại diện.");
+      router.refresh();
+    } catch (uploadError) {
+      setAvatarError(
+        uploadError instanceof Error
+          ? uploadError.message
+          : "Không thể tải ảnh đại diện.",
+      );
+    } finally {
+      setIsUploadingAvatar(false);
+    }
+  }
+
+  async function handleRemoveAvatar() {
+    setAvatarError("");
+    setAvatarSuccess("");
+    setIsUploadingAvatar(true);
+    try {
+      const response = await fetch("/api/profile/avatar", { method: "DELETE" });
+      const result = (await response.json()) as {
+        success?: boolean;
+        message?: string;
+        error?: string;
+      };
+      if (!response.ok || !result.success) {
+        throw new Error(result.error ?? "Không thể gỡ ảnh đại diện.");
+      }
+      setAvatarUrl("");
+      setAvatarSuccess(result.message ?? "Đã gỡ ảnh đại diện.");
+      router.refresh();
+    } catch (removeError) {
+      setAvatarError(
+        removeError instanceof Error
+          ? removeError.message
+          : "Không thể gỡ ảnh đại diện.",
+      );
+    } finally {
+      setIsUploadingAvatar(false);
+    }
+  }
+
+  async function handleChangePassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPasswordError("");
+    setPasswordSuccess("");
+
+    if (newPassword.length < 8) {
+      setPasswordError("Mật khẩu mới phải có ít nhất 8 ký tự.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError("Mật khẩu xác nhận không khớp.");
+      return;
+    }
+
+    setIsChangingPassword(true);
+    try {
+      const response = await fetch("/api/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          current_password: currentPassword,
+          new_password: newPassword,
+          confirm_password: confirmPassword,
+        }),
+      });
+      const result = (await response.json()) as {
+        success?: boolean;
+        message?: string;
+        error?: string;
+      };
+      if (!response.ok || !result.success) {
+        throw new Error(result.error ?? "Không thể đổi mật khẩu.");
+      }
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setHasPasswordState(true);
+      setPasswordSuccess(result.message ?? "Đổi mật khẩu thành công.");
+    } catch (changeErr) {
+      setPasswordError(
+        changeErr instanceof Error
+          ? changeErr.message
+          : "Đã xảy ra lỗi khi đổi mật khẩu.",
+      );
+    } finally {
+      setIsChangingPassword(false);
+    }
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -148,11 +286,51 @@ export default function ProfileForm({
         <div className="absolute -bottom-28 right-40 -z-10 h-56 w-56 rounded-full bg-white/5 blur-2xl" />
         <div className="relative flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 items-center gap-4 sm:gap-5">
-            <div
-              className={`flex h-[4.5rem] w-[4.5rem] shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br ${styles.avatar} text-3xl font-black shadow-lg shadow-slate-950/10 ring-4 ring-white/20 sm:h-20 sm:w-20`}
-              aria-hidden="true"
-            >
-              {name.trim().charAt(0).toLocaleUpperCase() || "?"}
+            <div className="flex flex-col items-center gap-2 shrink-0">
+              <div
+                className={`relative flex h-[4.5rem] w-[4.5rem] shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br ${styles.avatar} text-3xl font-black shadow-lg shadow-slate-950/10 ring-4 ring-white/20 sm:h-20 sm:w-20`}
+              >
+                {avatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={avatarUrl}
+                    alt={`Ảnh đại diện của ${name}`}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <span aria-hidden="true">
+                    {name.trim().charAt(0).toLocaleUpperCase() || "?"}
+                  </span>
+                )}
+              </div>
+              <input
+                ref={avatarInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={handleAvatarChange}
+                className="hidden"
+                aria-label="Chọn ảnh đại diện mới"
+              />
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={isUploadingAvatar}
+                  onClick={() => avatarInputRef.current?.click()}
+                  className="rounded-lg border border-white/25 bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-sm transition hover:bg-white/25 disabled:opacity-50 cursor-pointer"
+                >
+                  {isUploadingAvatar ? "Đang tải..." : "Đổi ảnh"}
+                </button>
+                {avatarUrl && (
+                  <button
+                    type="button"
+                    disabled={isUploadingAvatar}
+                    onClick={() => void handleRemoveAvatar()}
+                    className="rounded-lg border border-white/20 bg-slate-950/20 px-2 py-1 text-[11px] font-semibold text-white/85 transition hover:bg-rose-500/70 hover:text-white disabled:opacity-50 cursor-pointer"
+                  >
+                    Gỡ
+                  </button>
+                )}
+              </div>
             </div>
             <div className="min-w-0">
               <p className="text-xs font-bold uppercase tracking-[0.18em] text-white/70">
@@ -170,6 +348,16 @@ export default function ProfileForm({
                   {email}
                 </span>
               </div>
+              {avatarError && (
+                <p role="alert" className="mt-2 text-xs font-medium text-rose-200">
+                  {avatarError}
+                </p>
+              )}
+              {avatarSuccess && (
+                <p role="status" className="mt-2 text-xs font-medium text-emerald-200">
+                  {avatarSuccess}
+                </p>
+              )}
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 py-3 backdrop-blur-sm sm:min-w-52">
@@ -187,6 +375,7 @@ export default function ProfileForm({
       </section>
 
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_19rem]">
+        <div className="space-y-6">
         <form
           onSubmit={handleSubmit}
           className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-7"
@@ -230,6 +419,7 @@ export default function ProfileForm({
               </span>
               <input
                 autoComplete="email"
+                name="email"
                 readOnly
                 type="email"
                 value={email}
@@ -336,6 +526,117 @@ export default function ProfileForm({
             </button>
           </div>
         </form>
+
+        <form
+          onSubmit={handleChangePassword}
+          className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-7"
+        >
+          <div className="mb-6 flex items-start gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300">
+              <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+              </svg>
+            </span>
+            <div>
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                {hasPasswordState ? "Đổi mật khẩu" : "Thiết lập mật khẩu đăng nhập"}
+              </h3>
+              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                {hasPasswordState
+                  ? "Sử dụng mật khẩu mạnh tối thiểu 8 ký tự để bảo vệ tài khoản của bạn."
+                  : "Tài khoản của bạn đăng nhập bằng Google. Bạn có thể thiết lập thêm mật khẩu để đăng nhập bằng email."}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid gap-5 sm:grid-cols-2">
+            {hasPasswordState && (
+              <label className="block sm:col-span-2">
+                <span className="mb-2 block text-sm font-semibold text-slate-700 dark:text-slate-300">
+                  Mật khẩu hiện tại
+                </span>
+                <input
+                  autoComplete="current-password"
+                  name="current_password"
+                  onChange={(event) => setCurrentPassword(event.target.value)}
+                  required
+                  type="password"
+                  value={currentPassword}
+                  placeholder="Nhập mật khẩu hiện tại"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 hover:border-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:hover:border-slate-600"
+                />
+              </label>
+            )}
+
+            <label className="block">
+              <span className="mb-2 block text-sm font-semibold text-slate-700 dark:text-slate-300">
+                Mật khẩu mới
+              </span>
+              <input
+                autoComplete="new-password"
+                minLength={8}
+                maxLength={100}
+                name="new_password"
+                onChange={(event) => setNewPassword(event.target.value)}
+                required
+                type="password"
+                value={newPassword}
+                placeholder="Tối thiểu 8 ký tự"
+                className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 hover:border-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:hover:border-slate-600"
+              />
+            </label>
+
+            <label className="block">
+              <span className="mb-2 block text-sm font-semibold text-slate-700 dark:text-slate-300">
+                Xác nhận mật khẩu mới
+              </span>
+              <input
+                autoComplete="new-password"
+                minLength={8}
+                maxLength={100}
+                name="confirm_password"
+                onChange={(event) => setConfirmPassword(event.target.value)}
+                required
+                type="password"
+                value={confirmPassword}
+                placeholder="Nhập lại mật khẩu mới"
+                className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 hover:border-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:hover:border-slate-600"
+              />
+            </label>
+          </div>
+
+          {passwordError && (
+            <p
+              role="alert"
+              className="mt-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-300"
+            >
+              {passwordError}
+            </p>
+          )}
+          {passwordSuccess && (
+            <p
+              role="status"
+              className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-700 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-300"
+            >
+              {passwordSuccess}
+            </p>
+          )}
+
+          <div className="mt-6 flex justify-end border-t border-slate-100 pt-5 dark:border-slate-800">
+            <button
+              disabled={isChangingPassword}
+              type="submit"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+            >
+              {isChangingPassword
+                ? "Đang cập nhật..."
+                : hasPasswordState
+                  ? "Cập nhật mật khẩu"
+                  : "Thiết lập mật khẩu"}
+            </button>
+          </div>
+        </form>
+        </div>
 
         <aside className="space-y-5">
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">

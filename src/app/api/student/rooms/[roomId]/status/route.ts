@@ -75,6 +75,10 @@ export async function GET(
       (!roomDoc.end_time || nowMs < new Date(roomDoc.end_time).getTime())
     ) {
       roomDoc.status = "in_progress";
+      await ExamRoom.updateOne(
+        { _id: roomDoc._id, status: "waiting" },
+        { $set: { status: "in_progress" } }
+      );
     }
 
     const userObjId = new mongoose.Types.ObjectId(user.id);
@@ -103,11 +107,23 @@ export async function GET(
     }
 
     if (candidateIdx >= 0 && roomDoc.status !== "finished") {
+      const now = new Date();
+      const setUpdate: Record<string, unknown> = {
+        "candidates.$.last_seen_at": now,
+      };
       if (roomDoc.candidates[candidateIdx].connection_status !== "submitted") {
         roomDoc.candidates[candidateIdx].connection_status = "connected";
+        setUpdate["candidates.$.connection_status"] = "connected";
       }
-      roomDoc.candidates[candidateIdx].last_seen_at = new Date();
-      await roomDoc.save();
+      roomDoc.candidates[candidateIdx].last_seen_at = now;
+      await ExamRoom.updateOne(
+        {
+          _id: roomDoc._id,
+          status: { $ne: "finished" },
+          "candidates.user_id": userObjId,
+        },
+        { $set: setUpdate }
+      );
     }
 
     await syncCandidatesConnectionStatus(roomDoc);

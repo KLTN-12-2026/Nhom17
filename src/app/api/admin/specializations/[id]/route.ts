@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { checkApiAuthorization } from "@/lib/auth-guards";
 import { connectDB } from "@/lib/db";
+import { Notification, Subject } from "@/models";
 import { TeacherSpecialization } from "@/models/TeacherSpecialization";
 
 interface RouteContext {
@@ -89,6 +90,31 @@ export async function PATCH(request: Request, context: RouteContext) {
       },
       { status: exists ? 409 : 404 },
     );
+  }
+
+  try {
+    const subjectDoc = await Subject.findById(reviewed.subject_id)
+      .select("subject_name")
+      .lean();
+    const subjectName = subjectDoc?.subject_name || "môn học";
+    const isApproved = parsed.data.action === "approve";
+    await Notification.create({
+      user_id: reviewed.user_id,
+      type: "specialization_reviewed",
+      title: isApproved
+        ? `Chuyên môn ${subjectName} đã được phê duyệt`
+        : `Yêu cầu chuyên môn ${subjectName} bị từ chối`,
+      message: isApproved
+        ? `Quản trị viên đã phê duyệt yêu cầu đăng ký chuyên môn "${subjectName}". Bạn đã có thể soạn câu hỏi, tạo đề thi và lộ trình cho môn học này.`
+        : `Yêu cầu đăng ký chuyên môn "${subjectName}" đã bị từ chối.${
+            reviewed.rejection_reason
+              ? ` Lý do: ${reviewed.rejection_reason}`
+              : ""
+          }`,
+      action_url: "/instructor/profile",
+    });
+  } catch (notifyError) {
+    console.error("Không thể tạo thông báo duyệt chuyên môn:", notifyError);
   }
 
   return NextResponse.json({

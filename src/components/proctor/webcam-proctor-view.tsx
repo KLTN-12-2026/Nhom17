@@ -1,7 +1,12 @@
 "use client";
 
 import React, { useState } from "react";
-import { FaceProctorStatus, DetectedFace } from "@/hooks/useWebcamProctor";
+import {
+  FaceProctorStatus,
+  DetectedFace,
+  DetectedProhibitedObject,
+  ObjectDetectorStatus,
+} from "@/hooks/useWebcamProctor";
 
 interface WebcamProctorViewProps {
   videoRef: React.RefObject<HTMLVideoElement | null>;
@@ -11,6 +16,8 @@ interface WebcamProctorViewProps {
   isDemoSource?: boolean;
   faceStatus: FaceProctorStatus;
   detectedFaces?: DetectedFace[];
+  detectedObjects?: DetectedProhibitedObject[];
+  objectDetectorStatus?: ObjectDetectorStatus;
   errorMessage: string | null;
   hasCamera: boolean;
   variant?: "floating" | "checkin" | "sidebar";
@@ -28,6 +35,8 @@ export default function WebcamProctorView({
   isDemoSource = false,
   faceStatus,
   detectedFaces = [],
+  detectedObjects = [],
+  objectDetectorStatus = "idle",
   errorMessage,
   hasCamera,
   variant = "floating",
@@ -155,6 +164,59 @@ export default function WebcamProctorView({
     });
   };
 
+  // Render khung đỏ nhận diện vật phẩm cấm (điện thoại, sách/vở, laptop)
+  const renderObjectBoxes = () => {
+    if (!detectedObjects || detectedObjects.length === 0) return null;
+
+    return detectedObjects.map((obj, idx) => {
+      // Lật trục X theo video bị lật gương (-scale-x-100)
+      const mirroredLeft = Math.max(0, (1 - (obj.x + obj.width)) * 100);
+      const top = Math.max(0, obj.y * 100);
+      const width = Math.min(100 - mirroredLeft, obj.width * 100);
+      const height = Math.min(100 - top, obj.height * 100);
+
+      return (
+        <div
+          key={`obj-${obj.className}-${idx}`}
+          className="absolute border-2 border-red-500 bg-red-500/15 rounded-lg pointer-events-none shadow-[0_0_14px_rgba(239,68,68,0.8)] animate-pulse"
+          style={{
+            left: `${mirroredLeft}%`,
+            top: `${top}%`,
+            width: `${width}%`,
+            height: `${height}%`,
+          }}
+        >
+          <span className="absolute -top-4 left-0 text-[9px] font-black px-1.5 py-0.5 rounded bg-red-600 text-white uppercase tracking-wider whitespace-nowrap shadow">
+            ⚠️ {obj.label} {Math.round(obj.score * 100)}%
+          </span>
+        </div>
+      );
+    });
+  };
+
+  const renderObjectDetectorPill = () => {
+    if (!hasCamera || objectDetectorStatus === "idle") return null;
+    if (objectDetectorStatus === "loading") {
+      return (
+        <div className="mt-1.5 text-[10px] font-medium text-slate-400 text-center">
+          ⏳ Đang tải AI nhận diện vật phẩm cấm...
+        </div>
+      );
+    }
+    if (objectDetectorStatus === "error") {
+      return (
+        <div className="mt-1.5 text-[10px] font-medium text-amber-400 text-center">
+          ⚠️ Không tải được mô hình quét vật phẩm
+        </div>
+      );
+    }
+    return (
+      <div className="mt-1.5 text-[10px] font-medium text-emerald-500 dark:text-emerald-400 text-center">
+        🛡️ AI quét vật phẩm cấm: Đang hoạt động
+      </div>
+    );
+  };
+
   // Giao diện lớn cho Màn hình Check-in trước khi bắt đầu thi
   if (variant === "checkin") {
     return (
@@ -169,8 +231,9 @@ export default function WebcamProctorView({
           />
           <canvas ref={canvasRef} className="hidden" />
 
-          {/* Bounding Boxes nhận diện khuôn mặt thực tế */}
+          {/* Bounding Boxes nhận diện khuôn mặt & vật phẩm cấm thực tế */}
           {renderFaceBoxes()}
+          {renderObjectBoxes()}
 
           {/* Hộp mặc định nếu chưa phát hiện tọa độ nhưng camera đã mở */}
           {detectedFaces.length === 0 && faceStatus === "ok" && (
@@ -198,6 +261,7 @@ export default function WebcamProctorView({
         <div className={`px-3 py-1 rounded-xl text-xs font-bold border transition ${badgeColor}`}>
           {badgeText}
         </div>
+        {renderObjectDetectorPill()}
       </div>
     );
   }
@@ -226,8 +290,9 @@ export default function WebcamProctorView({
           />
           <canvas ref={canvasRef} className="hidden" />
 
-          {/* Bounding Box nhận diện động từ MediaPipe */}
+          {/* Bounding Box nhận diện động từ MediaPipe & COCO-SSD */}
           {renderFaceBoxes()}
+          {renderObjectBoxes()}
 
           {/* Bounding Box mặc định khi chưa có tọa độ */}
           {detectedFaces.length === 0 && faceStatus === "ok" && (
@@ -239,11 +304,18 @@ export default function WebcamProctorView({
             </div>
           )}
 
-          {/* Cảnh báo vi phạm đỏ khi mất mặt hoàn toàn */}
+          {/* Cảnh báo vi phạm đỏ khi mất mặt hoặc phát hiện vật phẩm cấm */}
           {faceStatus === "no_face" && (
             <div className="absolute inset-0 bg-red-600/20 border-2 border-red-500 rounded-xl flex items-center justify-center pointer-events-none animate-pulse">
               <span className="bg-red-600 text-white text-[10px] font-black uppercase px-2 py-0.5 rounded-full shadow-lg">
                 Mất khuôn mặt
+              </span>
+            </div>
+          )}
+          {faceStatus === "prohibited_item" && (
+            <div className="absolute inset-0 bg-red-600/15 border-2 border-red-500 rounded-xl flex items-end justify-center pb-2 pointer-events-none animate-pulse">
+              <span className="bg-red-600 text-white text-[10px] font-black uppercase px-2 py-0.5 rounded-full shadow-lg">
+                ⚠️ Phát hiện vật phẩm cấm
               </span>
             </div>
           )}
@@ -261,6 +333,7 @@ export default function WebcamProctorView({
         <div className={`w-full text-center py-1.5 px-2 rounded-xl text-xs font-bold border transition ${badgeColor}`}>
           {badgeText}
         </div>
+        {renderObjectDetectorPill()}
       </div>
     );
   }
@@ -343,6 +416,7 @@ export default function WebcamProctorView({
           >
             {badgeText}
           </div>
+          {renderObjectDetectorPill()}
         </div>
 
         {/* Nút bấm kiểm thử nhanh */}

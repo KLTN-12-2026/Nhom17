@@ -9,6 +9,36 @@ import GoogleProvider from "next-auth/providers/google";
 const googleClientId = process.env.GOOGLE_CLIENT_ID;
 const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
 
+interface CachedAuthUser {
+  name?: string | null;
+  email?: string | null;
+  role?: "admin" | "instructor" | "student";
+  avatar_url?: string | null;
+  status?: string | null;
+  is_active?: boolean | null;
+  is_deleted?: boolean | null;
+  session_version?: number | null;
+}
+
+const AUTH_USER_CACHE_TTL_MS = 8_000;
+const AUTH_USER_CACHE_MAX_SIZE = 2_000;
+
+const globalForAuthCache = globalThis as typeof globalThis & {
+  __USER_AUTH_CACHE__?: Map<string, { expiresAt: number; user: CachedAuthUser | null }>;
+};
+
+function getUserAuthCache() {
+  if (!globalForAuthCache.__USER_AUTH_CACHE__) {
+    globalForAuthCache.__USER_AUTH_CACHE__ = new Map();
+  }
+  return globalForAuthCache.__USER_AUTH_CACHE__;
+}
+
+export function invalidateUserAuthCache(userId: string) {
+  if (!userId) return;
+  getUserAuthCache().delete(String(userId));
+}
+
 export function isAccountBlocked(
   user:
     | {
@@ -138,12 +168,31 @@ export const authOptions: NextAuthOptions = {
 
       if (token.id) {
         try {
-          await connectDB();
-          const dbUser = await User.findById(token.id)
-            .select(
-              "name email role avatar_url status is_active is_deleted session_version",
-            )
-            .lean();
+          const userIdStr = String(token.id);
+          const cache = getUserAuthCache();
+          const nowMs = Date.now();
+          const cachedEntry = cache.get(userIdStr);
+          let dbUser: CachedAuthUser | null | undefined;
+
+          if (cachedEntry && cachedEntry.expiresAt > nowMs) {
+            dbUser = cachedEntry.user;
+          } else {
+            await connectDB();
+            dbUser = (await User.findById(userIdStr)
+              .select(
+                "name email role avatar_url status is_active is_deleted session_version",
+              )
+              .lean()) as CachedAuthUser | null;
+
+            if (cache.size >= AUTH_USER_CACHE_MAX_SIZE) {
+              const oldestKey = cache.keys().next().value;
+              if (oldestKey) cache.delete(oldestKey);
+            }
+            cache.set(userIdStr, {
+              expiresAt: nowMs + AUTH_USER_CACHE_TTL_MS,
+              user: dbUser,
+            });
+          }
 
           if (
             !dbUser ||

@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import { NextResponse } from "next/server";
 import { checkApiAuthorization } from "@/lib/auth-guards";
 import { connectDB } from "@/lib/db";
+import { notifyRoadmapEnrollment } from "@/lib/roadmap-notifications";
 import { LearningProgress, Order, Roadmap } from "@/models";
 
 type RouteContext = { params: Promise<{ id: string }> };
@@ -65,6 +66,8 @@ export async function POST(_request: Request, { params }: RouteContext) {
       },
       { new: true, upsert: true, setDefaultsOnInsert: true },
     );
+
+    await notifyRoadmapEnrollment({ userId, roadmapId: roadmap._id });
 
     return NextResponse.json({
       success: true,

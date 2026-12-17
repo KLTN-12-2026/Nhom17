@@ -30,12 +30,14 @@ export default async function ProfilePage({ role }: ProfilePageProps) {
 
   await connectDB();
   const profile = await User.findById(user.id)
-    .select("name email phone_number date_of_birth school_name role createdAt")
+    .select("name email phone_number date_of_birth school_name avatar_url role createdAt +password")
     .lean();
 
   if (!profile) {
     redirect("/unauthorized");
   }
+
+  const hasPassword = Boolean(profile.password);
 
   const specializationData =
     role === "instructor"
@@ -53,6 +55,8 @@ export default async function ProfilePage({ role }: ProfilePageProps) {
         email={profile.email}
         phoneNumber={profile.phone_number ?? ""}
         schoolName={profile.school_name ?? ""}
+        avatarUrl={profile.avatar_url ?? ""}
+        hasPassword={hasPassword}
         dateOfBirth={
           profile.date_of_birth
             ? new Date(profile.date_of_birth).toISOString().slice(0, 10)

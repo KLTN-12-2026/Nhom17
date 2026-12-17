@@ -4,6 +4,7 @@ import { z } from "zod";
 import { checkApiAuthorization } from "@/lib/auth-guards";
 import { connectDB } from "@/lib/db";
 import { ensureLearningProgressForOrder } from "@/lib/admin-orders";
+import { notifyRoadmapEnrollment } from "@/lib/roadmap-notifications";
 import { Order } from "@/models";
 
 const patchOrderSchema = z.object({
@@ -50,6 +51,12 @@ export async function PATCH(
         await order.save();
       }
       await ensureLearningProgressForOrder(order.user_id, order.roadmap_id);
+      await notifyRoadmapEnrollment({
+        userId: order.user_id,
+        roadmapId: order.roadmap_id,
+        orderCode: order.order_code,
+        amount: order.amount,
+      });
 
       return NextResponse.json({
         success: true,

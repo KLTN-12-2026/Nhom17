@@ -9,7 +9,7 @@ import {
   getRoadmapContents,
   getRoadmapStages,
 } from "@/lib/roadmaps";
-import { Exam, ExamRoom, LearningProgress, Order, Roadmap, Subject, Topic } from "@/models";
+import { Exam, ExamAttempt, ExamRoom, LearningProgress, Order, Roadmap, Subject, Topic } from "@/models";
 import { CHAPTER_LOCKED_MESSAGE, getChapterProgress, recordChapterProgress } from "@/lib/roadmap-chapters";
 
 type RouteContext = { params: Promise<{ id: string }> };
@@ -223,6 +223,78 @@ export async function GET(_request: Request, { params }: RouteContext) {
       .select("_id room_code exam_id start_time end_time status")
       .lean();
 
+    // Bảng xếp hạng học viên trong lộ trình (PB24 — ẩn email/SĐT)
+    const [allEnrollments, roadmapAttempts] = await Promise.all([
+      LearningProgress.find({ roadmap_id: roadmap._id })
+        .select("user_id completion_percentage updatedAt")
+        .populate("user_id", "name")
+        .lean(),
+      ExamAttempt.find({
+        roadmap_id: roadmap._id,
+        status: { $in: ["submitted", "timed_out"] },
+      })
+        .select("user_id score roadmap_exam_snapshot.max_score")
+        .lean(),
+    ]);
+
+    const scoreSumByUser = new Map<string, { sum: number; count: number }>();
+    for (const att of roadmapAttempts) {
+      const uid = String(att.user_id);
+      const maxSc =
+        att.roadmap_exam_snapshot &&
+        typeof att.roadmap_exam_snapshot.max_score === "number" &&
+        att.roadmap_exam_snapshot.max_score > 0
+          ? att.roadmap_exam_snapshot.max_score
+          : 10;
+      const normScore =
+        typeof att.score === "number"
+          ? Math.max(0, Math.min(10, (att.score / maxSc) * 10))
+          : 0;
+      const prev = scoreSumByUser.get(uid) || { sum: 0, count: 0 };
+      prev.sum += normScore;
+      prev.count += 1;
+      scoreSumByUser.set(uid, prev);
+    }
+
+    const leaderboard = allEnrollments
+      .map((entry) => {
+        const uObj = entry.user_id as {
+          _id?: mongoose.Types.ObjectId;
+          name?: string;
+        } | null;
+        const uid = uObj?._id ? String(uObj._id) : String(entry.user_id);
+        const scoreAgg = scoreSumByUser.get(uid);
+        const avgScore =
+          scoreAgg && scoreAgg.count > 0
+            ? Math.round((scoreAgg.sum / scoreAgg.count) * 10) / 10
+            : null;
+        const pct = Math.max(
+          0,
+          Math.min(100, Math.round(Number(entry.completion_percentage) || 0)),
+        );
+        return {
+          uid,
+          student_name: uObj?.name || "Học viên",
+          completion_percentage: pct,
+          avg_score: avgScore,
+          updated_at: entry.updatedAt ? new Date(entry.updatedAt).getTime() : 0,
+        };
+      })
+      .sort(
+        (a, b) =>
+          b.completion_percentage - a.completion_percentage ||
+          (b.avg_score ?? -1) - (a.avg_score ?? -1) ||
+          a.updated_at - b.updated_at,
+      )
+      .slice(0, 10)
+      .map((row, idx) => ({
+        rank: idx + 1,
+        student_name: row.student_name,
+        completion_percentage: row.completion_percentage,
+        avg_score: row.avg_score,
+        is_current_user: row.uid === user.id,
+      }));
+
     return NextResponse.json({
       success: true,
       roadmap: {
@@ -252,6 +324,7 @@ export async function GET(_request: Request, { params }: RouteContext) {
           end_time: room.end_time ? new Date(room.end_time).toISOString() : "",
           status: room.status,
         })),
+        leaderboard,
       },
     });
   } catch (error) {
@@ -350,6 +423,16 @@ export async function POST(request: Request, { params }: RouteContext) {
     if (content.content_type === "lesson") {
       return NextResponse.json(
         { success: false, message: "Tài liệu không cần đánh dấu hoàn thành." },
+        { status: 400 },
+      );
+    }
+    if (content.content_type === "exam") {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            "Đề thi trong lộ trình chỉ được hệ thống tự động ghi nhận hoàn thành khi bạn nộp bài và đạt điểm chuẩn.",
+        },
         { status: 400 },
       );
     }

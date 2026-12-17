@@ -122,11 +122,16 @@ export async function POST(request: Request) {
       );
     }
 
-    const modelName = process.env.GEMINI_QUESTION_MODEL?.trim() || "gemini-3.5-flash-lite";
-    const model = new GoogleGenerativeAI(apiKey).getGenerativeModel({
-      model: modelName,
-      generationConfig: { responseMimeType: "application/json" },
-    });
+    const candidateModels = Array.from(
+      new Set(
+        [
+          process.env.GEMINI_QUESTION_MODEL?.trim(),
+          "gemini-2.5-flash",
+          "gemini-2.5-flash-lite",
+        ].filter(Boolean) as string[],
+      ),
+    );
+    const genAI = new GoogleGenerativeAI(apiKey);
 
     const focusGuides: Record<string, string> = {
       theory: "Tập trung 100% vào định lý, bản chất khái niệm và lý thuyết trọng tâm SGK.",
@@ -164,19 +169,42 @@ is_correct kiểu boolean. Đúng một phương án có is_correct là true.
 Kiểm tra phép tính, đáp án và lời giải trước khi trả kết quả.
 `;
 
-    let responseText: string;
-    try {
-      const result = await model.generateContent(systemPrompt).catch(async (error: unknown) => {
-        if (!(error instanceof GoogleGenerativeAIFetchError) || error.status !== 503) {
-          throw error;
-        }
-        await delay(750);
-        return model.generateContent(systemPrompt);
+    let responseText = "";
+    let lastError: unknown = null;
+    let lastModelName = candidateModels[0] || "gemini-2.5-flash";
+
+    for (const modelName of candidateModels) {
+      lastModelName = modelName;
+      const model = genAI.getGenerativeModel({
+        model: modelName,
+        generationConfig: { responseMimeType: "application/json" },
       });
-      responseText = result.response.text();
-    } catch (error) {
-      const upstreamStatus = error instanceof GoogleGenerativeAIFetchError ? error.status : undefined;
-      console.warn("Gemini question generation failed", { model: modelName, status: upstreamStatus });
+
+      try {
+        const result = await model.generateContent(systemPrompt).catch(async (error: unknown) => {
+          if (!(error instanceof GoogleGenerativeAIFetchError) || error.status !== 503) {
+            throw error;
+          }
+          await delay(750);
+          return model.generateContent(systemPrompt);
+        });
+        responseText = result.response.text();
+        lastError = null;
+        break;
+      } catch (error) {
+        lastError = error;
+        const upstreamStatus = error instanceof GoogleGenerativeAIFetchError ? error.status : undefined;
+        if (upstreamStatus === 404) {
+          console.warn("Gemini question model 404, trying fallback", { model: modelName });
+          continue;
+        }
+        break;
+      }
+    }
+
+    if (lastError) {
+      const upstreamStatus = lastError instanceof GoogleGenerativeAIFetchError ? lastError.status : undefined;
+      console.warn("Gemini question generation failed", { model: lastModelName, status: upstreamStatus });
       if (upstreamStatus === 503) {
         return NextResponse.json(
           { success: false, message: "Dịch vụ Gemini đang tạm thời không khả dụng. Vui lòng thử lại sau." },

@@ -43,6 +43,14 @@ interface UpcomingRoom {
   status: string;
 }
 
+interface LeaderboardEntry {
+  rank: number;
+  student_name: string;
+  completion_percentage: number;
+  avg_score: number | null;
+  is_current_user: boolean;
+}
+
 interface RoadmapDetailData {
   _id: string;
   title: string;
@@ -59,6 +67,7 @@ interface RoadmapDetailData {
   completed_content_count?: number;
   chapter_unlocking?: boolean;
   upcoming_rooms?: UpcomingRoom[];
+  leaderboard?: LeaderboardEntry[];
 }
 
 interface AccessError {
@@ -167,6 +176,7 @@ export default function StudentRoadmapDetail({
       if (!response.ok || !data.success) {
         throw new Error(data.message || "Không thể tham gia lộ trình.");
       }
+      window.dispatchEvent(new Event("pqp:notifications-updated"));
       setAccessError(null);
       setLoading(true);
       setReloadKey((key) => key + 1);
@@ -592,7 +602,9 @@ export default function StudentRoadmapDetail({
                 <div className="border-b border-slate-100 bg-slate-50/80 px-5 py-3.5 dark:border-slate-800 dark:bg-slate-800/40">
                   <div className="flex items-center justify-between gap-2">
                     <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                      {roadmap.chapter_unlocking ? "Chương" : "Giai đoạn"} {stageIdx + 1}: {stage.stage_title}
+                      {/^(giai đoạn|chương)\s*\d+/i.test(stage.stage_title.trim())
+                        ? stage.stage_title
+                        : `${roadmap.chapter_unlocking ? "Chương" : "Giai đoạn"} ${stageIdx + 1}: ${stage.stage_title}`}
                     </h4>
                     <span className="text-xs font-medium text-slate-500">
                       {stage.locked ? "Đang khóa" : stage.completed ? "Đã hoàn thành" : `${stage.contents.length} nội dung`}
@@ -736,6 +748,76 @@ export default function StudentRoadmapDetail({
           )}
         </div>
       </section>
+
+      {roadmap.leaderboard && roadmap.leaderboard.length > 0 && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                Bảng Xếp Hạng Học Viên Trong Lộ Trình
+              </h3>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Top {roadmap.leaderboard.length} học viên có tiến độ hoàn thành và điểm trung bình cao nhất
+              </p>
+            </div>
+          </div>
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {roadmap.leaderboard.map((entry) => {
+              const medal =
+                entry.rank === 1
+                  ? "🥇"
+                  : entry.rank === 2
+                    ? "🥈"
+                    : entry.rank === 3
+                      ? "🥉"
+                      : `#${entry.rank}`;
+              return (
+                <div
+                  key={`${entry.rank}-${entry.student_name}`}
+                  className={`flex flex-wrap items-center justify-between gap-3 py-3 px-3 rounded-xl ${
+                    entry.is_current_user
+                      ? "bg-indigo-50/70 dark:bg-indigo-950/30"
+                      : ""
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-8 text-center text-sm font-black text-slate-600 dark:text-slate-300 shrink-0">
+                      {medal}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
+                        {entry.student_name}
+                        {entry.is_current_user && (
+                          <span className="ml-2 rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                            Bạn
+                          </span>
+                        )}
+                      </p>
+                      <div className="mt-1 flex items-center gap-2">
+                        <div className="h-1.5 w-28 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                          <div
+                            className="h-full rounded-full bg-indigo-600"
+                            style={{ width: `${entry.completion_percentage}%` }}
+                          />
+                        </div>
+                        <span className="text-[11px] font-medium text-slate-500">
+                          {entry.completion_percentage}% hoàn thành
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                      {entry.avg_score !== null ? `${entry.avg_score} / 10` : "Chưa có điểm"}
+                    </span>
+                    <p className="text-[10px] text-slate-400">Điểm TB bài thi</p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
       {activeExam && (
         <RoadmapExamRunner
           key={activeExam.contentId}

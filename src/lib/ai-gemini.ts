@@ -1,10 +1,9 @@
 import { GoogleGenerativeAI, type GenerationConfig } from "@google/generative-ai";
 
 const DEFAULT_FALLBACK_MODELS = [
-  "gemini-3.8-flash",
-  "gemini-3.5-flash",
-  "gemini-3-flash-preview",
   "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
+  "gemini-2.0-flash",
 ];
 
 /**
@@ -22,7 +21,7 @@ export function getGeminiCandidateModels(): string[] {
  * Lấy tên model chính cho các luồng chat có tool/function calling
  */
 export function getDefaultGeminiModel(): string {
-  return process.env.GEMINI_MODEL?.trim() || "gemini-3.8-flash";
+  return process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
 }
 
 /**

@@ -264,6 +264,38 @@ export default function PracticeHistoryView() {
       });
   }, [historyList, searchQuery, typeFilter, subjectFilter, scoreFilter, sortBy]);
 
+  const chartPoints = useMemo(() => {
+    return [...filteredHistory]
+      .sort(
+        (a, b) =>
+          new Date(a.submit_time || a.created_at).getTime() -
+          new Date(b.submit_time || b.created_at).getTime(),
+      )
+      .slice(-15)
+      .map((item) => {
+        const rawScore = item.normalized_score_10 ?? item.score ?? 0;
+        const clampedScore = Math.max(0, Math.min(10, Number(rawScore) || 0));
+        const dateObj = new Date(item.submit_time || item.created_at);
+        const dateLabel = Number.isNaN(dateObj.getTime())
+          ? ""
+          : dateObj.toLocaleDateString("vi-VN", {
+              day: "2-digit",
+              month: "2-digit",
+            });
+        return {
+          id: item._id,
+          title: item.practice_title || item.topic_name || "Bài luyện tập",
+          score: Math.round(clampedScore * 10) / 10,
+          dateLabel,
+        };
+      });
+  }, [filteredHistory]);
+
+  const chartTrendDelta =
+    chartPoints.length >= 2
+      ? Math.round((chartPoints[chartPoints.length - 1].score - chartPoints[0].score) * 10) / 10
+      : 0;
+
   return (
     <div className="space-y-6">
       {/* 1. Thống Kê Tổng Quan */}
@@ -338,6 +370,167 @@ export default function PracticeHistoryView() {
           </div>
         </div>
       )}
+
+      {/* 1.5. Biểu Đồ Tiến Bộ Điểm Số (PB16) */}
+      {chartPoints.length >= 2 ? (
+        <section className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                Biểu Đồ Tiến Bộ Điểm Số ({chartPoints.length} lần gần nhất)
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Quy đổi chuẩn theo thang điểm 10 để theo dõi xu hướng học tập qua các lần làm bài
+              </p>
+            </div>
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold ${
+                chartTrendDelta > 0
+                  ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+                  : chartTrendDelta < 0
+                    ? "bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300"
+                    : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+              }`}
+            >
+              {chartTrendDelta > 0
+                ? `↑ +${chartTrendDelta} điểm`
+                : chartTrendDelta < 0
+                  ? `↓ ${chartTrendDelta} điểm`
+                  : "→ Ổn định"}
+            </span>
+          </div>
+
+          {(() => {
+            const width = 680;
+            const height = 210;
+            const padLeft = 38;
+            const padRight = 22;
+            const padTop = 20;
+            const padBottom = 34;
+            const plotW = width - padLeft - padRight;
+            const plotH = height - padTop - padBottom;
+
+            const coords = chartPoints.map((pt, index) => {
+              const x =
+                chartPoints.length === 1
+                  ? padLeft + plotW / 2
+                  : padLeft + (index / (chartPoints.length - 1)) * plotW;
+              const y = padTop + plotH - (pt.score / 10) * plotH;
+              return { ...pt, x, y };
+            });
+
+            const linePath = coords
+              .map((c, idx) => `${idx === 0 ? "M" : "L"} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`)
+              .join(" ");
+            const areaPath = `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${(padTop + plotH).toFixed(1)} L ${coords[0].x.toFixed(1)} ${(padTop + plotH).toFixed(1)} Z`;
+
+            return (
+              <div className="w-full overflow-x-auto">
+                <svg
+                  viewBox={`0 0 ${width} ${height}`}
+                  className="w-full min-w-[460px] h-52"
+                  role="img"
+                  aria-label="Biểu đồ tiến bộ điểm số qua các lần luyện tập"
+                >
+                  <defs>
+                    <linearGradient id="practiceScoreArea" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#6366f1" stopOpacity="0.28" />
+                      <stop offset="100%" stopColor="#6366f1" stopOpacity="0.02" />
+                    </linearGradient>
+                  </defs>
+
+                  {[0, 2.5, 5, 7.5, 10].map((tick) => {
+                    const y = padTop + plotH - (tick / 10) * plotH;
+                    return (
+                      <g key={tick}>
+                        <line
+                          x1={padLeft}
+                          y1={y}
+                          x2={width - padRight}
+                          y2={y}
+                          stroke="currentColor"
+                          className="text-slate-200 dark:text-slate-800"
+                          strokeDasharray={tick === 0 ? undefined : "3 3"}
+                        />
+                        <text
+                          x={padLeft - 8}
+                          y={y + 3.5}
+                          textAnchor="end"
+                          className="fill-slate-400 text-[10px]"
+                        >
+                          {tick}
+                        </text>
+                      </g>
+                    );
+                  })}
+
+                  <path d={areaPath} fill="url(#practiceScoreArea)" />
+                  <path
+                    d={linePath}
+                    fill="none"
+                    stroke="#6366f1"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+
+                  {coords.map((pt, idx) => {
+                    const dotColor =
+                      pt.score >= 8
+                        ? "#10b981"
+                        : pt.score >= 5
+                          ? "#f59e0b"
+                          : "#f43f5e";
+                    const showLabel =
+                      coords.length <= 10 ||
+                      idx === 0 ||
+                      idx === coords.length - 1 ||
+                      idx % 2 === 0;
+                    return (
+                      <g key={pt.id}>
+                        <circle
+                          cx={pt.x}
+                          cy={pt.y}
+                          r="4.5"
+                          fill={dotColor}
+                          stroke="#ffffff"
+                          strokeWidth="2"
+                        >
+                          <title>{`${pt.title} — ${pt.score}/10 (${pt.dateLabel})`}</title>
+                        </circle>
+                        {coords.length <= 12 && (
+                          <text
+                            x={pt.x}
+                            y={Math.max(12, pt.y - 9)}
+                            textAnchor="middle"
+                            className="fill-slate-700 dark:fill-slate-200 text-[10px] font-bold"
+                          >
+                            {pt.score}
+                          </text>
+                        )}
+                        {showLabel && (
+                          <text
+                            x={pt.x}
+                            y={height - 10}
+                            textAnchor="middle"
+                            className="fill-slate-400 text-[10px]"
+                          >
+                            {pt.dateLabel}
+                          </text>
+                        )}
+                      </g>
+                    );
+                  })}
+                </svg>
+              </div>
+            );
+          })()}
+        </section>
+      ) : chartPoints.length === 1 ? (
+        <div className="bg-white dark:bg-slate-900 border border-dashed border-slate-200 dark:border-slate-800 rounded-2xl px-5 py-3.5 text-xs text-slate-500 dark:text-slate-400">
+          Hoàn thành thêm ít nhất 1 bài luyện tập nữa để hệ thống vẽ biểu đồ tiến bộ điểm số của bạn.
+        </div>
+      ) : null}
 
       {/* 2. Thanh Công Cụ Tìm Kiếm & Bộ Lọc Nâng Cao */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">

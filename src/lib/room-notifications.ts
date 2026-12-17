@@ -110,6 +110,13 @@ export async function syncRoomNotifications(targetUserId?: string) {
     .select("room_code exam_id start_time end_time invited_students roadmap_id status")
     .lean();
 
+  const targetObjId =
+    targetUserId && mongoose.Types.ObjectId.isValid(targetUserId)
+      ? new mongoose.Types.ObjectId(targetUserId)
+      : null;
+
+  const bulkOps: Array<Parameters<typeof Notification.bulkWrite>[0][number]> = [];
+
   for (const room of rooms) {
     if (!room.start_time || !room.end_time) continue;
     const startMs = new Date(room.start_time).getTime();
@@ -119,78 +126,56 @@ export async function syncRoomNotifications(targetUserId?: string) {
     const scheduleTag = String(startMs);
     const actionUrl = `/student/join-room?code=${encodeURIComponent(room.room_code)}`;
 
-    const recipients = await getRoomRecipientIds(room);
+    // Khi đồng bộ cho 1 user cụ thể, query trên đã lọc sẵn phòng mà user thuộc invited_students hoặc roadmap_id
+    const recipients = targetObjId ? [targetObjId] : await getRoomRecipientIds(room);
 
     for (const studentId of recipients) {
-      if (targetUserId && String(studentId) !== String(targetUserId)) {
-        continue;
+      let type: "room_opened" | "room_reminder_15m" | "room_scheduled" | null = null;
+      let title = "";
+      let message = "";
+
+      if ((nowMs >= startMs || room.status === "in_progress") && nowMs < endMs) {
+        type = "room_opened";
+        title = `Phòng thi đã mở: ${examTitle}`;
+        message = `Phòng thi ${room.room_code} đã bắt đầu. Bấm "Vào phòng" để làm bài trước ${formatVietnamTime(new Date(endMs))}.`;
+      } else if (nowMs >= startMs - 15 * 60 * 1000 && nowMs < startMs) {
+        type = "room_reminder_15m";
+        title = `Sắp đến giờ thi: ${examTitle}`;
+        message = `Phòng thi ${room.room_code} sẽ mở lúc ${formatVietnamTime(new Date(startMs))}. Hãy chuẩn bị sẵn sàng.`;
+      } else if (nowMs < startMs - 15 * 60 * 1000) {
+        type = "room_scheduled";
+        title = `Lịch thi mới: ${examTitle}`;
+        message = `Phòng thi ${room.room_code} dự kiến mở lúc ${formatVietnamTime(new Date(startMs))}.`;
       }
 
-      // 1. Báo lúc phòng mở (hoặc khi giáo viên bấm Phát đề sớm)
-      if ((nowMs >= startMs || room.status === "in_progress") && nowMs < endMs) {
-        const dedupKey = `${room._id}_${studentId}_room_opened_${scheduleTag}`;
-        await Notification.updateOne(
-          { dedup_key: dedupKey },
-          {
+      if (!type) continue;
+
+      const dedupKey = `${room._id}_${studentId}_${type}_${scheduleTag}`;
+      bulkOps.push({
+        updateOne: {
+          filter: { dedup_key: dedupKey },
+          update: {
             $setOnInsert: {
               user_id: studentId,
               room_id: room._id,
               room_code: room.room_code,
-              type: "room_opened",
-              title: `Phòng thi đã mở: ${examTitle}`,
-              message: `Phòng thi ${room.room_code} đã bắt đầu. Bấm "Vào phòng" để làm bài trước ${formatVietnamTime(new Date(endMs))}.`,
+              type,
+              title,
+              message,
               action_url: actionUrl,
               is_read: false,
               is_cancelled: false,
               dedup_key: dedupKey,
             },
           },
-          { upsert: true }
-        );
-      } else if (nowMs >= startMs - 15 * 60 * 1000 && nowMs < startMs) {
-        // 2. Nhắc trước 15 phút
-        const dedupKey = `${room._id}_${studentId}_room_reminder_15m_${scheduleTag}`;
-        await Notification.updateOne(
-          { dedup_key: dedupKey },
-          {
-            $setOnInsert: {
-              user_id: studentId,
-              room_id: room._id,
-              room_code: room.room_code,
-              type: "room_reminder_15m",
-              title: `Sắp đến giờ thi: ${examTitle}`,
-              message: `Phòng thi ${room.room_code} sẽ mở lúc ${formatVietnamTime(new Date(startMs))}. Hãy chuẩn bị sẵn sàng.`,
-              action_url: actionUrl,
-              is_read: false,
-              is_cancelled: false,
-              dedup_key: dedupKey,
-            },
-          },
-          { upsert: true }
-        );
-      } else if (nowMs < startMs - 15 * 60 * 1000) {
-        // 3. Thông báo lịch thi mới khi còn > 15 phút
-        const dedupKey = `${room._id}_${studentId}_room_scheduled_${scheduleTag}`;
-        await Notification.updateOne(
-          { dedup_key: dedupKey },
-          {
-            $setOnInsert: {
-              user_id: studentId,
-              room_id: room._id,
-              room_code: room.room_code,
-              type: "room_scheduled",
-              title: `Lịch thi mới: ${examTitle}`,
-              message: `Phòng thi ${room.room_code} dự kiến mở lúc ${formatVietnamTime(new Date(startMs))}.`,
-              action_url: actionUrl,
-              is_read: false,
-              is_cancelled: false,
-              dedup_key: dedupKey,
-            },
-          },
-          { upsert: true }
-        );
-      }
+          upsert: true,
+        },
+      });
     }
+  }
+
+  if (bulkOps.length > 0) {
+    await Notification.bulkWrite(bulkOps, { ordered: false });
   }
 }
 

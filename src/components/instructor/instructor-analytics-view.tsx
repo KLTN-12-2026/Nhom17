@@ -4,6 +4,51 @@ import React, { useState, useMemo } from "react";
 import Link from "next/link";
 import * as XLSX from "xlsx";
 import ExamAiAnalyticsModal from "@/components/exams/exam-ai-analytics-modal";
+import MathText from "@/components/common/math-text";
+
+export interface IQuestionStatItem {
+  question_id: string;
+  order: number;
+  content: string;
+  difficulty_level: string;
+  total_answered: number;
+  correct_count: number;
+  wrong_count: number;
+  correct_rate: number;
+  wrong_rate: number;
+}
+
+interface IStudentAttemptDetail {
+  attempt_id: string;
+  student_name: string;
+  student_email: string;
+  room_code: string;
+  exam_title: string;
+  score: number;
+  max_score: number;
+  total_correct: number;
+  total_wrong: number;
+  duration_seconds: number;
+  status: string;
+  submit_time: string;
+  violation_count: number;
+  items: Array<{
+    order: number;
+    question_id: string;
+    content: string;
+    difficulty_level: string;
+    explanation: string;
+    options: Array<{
+      _id: string;
+      option_label: string;
+      content: string;
+      is_correct: boolean;
+    }>;
+    selected_option_id: string | null;
+    is_correct: boolean;
+    answered: boolean;
+  }>;
+}
 
 export interface IExamSubmissionRow {
   attempt_id: string;
@@ -36,6 +81,7 @@ export interface IRoomAnalyticsItem {
   lowest_score: number;
   pass_rate: number;
   submissions: IExamSubmissionRow[];
+  question_stats?: IQuestionStatItem[];
 }
 
 function formatVnDate(iso?: string): string {
@@ -61,6 +107,34 @@ export default function InstructorAnalyticsView({
   const [selectedExamFilter, setSelectedExamFilter] = useState("all");
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
   const [openAiModal, setOpenAiModal] = useState(false);
+  const [questionSortMode, setQuestionSortMode] = useState<"order" | "hardest">("order");
+  const [attemptDetail, setAttemptDetail] = useState<IStudentAttemptDetail | null>(null);
+  const [attemptDetailLoading, setAttemptDetailLoading] = useState(false);
+  const [attemptDetailError, setAttemptDetailError] = useState("");
+  const [attemptModalOpen, setAttemptModalOpen] = useState(false);
+
+  const handleOpenAttemptDetail = async (attemptId: string) => {
+    setAttemptModalOpen(true);
+    setAttemptDetail(null);
+    setAttemptDetailError("");
+    setAttemptDetailLoading(true);
+    try {
+      const res = await fetch(`/api/instructor/analytics/attempt/${attemptId}`, {
+        cache: "no-store",
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success || !data.attempt) {
+        throw new Error(data.message || "Không thể tải chi tiết bài làm.");
+      }
+      setAttemptDetail(data.attempt as IStudentAttemptDetail);
+    } catch (err) {
+      setAttemptDetailError(
+        err instanceof Error ? err.message : "Đã xảy ra lỗi khi tải bài làm.",
+      );
+    } finally {
+      setAttemptDetailLoading(false);
+    }
+  };
 
   const examOptions = useMemo(() => {
     const map = new Map<string, string>();
@@ -323,7 +397,8 @@ export default function InstructorAnalyticsView({
                       <th className="pb-2.5 pr-3">Thí sinh</th>
                       <th className="pb-2.5 pr-3">Đúng / Sai</th>
                       <th className="pb-2.5 pr-3">Điểm</th>
-                      <th className="pb-2.5 text-right">Nộp lúc</th>
+                      <th className="pb-2.5 pr-3 text-right">Nộp lúc</th>
+                      <th className="pb-2.5 text-right">Chi tiết</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
@@ -354,8 +429,17 @@ export default function InstructorAnalyticsView({
                             </span>
                           )}
                         </td>
-                        <td className="py-2.5 text-right text-slate-500 text-[11px]">
+                        <td className="py-2.5 pr-3 text-right text-slate-500 text-[11px]">
                           {formatVnDate(sub.submit_time)}
+                        </td>
+                        <td className="py-2.5 text-right">
+                          <button
+                            type="button"
+                            onClick={() => void handleOpenAttemptDetail(sub.attempt_id)}
+                            className="px-2.5 py-1 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 text-[11px] font-semibold transition cursor-pointer"
+                          >
+                            Xem bài làm
+                          </button>
                         </td>
                       </tr>
                     ))}
@@ -365,6 +449,232 @@ export default function InstructorAnalyticsView({
             )}
           </div>
         </div>
+
+        {/* Thống kê tỷ lệ đúng/sai theo từng câu hỏi (PB13) */}
+        {selectedRoom.question_stats && selectedRoom.question_stats.length > 0 && (
+          <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Thống Kê Tỷ Lệ Đúng / Sai Theo Từng Câu Hỏi ({selectedRoom.question_stats.length} câu)
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Giúp nhận diện nhanh các câu hỏi nhiều học viên làm sai để củng cố kiến thức
+                </p>
+              </div>
+              <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-0.5 text-[11px] font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setQuestionSortMode("order")}
+                  className={`px-2.5 py-1 rounded-md transition cursor-pointer ${
+                    questionSortMode === "order"
+                      ? "bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs"
+                      : "text-slate-500 hover:text-slate-800 dark:text-slate-300"
+                  }`}
+                >
+                  Theo thứ tự đề
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setQuestionSortMode("hardest")}
+                  className={`px-2.5 py-1 rounded-md transition cursor-pointer ${
+                    questionSortMode === "hardest"
+                      ? "bg-rose-600 text-white shadow-2xs"
+                      : "text-slate-500 hover:text-slate-800 dark:text-slate-300"
+                  }`}
+                >
+                  Sai nhiều nhất
+                </button>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-100 dark:border-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    <th className="pb-2.5 pr-3 w-16">Câu</th>
+                    <th className="pb-2.5 pr-3">Nội dung câu hỏi</th>
+                    <th className="pb-2.5 pr-3 w-28">Đúng / Sai</th>
+                    <th className="pb-2.5 w-48">Tỷ lệ chính xác</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                  {[...selectedRoom.question_stats]
+                    .sort((a, b) =>
+                      questionSortMode === "hardest"
+                        ? b.wrong_rate - a.wrong_rate || b.wrong_count - a.wrong_count
+                        : a.order - b.order,
+                    )
+                    .map((q) => (
+                      <tr key={q.question_id}>
+                        <td className="py-3 pr-3 align-top font-bold text-slate-700 dark:text-slate-200">
+                          Câu {q.order}
+                        </td>
+                        <td className="py-3 pr-3 align-top text-slate-800 dark:text-slate-200 max-w-md">
+                          <div className="line-clamp-2">
+                            <MathText text={q.content} />
+                          </div>
+                        </td>
+                        <td className="py-3 pr-3 align-top font-medium whitespace-nowrap">
+                          {q.total_answered > 0 ? (
+                            <>
+                              <span className="text-emerald-600 dark:text-emerald-400">
+                                {q.correct_count} đúng
+                              </span>
+                              {" / "}
+                              <span className="text-rose-600 dark:text-rose-400">
+                                {q.wrong_count} sai
+                              </span>
+                            </>
+                          ) : (
+                            <span className="text-slate-400">Chưa có lượt làm</span>
+                          )}
+                        </td>
+                        <td className="py-3 align-top">
+                          <div className="flex items-center justify-between text-[11px] font-semibold mb-1">
+                            <span className="text-emerald-600 dark:text-emerald-400">
+                              Đúng {q.correct_rate}%
+                            </span>
+                            <span className="text-rose-600 dark:text-rose-400">
+                              Sai {q.wrong_rate}%
+                            </span>
+                          </div>
+                          <div className="w-full h-2 rounded-full bg-rose-100 dark:bg-rose-950/40 overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-emerald-500"
+                              style={{ width: `${q.correct_rate}%` }}
+                            />
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* Modal xem chi tiết bài làm của thí sinh (PB13) */}
+        {attemptModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs">
+            <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl">
+              <div className="flex items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 px-5 py-4">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                    {attemptDetail
+                      ? `Bài làm của ${attemptDetail.student_name}`
+                      : "Chi tiết bài làm thí sinh"}
+                  </h3>
+                  {attemptDetail && (
+                    <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                      {attemptDetail.student_email} • Điểm: {attemptDetail.score}/{attemptDetail.max_score} • Đúng {attemptDetail.total_correct} / Sai {attemptDetail.total_wrong}
+                      {attemptDetail.violation_count > 0
+                        ? ` • ${attemptDetail.violation_count} cảnh báo giám sát`
+                        : ""}
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAttemptModalOpen(false)}
+                  aria-label="Đóng chi tiết bài làm"
+                  className="rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-5 space-y-4">
+                {attemptDetailLoading ? (
+                  <div className="py-12 text-center text-xs text-slate-500">
+                    Đang tải chi tiết bài làm...
+                  </div>
+                ) : attemptDetailError ? (
+                  <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+                    {attemptDetailError}
+                  </div>
+                ) : attemptDetail ? (
+                  attemptDetail.items.map((item) => (
+                    <div
+                      key={item.question_id}
+                      className={`rounded-xl border p-4 space-y-3 ${
+                        item.is_correct
+                          ? "border-emerald-200/80 bg-emerald-50/30 dark:border-emerald-900/50 dark:bg-emerald-950/10"
+                          : "border-rose-200/80 bg-rose-50/30 dark:border-rose-900/50 dark:bg-rose-950/10"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="text-xs font-semibold text-slate-900 dark:text-white leading-relaxed">
+                          <span className="font-bold text-indigo-600 dark:text-indigo-400 mr-1.5">
+                            Câu {item.order}:
+                          </span>
+                          <MathText text={item.content} />
+                        </div>
+                        <span
+                          className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                            item.is_correct
+                              ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+                              : item.answered
+                                ? "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300"
+                                : "bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                          }`}
+                        >
+                          {item.is_correct
+                            ? "Đúng"
+                            : item.answered
+                              ? "Sai"
+                              : "Bỏ trống"}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {item.options.map((opt) => {
+                          const isSelected = item.selected_option_id === opt._id;
+                          let optStyle =
+                            "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300";
+                          if (opt.is_correct) {
+                            optStyle =
+                              "border-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200 font-semibold";
+                          } else if (isSelected && !opt.is_correct) {
+                            optStyle =
+                              "border-rose-400 bg-rose-50 dark:bg-rose-950/40 text-rose-900 dark:text-rose-200 font-semibold";
+                          }
+                          return (
+                            <div
+                              key={opt._id}
+                              className={`rounded-lg border px-3 py-2 text-xs flex items-start gap-2 ${optStyle}`}
+                            >
+                              <span className="font-bold shrink-0">
+                                {opt.option_label}.
+                              </span>
+                              <div className="flex-1 min-w-0">
+                                <MathText text={opt.content} />
+                              </div>
+                              {isSelected && (
+                                <span className="shrink-0 text-[10px] font-bold uppercase">
+                                  (Đã chọn)
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {item.explanation && (
+                        <div className="rounded-lg bg-slate-100/80 dark:bg-slate-800/70 px-3 py-2 text-[11px] text-slate-600 dark:text-slate-300">
+                          <span className="font-bold text-slate-800 dark:text-slate-100">
+                            Giải thích:{" "}
+                          </span>
+                          <MathText text={item.explanation} />
+                        </div>
+                      )}
+                    </div>
+                  ))
+                ) : null}
+              </div>
+            </div>
+          </div>
+        )}
 
         <ExamAiAnalyticsModal
           isOpen={openAiModal}

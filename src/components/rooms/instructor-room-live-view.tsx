@@ -29,6 +29,7 @@ interface CandidateViolation {
   violation_time: string;
   violation_count: number;
   evidence_detail?: string;
+  has_evidence?: boolean;
   description?: string;
   review_status?: "pending" | "confirmed" | "false_positive";
   reviewed_at?: string | null;
@@ -239,10 +240,10 @@ export default function InstructorRoomLiveView({
 
     loadOnce();
     const interval = setInterval(() => {
-      if (roomStatus !== "finished") {
+      if (roomStatus !== "finished" && (typeof document === "undefined" || !document.hidden)) {
         loadOnce();
       }
-    }, 2000);
+    }, 4000);
 
     return () => {
       ignore = true;
@@ -959,20 +960,55 @@ export default function InstructorRoomLiveView({
                     </p>
 
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      {v.evidence_detail && (
+                      {(v.evidence_detail || v.has_evidence) && (
                         <button
                           type="button"
-                          onClick={() =>
-                            setSelectedEvidence({
-                              candidateName: selectedStudentHistory.studentName,
-                              snapshot: v.evidence_detail || "",
-                              violationType: v.violation_type,
-                              time: v.violation_time,
-                              description:
-                                v.description ||
-                                `Cảnh báo lần ${v.violation_count || i + 1}`,
-                            })
-                          }
+                          onClick={() => {
+                            if (v.evidence_detail) {
+                              setSelectedEvidence({
+                                candidateName: selectedStudentHistory.studentName,
+                                snapshot: v.evidence_detail,
+                                violationType: v.violation_type,
+                                time: v.violation_time,
+                                description:
+                                  v.description ||
+                                  `Cảnh báo lần ${v.violation_count || i + 1}`,
+                              });
+                              return;
+                            }
+                            if (selectedAttempt?.attempt_id && v._id) {
+                              void (async () => {
+                                try {
+                                  const res = await fetch(
+                                    `/api/instructor/rooms/${roomId}?evidenceAttemptId=${encodeURIComponent(
+                                      selectedAttempt.attempt_id
+                                    )}&violationId=${encodeURIComponent(v._id || "")}`,
+                                    { cache: "no-store" }
+                                  );
+                                  const data = (await res.json()) as {
+                                    success?: boolean;
+                                    evidence_detail?: string;
+                                  };
+                                  if (data.success && data.evidence_detail) {
+                                    setSelectedEvidence({
+                                      candidateName:
+                                        selectedStudentHistory.studentName,
+                                      snapshot: data.evidence_detail,
+                                      violationType: v.violation_type,
+                                      time: v.violation_time,
+                                      description:
+                                        v.description ||
+                                        `Cảnh báo lần ${v.violation_count || i + 1}`,
+                                    });
+                                  } else {
+                                    setErrorMsg("Không tìm thấy ảnh bằng chứng cho vi phạm này.");
+                                  }
+                                } catch {
+                                  setErrorMsg("Không thể tải ảnh bằng chứng vi phạm.");
+                                }
+                              })();
+                            }
+                          }}
                           className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold hover:bg-slate-100 transition cursor-pointer shrink-0"
                         >
                           📷 Xem ảnh

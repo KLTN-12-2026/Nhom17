@@ -147,11 +147,27 @@ export default function StudentOrdersView() {
                   </Link>
                 )}
                 {order.status === "completed" && (
+                  <div className="flex items-center gap-2">
+                    <Link
+                      href={`/student/orders/${order.id}`}
+                      className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                    >
+                      Chi tiết
+                    </Link>
+                    <Link
+                      href={`/student/roadmaps/${order.roadmap_id}`}
+                      className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-300"
+                    >
+                      Vào học →
+                    </Link>
+                  </div>
+                )}
+                {(order.status === "failed" || order.status === "cancelled") && (
                   <Link
-                    href={`/student/roadmaps/${order.roadmap_id}`}
-                    className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-300"
+                    href={`/student/orders/${order.id}`}
+                    className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                   >
-                    Vào học →
+                    Xem đơn
                   </Link>
                 )}
               </div>

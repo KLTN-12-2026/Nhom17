@@ -190,11 +190,8 @@ export async function POST(
             : null;
         const idx = idxMap.get(ans.question_id);
         if (idx !== undefined) {
-          // Không ghi đè nếu trong DB đã có lựa chọn mới hơn mà client chưa có
-          if (optId !== null || !attempt.answers[idx].selected_option_id) {
-            attempt.answers[idx].selected_option_id = optId;
-            attempt.answers[idx].answered_at = now;
-          }
+          attempt.answers[idx].selected_option_id = optId;
+          attempt.answers[idx].answered_at = now;
         } else {
           attempt.answers.push({
             question_id: new mongoose.Types.ObjectId(ans.question_id),

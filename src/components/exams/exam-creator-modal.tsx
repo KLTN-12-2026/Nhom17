@@ -702,11 +702,15 @@ function ExamCreatorContent({
     (questions: ExamQuestionEntry[], targetMax: number = maxScore): ExamQuestionEntry[] => {
       const count = questions.length;
       if (count === 0) return [];
-      const baseScore = parseFloat((targetMax / count).toFixed(2));
+      const baseScore = Math.floor((targetMax / count) * 100) / 100;
+      const lastScore = Math.max(
+        0,
+        Math.round((targetMax - baseScore * (count - 1)) * 100) / 100
+      );
       return questions.map((q, idx) => ({
         ...q,
         question_order: idx + 1,
-        question_score: baseScore,
+        question_score: idx === count - 1 ? lastScore : baseScore,
       }));
     },
     [maxScore]

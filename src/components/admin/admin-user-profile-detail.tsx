@@ -3,6 +3,7 @@
 import React, { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import MathText from "@/components/common/math-text";
 import SpecializationsReviewPanel, {
   type AdminSpecializationRequestItem,
 } from "@/components/admin/specializations-review-panel";
@@ -404,7 +405,7 @@ export default function AdminUserProfileDetail({
             {recentQuestions.map((q) => (
               <li key={q._id} className="py-3 flex items-start justify-between gap-4 text-xs">
                 <span className="text-slate-800 dark:text-slate-200 line-clamp-2">
-                  {q.content}
+                  <MathText text={q.content} />
                 </span>
                 <span className="shrink-0 text-slate-400">
                   {new Date(q.createdAt).toLocaleDateString("vi-VN")}

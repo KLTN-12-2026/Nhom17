@@ -5,6 +5,7 @@ import { Exam } from "@/models/Exam";
 import { ExamAttempt } from "@/models/ExamAttempt";
 import { Roadmap } from "@/models/Roadmap";
 import { checkApiAuthorization } from "@/lib/auth-guards";
+import { invalidateUserAuthCache } from "@/lib/auth-options";
 import { getInstructorSpecializationsPayload } from "@/lib/specializations";
 import { adminUpdateUserSchema } from "@/lib/validations/auth";
 import { NextResponse } from "next/server";
@@ -236,6 +237,7 @@ export async function PATCH(req: Request, context: RouteContext) {
     if (data.action === "restore") {
       revalidatePath("/admin/users");
     }
+    invalidateUserAuthCache(id);
 
     return NextResponse.json({
       success: true,
@@ -358,6 +360,7 @@ export async function DELETE(_req: Request, context: RouteContext) {
     }
 
     revalidatePath("/admin/users");
+    invalidateUserAuthCache(id);
     return NextResponse.json({
       success: true,
       message: `Đã chuyển tài khoản [${targetUser.name}] vào thùng rác và khóa quyền truy cập!`,

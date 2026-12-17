@@ -150,9 +150,12 @@ export async function POST(request: Request) {
 
     await connectDB();
 
+    const trimmedName = subject_name.trim();
+    const escapedName = trimmedName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
     // Kiểm tra trùng tên môn
     const existing = await Subject.findOne({
-      subject_name: { $regex: new RegExp(`^${subject_name.trim()}$`, "i") },
+      subject_name: { $regex: new RegExp(`^${escapedName}$`, "i") },
     });
     if (existing) {
       return NextResponse.json(

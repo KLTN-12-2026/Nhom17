@@ -5,9 +5,34 @@ import { checkApiAuthorization } from "@/lib/auth-guards";
 import { Notification } from "@/models";
 import { syncRoomNotifications } from "@/lib/room-notifications";
 
+const NOTIFICATION_SYNC_TTL_MS = 60_000;
+const NOTIFICATION_SYNC_MAX_ENTRIES = 2_000;
+
+const globalForNotifSync = globalThis as typeof globalThis & {
+  __NOTIF_LAST_SYNC__?: Map<string, number>;
+};
+
+function shouldSyncUserNotifications(userId: string): boolean {
+  if (!globalForNotifSync.__NOTIF_LAST_SYNC__) {
+    globalForNotifSync.__NOTIF_LAST_SYNC__ = new Map();
+  }
+  const map = globalForNotifSync.__NOTIF_LAST_SYNC__;
+  const now = Date.now();
+  const lastAt = map.get(userId) ?? 0;
+  if (now - lastAt < NOTIFICATION_SYNC_TTL_MS) {
+    return false;
+  }
+  if (map.size >= NOTIFICATION_SYNC_MAX_ENTRIES) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey) map.delete(oldestKey);
+  }
+  map.set(userId, now);
+  return true;
+}
+
 /**
  * GET /api/notifications
- * Đồng bộ lịch nhắc phòng thi của học viên và trả danh sách thông báo chưa bị hủy
+ * Đồng bộ lịch nhắc phòng thi của học viên (throttle 60s) và trả danh sách thông báo chưa bị hủy
  */
 export async function GET() {
   const { user, errorResponse } = await checkApiAuthorization([
@@ -20,7 +45,7 @@ export async function GET() {
   try {
     await connectDB();
 
-    if (user.role === "student") {
+    if (user.role === "student" && shouldSyncUserNotifications(String(user.id))) {
       await syncRoomNotifications(user.id);
     }
 

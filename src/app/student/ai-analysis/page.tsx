@@ -32,11 +32,14 @@ export default async function StudentAiAnalysisPage({ searchParams }: PageProps)
 
   await connectDB();
 
-  // Lấy toàn bộ các bài thi/bài luyện đã nộp (bao gồm tự động thu bài khi hết giờ)
+  // Lấy toàn bộ các bài thi/bài luyện đã nộp (chỉ chọn các trường cần cho thống kê, bỏ violations base64)
   const rawAttempts = await ExamAttempt.find({
     user_id: new mongoose.Types.ObjectId(user.id),
     status: { $in: ["submitted", "timed_out"] },
   })
+    .select(
+      "exam_id practice_title score total_correct total_wrong submit_time createdAt answers.question_id answers.is_correct"
+    )
     .sort({ createdAt: -1 })
     .populate({
       path: "answers.question_id",
@@ -99,7 +102,10 @@ export default async function StudentAiAnalysisPage({ searchParams }: PageProps)
     }
   }
 
-  const averageScore = totalAttempts > 0 ? totalNormalizedScore10 / totalAttempts : 0;
+  const averageScore =
+    totalAttempts > 0
+      ? Math.round((totalNormalizedScore10 / totalAttempts) * 10) / 10
+      : 0;
   const accuracyRate =
     totalQuestions > 0 ? (totalCorrect / totalQuestions) * 100 : 0;
 

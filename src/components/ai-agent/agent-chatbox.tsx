@@ -66,6 +66,10 @@ export default function AgentChatbox({
   const [isToolCalling, setIsToolCalling] = useState<boolean>(false);
   const [toolNameDisplay, setToolNameDisplay] = useState<string>("");
   const [showHistory, setShowHistory] = useState<boolean>(false);
+  const [historySearch, setHistorySearch] = useState<string>("");
+  const [editingConvId, setEditingConvId] = useState<string | null>(null);
+  const [editingTitle, setEditingTitle] = useState<string>("");
+  const [isRenaming, setIsRenaming] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -141,6 +145,48 @@ export default function AgentChatbox({
       inputRef.current.focus();
     }
   };
+
+  // Đổi tên hội thoại
+  const handleStartRename = (e: React.MouseEvent, conv: ConversationItem) => {
+    e.stopPropagation();
+    setEditingConvId(conv._id);
+    setEditingTitle(conv.title || "");
+  };
+
+  const handleSaveRename = async (convId: string) => {
+    const trimmed = editingTitle.trim();
+    if (!trimmed) {
+      setEditingConvId(null);
+      return;
+    }
+    setIsRenaming(true);
+    try {
+      const res = await fetch(`/api/ai-agent/conversations/${convId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: trimmed }),
+      });
+      const data = await res.json();
+      if (data.success && data.conversation) {
+        setConversations((prev) =>
+          prev.map((c) =>
+            c._id === convId ? { ...c, title: data.conversation.title } : c
+          )
+        );
+      }
+    } catch (err) {
+      console.error("Lỗi khi đổi tên hội thoại:", err);
+    } finally {
+      setIsRenaming(false);
+      setEditingConvId(null);
+    }
+  };
+
+  const filteredConversations = conversations.filter((c) => {
+    const q = historySearch.trim().toLowerCase();
+    if (!q) return true;
+    return (c.title || "Cuộc trò chuyện").toLowerCase().includes(q);
+  });
 
   // Xóa hội thoại
   const handleDeleteConversation = async (e: React.MouseEvent, convId: string) => {
@@ -538,53 +584,134 @@ export default function AgentChatbox({
                 : "w-72 z-10"
               }`}
           >
-            <div className="p-3 border-b border-slate-200 dark:border-slate-800 flex justify-between items-center">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
-                Các phiên trò chuyện
-              </span>
-              <button
-                onClick={() => setShowHistory(false)}
-                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1"
-              >
-                ✕
-              </button>
+            <div className="p-3 border-b border-slate-200 dark:border-slate-800 space-y-2">
+              <div className="flex justify-between items-center">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+                  Các phiên trò chuyện
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowHistory(false)}
+                  aria-label="Đóng lịch sử trò chuyện"
+                  className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+              <input
+                type="search"
+                value={historySearch}
+                onChange={(e) => setHistorySearch(e.target.value)}
+                placeholder="Tìm kiếm cuộc trò chuyện..."
+                aria-label="Tìm kiếm cuộc trò chuyện"
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500"
+              />
             </div>
             <div className="flex-1 overflow-y-auto p-2 space-y-1.5 divide-y divide-slate-100 dark:divide-slate-900">
-              {conversations.length === 0 ? (
-                <div className="p-4 text-center text-xs text-slate-500">Chưa có phiên trò chuyện nào trước đây.</div>
+              {filteredConversations.length === 0 ? (
+                <div className="p-4 text-center text-xs text-slate-500">
+                  {conversations.length === 0
+                    ? "Chưa có phiên trò chuyện nào trước đây."
+                    : "Không tìm thấy cuộc trò chuyện phù hợp."}
+                </div>
               ) : (
-                conversations.map((c) => (
+                filteredConversations.map((c) => (
                   <div
                     key={c._id}
-                    onClick={() => selectConversation(c._id)}
+                    onClick={() => {
+                      if (editingConvId !== c._id) {
+                        void selectConversation(c._id);
+                      }
+                    }}
                     className={`group flex items-center justify-between p-2.5 rounded-xl text-left cursor-pointer transition text-xs ${activeConversationId === c._id
                         ? "bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-semibold"
                         : "hover:bg-slate-100 dark:hover:bg-slate-900 text-slate-700 dark:text-slate-300"
                       }`}
                   >
-                    <div className="truncate flex-1 pr-2">
-                      <div className="truncate font-medium">{c.title || "Cuộc trò chuyện"}</div>
-                      <div className="text-[10px] text-slate-400">
-                        {new Date(c.updatedAt).toLocaleDateString("vi-VN", {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </div>
-                    </div>
-                    <button
-                      onClick={(e) => handleDeleteConversation(e, c._id)}
-                      title="Xóa"
-                      className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-rose-500 p-1 rounded transition"
-                    >
-                      <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth="2"
-                          d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                    {editingConvId === c._id ? (
+                      <div
+                        className="flex-1 flex items-center gap-1"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <input
+                          type="text"
+                          value={editingTitle}
+                          onChange={(e) => setEditingTitle(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              void handleSaveRename(c._id);
+                            } else if (e.key === "Escape") {
+                              setEditingConvId(null);
+                            }
+                          }}
+                          maxLength={120}
+                          autoFocus
+                          disabled={isRenaming}
+                          aria-label="Nhập tên mới cho cuộc trò chuyện"
+                          className="min-w-0 flex-1 rounded-md border border-indigo-400 bg-white dark:bg-slate-900 px-2 py-1 text-xs text-slate-900 dark:text-white focus:outline-none"
                         />
-                      </svg>
-                    </button>
+                        <button
+                          type="button"
+                          disabled={isRenaming}
+                          onClick={() => void handleSaveRename(c._id)}
+                          title="Lưu"
+                          className="px-1.5 py-1 rounded bg-indigo-600 text-white text-[10px] font-semibold hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
+                        >
+                          Lưu
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isRenaming}
+                          onClick={() => setEditingConvId(null)}
+                          title="Hủy"
+                          className="px-1.5 py-1 rounded bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-semibold cursor-pointer"
+                        >
+                          Hủy
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="truncate flex-1 pr-2">
+                          <div className="truncate font-medium">{c.title || "Cuộc trò chuyện"}</div>
+                          <div className="text-[10px] text-slate-400">
+                            {new Date(c.updatedAt).toLocaleDateString("vi-VN", {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition">
+                          <button
+                            type="button"
+                            onClick={(e) => handleStartRename(e, c)}
+                            title="Đổi tên"
+                            aria-label="Đổi tên cuộc trò chuyện"
+                            className="text-slate-400 hover:text-indigo-600 p-1 rounded transition cursor-pointer"
+                          >
+                            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15.232 5.232l3.536 3.536M4 20l4.5-1 10.268-10.268a2.5 2.5 0 00-3.536-3.536L4.964 15.464 4 20z" />
+                            </svg>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => handleDeleteConversation(e, c._id)}
+                            title="Xóa"
+                            aria-label="Xóa cuộc trò chuyện"
+                            className="text-slate-400 hover:text-rose-500 p-1 rounded transition cursor-pointer"
+                          >
+                            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                              <path
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                strokeWidth="2"
+                                d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                              />
+                            </svg>
+                          </button>
+                        </div>
+                      </>
+                    )}
                   </div>
                 ))
               )}

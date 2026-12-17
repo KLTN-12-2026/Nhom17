@@ -13,6 +13,21 @@ interface NotificationItem {
   createdAt: string;
 }
 
+function getActionLabel(n: NotificationItem): string {
+  if (n.type === "specialization_reviewed") {
+    return "Xem chuyên môn →";
+  }
+  if (n.type === "roadmap_enrolled") {
+    if (n.action_url?.startsWith("/student/roadmaps/")) {
+      return "Vào học ngay →";
+    }
+    if (n.action_url?.startsWith("/instructor/roadmaps")) {
+      return "Xem lộ trình →";
+    }
+  }
+  return "Vào phòng →";
+}
+
 export default function NotificationBell() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -51,11 +66,24 @@ export default function NotificationBell() {
     };
     fetchInitial();
     const timer = setInterval(() => {
-      fetchInitial();
+      if (!document.hidden) {
+        fetchInitial();
+      }
     }, 30000);
+    const handleNotificationsUpdated = () => {
+      void fetchInitial();
+    };
+    window.addEventListener(
+      "pqp:notifications-updated",
+      handleNotificationsUpdated,
+    );
     return () => {
       ignore = true;
       clearInterval(timer);
+      window.removeEventListener(
+        "pqp:notifications-updated",
+        handleNotificationsUpdated,
+      );
     };
   }, []);
 
@@ -119,7 +147,7 @@ export default function NotificationBell() {
           setOpen(next);
           if (next) loadNotifications();
         }}
-        title="Thông báo lịch thi"
+        title="Thông báo"
         className="relative p-1.5 rounded-md text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800 transition cursor-pointer"
       >
         <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -196,7 +224,7 @@ export default function NotificationBell() {
                         onClick={() => handleOpenRoom(n)}
                         className="px-2.5 py-1 rounded-md bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 text-white text-[11px] font-semibold cursor-pointer transition"
                       >
-                        Vào phòng →
+                        {getActionLabel(n)}
                       </button>
                     )}
                   </div>
