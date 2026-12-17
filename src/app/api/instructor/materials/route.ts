@@ -12,10 +12,7 @@ import { Subject, Topic } from "@/models";
 import { StudyMaterial } from "@/models/StudyMaterial";
 
 export async function POST(request: Request) {
-  const { user, errorResponse } = await checkApiAuthorization([
-    "instructor",
-    "admin",
-  ]);
+  const { user, errorResponse } = await checkApiAuthorization(["instructor"]);
   if (errorResponse || !user) return errorResponse;
 
   let storedFileName = "";

@@ -20,7 +20,8 @@ interface StudentRoadmap {
   completion_percentage: number;
 }
 
-type RoadmapFilter = "all" | "learning" | "free";
+type RoadmapFilter = "all" | "learning" | "free" | "paid";
+type RoadmapSort = "default" | "price_asc" | "price_desc";
 
 function formatPrice(price: number) {
   return price === 0
@@ -35,6 +36,7 @@ export default function StudentRoadmapsView() {
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<RoadmapFilter>("all");
+  const [sortBy, setSortBy] = useState<RoadmapSort>("default");
   const [joiningId, setJoiningId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -66,9 +68,10 @@ export default function StudentRoadmapsView() {
 
   const visibleRoadmaps = useMemo(() => {
     const query = search.trim().toLocaleLowerCase("vi");
-    return roadmaps.filter((roadmap) => {
+    const filtered = roadmaps.filter((roadmap) => {
       if (filter === "learning" && !roadmap.is_enrolled) return false;
       if (filter === "free" && roadmap.price !== 0) return false;
+      if (filter === "paid" && roadmap.price <= 0) return false;
       return (
         !query ||
         roadmap.title.toLocaleLowerCase("vi").includes(query) ||
@@ -77,7 +80,14 @@ export default function StudentRoadmapsView() {
         roadmap.teacher_name.toLocaleLowerCase("vi").includes(query)
       );
     });
-  }, [filter, roadmaps, search]);
+    if (sortBy === "price_asc") {
+      return [...filtered].sort((a, b) => a.price - b.price);
+    }
+    if (sortBy === "price_desc") {
+      return [...filtered].sort((a, b) => b.price - a.price);
+    }
+    return filtered;
+  }, [filter, roadmaps, search, sortBy]);
 
   async function joinRoadmap(roadmap: StudentRoadmap) {
     setJoiningId(roadmap._id);
@@ -91,6 +101,7 @@ export default function StudentRoadmapsView() {
       if (!response.ok || !data.success) {
         throw new Error(data.message || "Không thể tham gia lộ trình.");
       }
+      window.dispatchEvent(new Event("pqp:notifications-updated"));
       router.push(`/student/roadmaps/${roadmap._id}`);
     } catch (cause) {
       setError(
@@ -204,19 +215,20 @@ export default function StudentRoadmapsView() {
               />
               <span className="absolute left-3 top-2 text-slate-400">⌕</span>
             </label>
-            <div className="flex gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
+            <div className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
               {(
                 [
                   ["all", "Tất cả"],
                   ["learning", "Đang học"],
                   ["free", "Miễn phí"],
+                  ["paid", "Trả phí"],
                 ] as const
               ).map(([value, label]) => (
                 <button
                   type="button"
                   key={value}
                   onClick={() => setFilter(value)}
-                  className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                  className={`rounded-md px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                     filter === value
                       ? "bg-white text-indigo-700 shadow-sm dark:bg-slate-700 dark:text-indigo-200"
                       : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white"
@@ -226,6 +238,16 @@ export default function StudentRoadmapsView() {
                 </button>
               ))}
             </div>
+            <select
+              value={sortBy}
+              onChange={(event) => setSortBy(event.target.value as RoadmapSort)}
+              aria-label="Sắp xếp lộ trình theo giá"
+              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 outline-none focus:border-indigo-400 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+            >
+              <option value="default">Sắp xếp: Mặc định</option>
+              <option value="price_asc">Giá: Thấp → Cao</option>
+              <option value="price_desc">Giá: Cao → Thấp</option>
+            </select>
           </div>
         </div>
 

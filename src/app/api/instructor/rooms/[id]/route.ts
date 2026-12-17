@@ -45,7 +45,7 @@ const patchRoomSchema = z.object({
  * Lấy chi tiết phòng thi, danh sách thí sinh và tiến độ làm bài thời gian thực
  */
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { user, errorResponse } = await checkApiAuthorization([
@@ -91,6 +91,42 @@ export async function GET(
       if (specError) return specError;
     }
 
+    // Tải ảnh bằng chứng vi phạm theo yêu cầu (tránh nhồi base64 vào payload poll 4s)
+    const { searchParams } = new URL(request.url);
+    const evidenceAttemptId = searchParams.get("evidenceAttemptId");
+    const violationId = searchParams.get("violationId");
+    if (evidenceAttemptId && violationId) {
+      if (
+        !mongoose.Types.ObjectId.isValid(evidenceAttemptId) ||
+        !mongoose.Types.ObjectId.isValid(violationId)
+      ) {
+        return NextResponse.json(
+          { success: false, message: "ID bằng chứng không hợp lệ" },
+          { status: 400 }
+        );
+      }
+
+      const attemptWithViolation = await ExamAttempt.findOne(
+        {
+          _id: new mongoose.Types.ObjectId(evidenceAttemptId),
+          room_id: roomDoc._id,
+        },
+        {
+          violations: {
+            $elemMatch: { _id: new mongoose.Types.ObjectId(violationId) },
+          },
+        }
+      ).lean();
+
+      const matchedViolation = attemptWithViolation?.violations?.[0] as
+        | { evidence_detail?: string }
+        | undefined;
+      return NextResponse.json({
+        success: true,
+        evidence_detail: matchedViolation?.evidence_detail || "",
+      });
+    }
+
     // Tự động chốt phòng & chấm bài nếu đã quá giờ
     await finalizeRoomAndPendingAttempts(roomDoc);
     // Đánh dấu thí sinh mất kết nối nếu quá 12 giây không có tín hiệu
@@ -114,11 +150,70 @@ export async function GET(
       })
       .lean();
 
-    const attempts = await ExamAttempt.find({ room_id: roomDoc._id })
-      .select(
-        "user_id status score total_correct total_wrong start_time submit_time duration_seconds answers violations"
-      )
-      .lean();
+    interface AggregatedAttemptRow {
+      _id: mongoose.Types.ObjectId;
+      user_id: mongoose.Types.ObjectId;
+      status: string;
+      answered_count: number;
+      total_questions: number;
+      score: number;
+      total_correct: number;
+      total_wrong: number;
+      start_time: Date;
+      submit_time: Date | null;
+      duration_seconds: number;
+      violations_count: number;
+      violations: unknown[];
+    }
+
+    const attempts = await ExamAttempt.aggregate<AggregatedAttemptRow>([
+      { $match: { room_id: roomDoc._id } },
+      {
+        $project: {
+          user_id: 1,
+          status: 1,
+          score: { $ifNull: ["$score", 0] },
+          total_correct: { $ifNull: ["$total_correct", 0] },
+          total_wrong: { $ifNull: ["$total_wrong", 0] },
+          start_time: 1,
+          submit_time: { $ifNull: ["$submit_time", null] },
+          duration_seconds: { $ifNull: ["$duration_seconds", 0] },
+          total_questions: { $size: { $ifNull: ["$answers", []] } },
+          answered_count: {
+            $size: {
+              $filter: {
+                input: { $ifNull: ["$answers", []] },
+                as: "ans",
+                cond: { $ne: [{ $ifNull: ["$$ans.selected_option_id", null] }, null] },
+              },
+            },
+          },
+          violations_count: { $size: { $ifNull: ["$violations", []] } },
+          violations: {
+            $map: {
+              input: { $ifNull: ["$violations", []] },
+              as: "v",
+              in: {
+                _id: "$$v._id",
+                violation_type: "$$v.violation_type",
+                violation_time: "$$v.violation_time",
+                violation_count: "$$v.violation_count",
+                description: "$$v.description",
+                review_status: "$$v.review_status",
+                reviewed_at: "$$v.reviewed_at",
+                reviewed_by: "$$v.reviewed_by",
+                has_evidence: {
+                  $gt: [
+                    { $strLenCP: { $ifNull: ["$$v.evidence_detail", ""] } },
+                    0,
+                  ],
+                },
+              },
+            },
+          },
+        },
+      },
+    ]);
 
     const attemptsByStudent: Record<
       string,
@@ -139,21 +234,18 @@ export async function GET(
     > = {};
 
     for (const att of attempts) {
-      const answeredCount = (att.answers || []).filter(
-        (a: { selected_option_id?: unknown }) => Boolean(a.selected_option_id)
-      ).length;
       attemptsByStudent[String(att.user_id)] = {
         attempt_id: String(att._id),
         status: att.status,
-        answered_count: answeredCount,
-        total_questions: (att.answers || []).length,
-        score: att.score || 0,
-        total_correct: att.total_correct || 0,
-        total_wrong: att.total_wrong || 0,
+        answered_count: att.answered_count,
+        total_questions: att.total_questions,
+        score: att.score,
+        total_correct: att.total_correct,
+        total_wrong: att.total_wrong,
         start_time: att.start_time,
-        submit_time: att.submit_time || null,
-        duration_seconds: att.duration_seconds || 0,
-        violations_count: (att.violations || []).length,
+        submit_time: att.submit_time,
+        duration_seconds: att.duration_seconds,
+        violations_count: att.violations_count,
         violations: att.violations || [],
       };
     }
@@ -276,6 +368,7 @@ export async function PATCH(
       room.end_time = new Date(now.getTime() + durationMs);
       await room.save();
 
+      await cancelRoomNotifications(String(room._id));
       await syncRoomNotifications();
 
       return NextResponse.json({
@@ -301,6 +394,11 @@ export async function PATCH(
         query._id = attemptId;
       } else if (candidateId && mongoose.Types.ObjectId.isValid(candidateId)) {
         query.user_id = candidateId;
+      } else {
+        return NextResponse.json(
+          { success: false, message: "ID thí sinh hoặc bài thi không hợp lệ." },
+          { status: 400 }
+        );
       }
 
       const attempt = await ExamAttempt.findOne(query);

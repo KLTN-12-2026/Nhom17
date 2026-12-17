@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import mongoose from "mongoose";
 import { getCurrentUser } from "@/lib/auth-guards";
 import { connectDB } from "@/lib/db";
-import { ExamAttempt, ExamRoom, LearningProgress } from "@/models";
+import { ExamAttempt, ExamRoom, LearningProgress, Question } from "@/models";
 import { finalizeAllExpiredRooms } from "@/lib/exam-grading";
 import RoleDashboardShell from "@/components/dashboard/role-dashboard-shell";
 import InstructorAnalyticsView, {
@@ -34,7 +34,7 @@ export default async function InstructorAnalyticsPage() {
   const rooms = await ExamRoom.find(roomFilter)
     .populate({
       path: "exam_id",
-      select: "title total_questions max_score pass_score",
+      select: "title total_questions max_score pass_score questions",
     })
     .sort({ end_time: -1, start_time: -1, createdAt: -1 })
     .lean();
@@ -53,7 +53,7 @@ export default async function InstructorAnalyticsPage() {
             transform: (user, id) => user ?? { _id: id },
           })
           .select(
-            "room_id user_id status score total_correct total_wrong duration_seconds submit_time createdAt"
+            "room_id user_id status score total_correct total_wrong duration_seconds submit_time createdAt answers.question_id answers.is_correct"
           )
           .sort({ submit_time: -1, createdAt: -1 })
           .lean()
@@ -76,6 +76,10 @@ export default async function InstructorAnalyticsPage() {
   >();
 
   const seenByRoom = new Map<string, Set<string>>();
+  const questionStatsByRoom = new Map<
+    string,
+    Map<string, { total: number; correct: number; wrong: number }>
+  >();
 
   for (const att of attempts) {
     if (!att.room_id) continue;
@@ -96,6 +100,25 @@ export default async function InstructorAnalyticsPage() {
       if (seen.has(studentId)) continue;
       seen.add(studentId);
     }
+
+    const ansList = Array.isArray(att.answers) ? att.answers : [];
+    if (ansList.length > 0) {
+      let qMap = questionStatsByRoom.get(rId);
+      if (!qMap) {
+        qMap = new Map();
+        questionStatsByRoom.set(rId, qMap);
+      }
+      for (const ans of ansList) {
+        if (!ans?.question_id) continue;
+        const qid = String(ans.question_id);
+        const cur = qMap.get(qid) || { total: 0, correct: 0, wrong: 0 };
+        cur.total += 1;
+        if (ans.is_correct) cur.correct += 1;
+        else cur.wrong += 1;
+        qMap.set(qid, cur);
+      }
+    }
+
     list.push({
       attempt_id: String(att._id),
       user_id: studentId,
@@ -135,6 +158,38 @@ export default async function InstructorAnalyticsPage() {
     learnersByRoadmap.set(rid, list);
   }
 
+  const allQuestionIdSet = new Set<string>();
+  for (const room of rooms) {
+    const examObj = room.exam_id as {
+      questions?: Array<{ question_id?: mongoose.Types.ObjectId }>;
+    } | null;
+    if (Array.isArray(examObj?.questions)) {
+      for (const q of examObj.questions) {
+        if (q?.question_id) allQuestionIdSet.add(String(q.question_id));
+      }
+    }
+  }
+  for (const qMap of questionStatsByRoom.values()) {
+    for (const qid of qMap.keys()) {
+      allQuestionIdSet.add(qid);
+    }
+  }
+  const validQuestionObjectIds = [...allQuestionIdSet]
+    .filter((qid) => mongoose.Types.ObjectId.isValid(qid))
+    .map((qid) => new mongoose.Types.ObjectId(qid));
+  const questionDocs =
+    validQuestionObjectIds.length > 0
+      ? await Question.find({ _id: { $in: validQuestionObjectIds } })
+          .select("content difficulty_level")
+          .lean()
+      : [];
+  const questionInfoMap = new Map(
+    questionDocs.map((q) => [
+      String(q._id),
+      { content: q.content || "", difficulty_level: q.difficulty_level || "medium" },
+    ]),
+  );
+
   const roomItems: IRoomAnalyticsItem[] = rooms.map((room) => {
     const rId = String(room._id);
     const examObj = room.exam_id as {
@@ -143,6 +198,7 @@ export default async function InstructorAnalyticsPage() {
       total_questions?: number;
       max_score?: number;
       pass_score?: number;
+      questions?: Array<{ question_id?: mongoose.Types.ObjectId; order?: number }>;
     } | null;
 
     const rows = attemptsByRoom.get(rId) || [];
@@ -182,6 +238,48 @@ export default async function InstructorAnalyticsPage() {
           )
         : 0;
 
+    const roomQMap = questionStatsByRoom.get(rId);
+    const orderedQIds: string[] = [];
+    const seenQ = new Set<string>();
+    if (Array.isArray(examObj?.questions)) {
+      const sortedExamQs = [...examObj.questions].sort(
+        (a, b) => (a.order ?? 0) - (b.order ?? 0),
+      );
+      for (const q of sortedExamQs) {
+        if (!q?.question_id) continue;
+        const qid = String(q.question_id);
+        if (!seenQ.has(qid)) {
+          seenQ.add(qid);
+          orderedQIds.push(qid);
+        }
+      }
+    }
+    if (roomQMap) {
+      for (const qid of roomQMap.keys()) {
+        if (!seenQ.has(qid)) {
+          seenQ.add(qid);
+          orderedQIds.push(qid);
+        }
+      }
+    }
+    const questionStats = orderedQIds.map((qid, idx) => {
+      const counts = roomQMap?.get(qid) || { total: 0, correct: 0, wrong: 0 };
+      const info = questionInfoMap.get(qid);
+      const correctRate =
+        counts.total > 0 ? Math.round((counts.correct / counts.total) * 100) : 0;
+      return {
+        question_id: qid,
+        order: idx + 1,
+        content: info?.content || `Câu hỏi #${idx + 1}`,
+        difficulty_level: info?.difficulty_level || "medium",
+        total_answered: counts.total,
+        correct_count: counts.correct,
+        wrong_count: counts.wrong,
+        correct_rate: correctRate,
+        wrong_rate: counts.total > 0 ? 100 - correctRate : 0,
+      };
+    });
+
     return {
       room_id: rId,
       room_code: room.room_code,
@@ -211,6 +309,7 @@ export default async function InstructorAnalyticsPage() {
         duration_seconds: row.duration_seconds,
         submit_time: row.submit_time,
       })),
+      question_stats: questionStats,
     };
   });
 

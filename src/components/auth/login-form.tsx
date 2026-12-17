@@ -209,10 +209,15 @@ export default function LoginForm() {
       {/* Email / Password Form */}
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
-          <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5">
+          <label
+            htmlFor="login-email"
+            className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5"
+          >
             Địa chỉ Email
           </label>
           <input
+            id="login-email"
+            name="email"
             type="email"
             autoComplete="email"
             value={email}
@@ -228,7 +233,10 @@ export default function LoginForm() {
 
         <div>
           <div className="flex items-center justify-between mb-1.5">
-            <label className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+            <label
+              htmlFor="login-password"
+              className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300"
+            >
               Mật khẩu
             </label>
             <Link
@@ -241,6 +249,8 @@ export default function LoginForm() {
 
           <div className="relative">
             <input
+              id="login-password"
+              name="password"
               type={showPassword ? "text" : "password"}
               autoComplete="current-password"
               value={password}

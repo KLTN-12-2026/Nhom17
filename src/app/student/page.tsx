@@ -4,12 +4,15 @@ import { getCurrentUser } from "@/lib/auth-guards";
 import RoleDashboardShell from "@/components/dashboard/role-dashboard-shell";
 import Link from "next/link";
 import { connectDB } from "@/lib/db";
-import { ExamAttempt, Question, Subject, Topic } from "@/models";
+import { ExamAttempt, ExamRoom, LearningProgress, Question, Subject, Topic } from "@/models";
 import mongoose from "mongoose";
 import KnowledgeGapCardAndModal, {
   WeakTopicItem,
   ImprovedTopicItem,
 } from "@/components/student/knowledge-gap-card-and-modal";
+import UpcomingRoomsWidget, {
+  UpcomingRoomWidgetItem,
+} from "@/components/student/upcoming-rooms-widget";
 
 interface IPopulatedSubject {
   _id: mongoose.Types.ObjectId;
@@ -30,6 +33,13 @@ interface IPopulatedExam {
   subject_id?: IPopulatedSubject | null;
 }
 
+interface IAttemptAnswerItem {
+  question_id?: {
+    topic_id?: IPopulatedTopic | null;
+  } | null;
+  is_correct?: boolean;
+}
+
 interface IAttemptDoc {
   _id: mongoose.Types.ObjectId;
   topic_id?: IPopulatedTopic | null;
@@ -43,6 +53,7 @@ interface IAttemptDoc {
   status: string;
   submit_time?: Date | null;
   createdAt: Date;
+  answers?: IAttemptAnswerItem[];
 }
 
 function formatDuration(seconds?: number): string {
@@ -74,11 +85,14 @@ export default async function StudentDashboardPage() {
 
   const userObjId = new mongoose.Types.ObjectId(user.id);
 
-  // 1. Lấy toàn bộ các bài thi/bài luyện đã nộp (bao gồm cả tự động thu khi hết giờ)
+  // 1. Lấy toàn bộ các bài thi/bài luyện đã nộp (bỏ violations base64/ai_analysis nặng khỏi dashboard)
   const userAttempts = (await ExamAttempt.find({
     user_id: userObjId,
     status: { $in: ["submitted", "timed_out"] },
   })
+    .select(
+      "topic_id exam_id attempt_type practice_title score total_correct total_wrong duration_seconds status submit_time createdAt answers.question_id answers.is_correct"
+    )
     .sort({ createdAt: -1 })
     .populate({
       path: "topic_id",
@@ -94,6 +108,18 @@ export default async function StudentDashboardPage() {
       populate: {
         path: "subject_id",
         select: "subject_name",
+      },
+    })
+    .populate({
+      path: "answers.question_id",
+      select: "topic_id",
+      populate: {
+        path: "topic_id",
+        select: "topic_name level subject_id",
+        populate: {
+          path: "subject_id",
+          select: "subject_name",
+        },
       },
     })
     .lean()) as unknown as IAttemptDoc[];
@@ -201,6 +227,7 @@ export default async function StudentDashboardPage() {
   const weakTopics: WeakTopicItem[] = [];
   // Chuyên đề vừa khắc phục thành công: Từng bị < 6.5 nhưng lần làm gần nhất đã bứt phá >= 7.0
   const improvedTopics: ImprovedTopicItem[] = [];
+  const coveredTopicIds = new Set<string>();
 
   topicProgressMap.forEach((stat) => {
     if (stat.latestScore < 6.5 && stat.highestScore < 7.0) {
@@ -211,6 +238,7 @@ export default async function StudentDashboardPage() {
         latestScore: stat.latestScore,
         attemptsCount: stat.attemptsCount,
       });
+      coveredTopicIds.add(stat._id);
     } else if (stat.attemptsCount >= 2 && stat.lowestScore < 6.5 && stat.latestScore >= 7.0) {
       improvedTopics.push({
         _id: stat._id,
@@ -218,6 +246,57 @@ export default async function StudentDashboardPage() {
         subjectName: stat.subjectName,
         lowestScore: stat.lowestScore,
         latestScore: stat.latestScore,
+      });
+      coveredTopicIds.add(stat._id);
+    }
+  });
+
+  // Đồng bộ thêm lỗ hổng theo từng chuyên đề từ câu trả lời trong bài thi chính thức/tự luyện (khớp logic /student/ai-analysis: >= 2 câu & tỷ lệ đúng < 50%)
+  const answerTopicMap = new Map<
+    string,
+    {
+      _id: string;
+      name: string;
+      subjectName: string;
+      total: number;
+      correct: number;
+      attemptIds: Set<string>;
+    }
+  >();
+
+  for (const att of userAttempts) {
+    if (!Array.isArray(att.answers)) continue;
+    const attIdStr = String(att._id);
+    for (const ans of att.answers) {
+      const t = ans.question_id?.topic_id;
+      if (!t?._id || !t.topic_name) continue;
+      const tid = String(t._id);
+      const entry = answerTopicMap.get(tid) || {
+        _id: tid,
+        name: t.topic_name,
+        subjectName: t.subject_id?.subject_name || "Môn học chung",
+        total: 0,
+        correct: 0,
+        attemptIds: new Set<string>(),
+      };
+      entry.total += 1;
+      if (ans.is_correct) entry.correct += 1;
+      entry.attemptIds.add(attIdStr);
+      answerTopicMap.set(tid, entry);
+    }
+  }
+
+  answerTopicMap.forEach((entry) => {
+    if (coveredTopicIds.has(entry._id)) return;
+    if (entry.total < 2) return;
+    const accuracy = (entry.correct / entry.total) * 100;
+    if (accuracy < 50) {
+      weakTopics.push({
+        _id: entry._id,
+        name: entry.name,
+        subjectName: entry.subjectName,
+        latestScore: Math.round((entry.correct / entry.total) * 100) / 10,
+        attemptsCount: entry.attemptIds.size,
       });
     }
   });
@@ -257,55 +336,127 @@ export default async function StudentDashboardPage() {
     }
   }
 
-  const subjectProgressList = await Promise.all(
-    allSubjects.map(async (sub, idx) => {
-      const sid = String(sub._id);
-      const subtopicIds = subjectSubtopicsMap.get(sid) || [];
-      const allTopicIds = subjectAllTopicIdsMap.get(sid) || [];
-
-      // Tổng số dạng bài ôn luyện của môn này (nếu môn chưa chia dạng bài thì dùng allTopicIds)
-      const targetTopicIds = subtopicIds.length > 0 ? subtopicIds : allTopicIds;
-      const totalUnits = targetTopicIds.length;
-
-      // Số dạng bài học sinh đã hoàn thành ít nhất 1 bài tự luyện
-      let completedUnits = 0;
-      for (const tid of targetTopicIds) {
-        if (practicedTopicIdSet.has(String(tid))) {
-          completedUnits += 1;
-        }
-      }
-
-      // Tổng số câu hỏi public trong ngân hàng của môn này
-      const totalQuestionsInBank = await Question.countDocuments({
-        topic_id: { $in: allTopicIds },
+  // Gom số câu hỏi công khai theo từng topic_id trong 1 lượt aggregate (thay cho N countDocuments)
+  const topicQuestionCounts = await Question.aggregate<{
+    _id: mongoose.Types.ObjectId;
+    count: number;
+  }>([
+    {
+      $match: {
         status: { $ne: "private" },
-      });
+        access_scope: { $ne: "roadmap_only" },
+      },
+    },
+    { $group: { _id: "$topic_id", count: { $sum: 1 } } },
+  ]);
 
-      // Phần trăm độ phủ dạng bài thực tế (0 - 100%)
-      const percent =
-        totalUnits > 0
-          ? Math.min(100, Math.round((completedUnits / totalUnits) * 100))
-          : 0;
+  const questionCountByTopicId = new Map<string, number>();
+  for (const row of topicQuestionCounts) {
+    if (row._id) {
+      questionCountByTopicId.set(String(row._id), row.count);
+    }
+  }
 
-      const colors = ["bg-blue-600", "bg-indigo-600", "bg-amber-600", "bg-emerald-600", "bg-purple-600"];
+  const subjectProgressList = allSubjects.map((sub, idx) => {
+    const sid = String(sub._id);
+    const subtopicIds = subjectSubtopicsMap.get(sid) || [];
+    const allTopicIds = subjectAllTopicIdsMap.get(sid) || [];
 
-      return {
-        _id: sid,
-        name: sub.subject_name,
-        completedUnits,
-        totalUnits,
-        totalInBank: totalQuestionsInBank,
-        percent,
-        color: colors[idx % colors.length],
-      };
-    })
-  );
+    // Tổng số dạng bài ôn luyện của môn này (nếu môn chưa chia dạng bài thì dùng allTopicIds)
+    const targetTopicIds = subtopicIds.length > 0 ? subtopicIds : allTopicIds;
+    const totalUnits = targetTopicIds.length;
 
-  // 5. Tính số ngày đếm ngược đến kỳ thi THPT Quốc Gia (dự kiến cuối tháng 6/2026)
-  const examTargetDate = new Date("2026-06-25T07:30:00+07:00");
+    // Số dạng bài học sinh đã hoàn thành ít nhất 1 bài tự luyện
+    let completedUnits = 0;
+    for (const tid of targetTopicIds) {
+      if (practicedTopicIdSet.has(String(tid))) {
+        completedUnits += 1;
+      }
+    }
+
+    // Tổng số câu hỏi public (không tính roadmap_only) trong ngân hàng của môn này
+    let totalQuestionsInBank = 0;
+    for (const tid of allTopicIds) {
+      totalQuestionsInBank += questionCountByTopicId.get(String(tid)) || 0;
+    }
+
+    // Phần trăm độ phủ dạng bài thực tế (0 - 100%)
+    const percent =
+      totalUnits > 0
+        ? Math.min(100, Math.round((completedUnits / totalUnits) * 100))
+        : 0;
+
+    const colors = ["bg-blue-600", "bg-indigo-600", "bg-amber-600", "bg-emerald-600", "bg-purple-600"];
+
+    return {
+      _id: sid,
+      name: sub.subject_name,
+      completedUnits,
+      totalUnits,
+      totalInBank: totalQuestionsInBank,
+      percent,
+      color: colors[idx % colors.length],
+    };
+  });
+
+  // 5. Tính số ngày đếm ngược đến kỳ thi THPT Quốc Gia kế tiếp (25/06 hàng năm)
   const now = new Date();
+  let targetYear = now.getFullYear();
+  let examTargetDate = new Date(`${targetYear}-06-25T07:30:00+07:00`);
+  if (examTargetDate.getTime() <= now.getTime()) {
+    targetYear += 1;
+    examTargetDate = new Date(`${targetYear}-06-25T07:30:00+07:00`);
+  }
   const diffMs = examTargetDate.getTime() - now.getTime();
   const daysRemaining = Math.max(0, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
+
+  // 6. Lấy danh sách phòng thi sắp diễn ra (được mời trực tiếp hoặc thuộc lộ trình đã tham gia - PB26)
+  const studentProgressDocs = await LearningProgress.find({
+    user_id: userObjId,
+  })
+    .select("roadmap_id")
+    .lean();
+  const enrolledRoadmapIds = studentProgressDocs
+    .map((doc) => doc.roadmap_id)
+    .filter(Boolean);
+
+  const upcomingRoomQueryOr: Record<string, unknown>[] = [
+    { invited_students: userObjId },
+  ];
+  if (enrolledRoadmapIds.length > 0) {
+    upcomingRoomQueryOr.push({ roadmap_id: { $in: enrolledRoadmapIds } });
+  }
+
+  const rawUpcomingRooms = await ExamRoom.find({
+    status: { $in: ["waiting", "in_progress"] },
+    end_time: { $gt: now },
+    $or: upcomingRoomQueryOr,
+  })
+    .populate({
+      path: "exam_id",
+      select: "title subject_id",
+      populate: { path: "subject_id", select: "subject_name" },
+    })
+    .sort({ start_time: 1 })
+    .limit(6)
+    .select("_id room_code exam_id start_time end_time status")
+    .lean();
+
+  const upcomingRooms: UpcomingRoomWidgetItem[] = rawUpcomingRooms.map((room) => {
+    const examObj = room.exam_id as {
+      title?: string;
+      subject_id?: { subject_name?: string } | null;
+    } | null;
+    return {
+      _id: String(room._id),
+      room_code: room.room_code,
+      exam_title: examObj?.title || "Bài thi trực tuyến",
+      subject_name: examObj?.subject_id?.subject_name || "",
+      start_time: room.start_time ? new Date(room.start_time).toISOString() : "",
+      end_time: room.end_time ? new Date(room.end_time).toISOString() : "",
+      status: room.status,
+    };
+  });
 
   // Lấy 4 bài làm gần nhất
   const recentAttempts = userAttempts.slice(0, 4);
@@ -436,6 +587,9 @@ export default async function StudentDashboardPage() {
         />
       </div>
 
+      {/* Lịch phòng thi sắp diễn ra & Đếm ngược (PB26) */}
+      <UpcomingRoomsWidget rooms={upcomingRooms} />
+
       {/* Main Student Hub (2 cột: Vào phòng thi + Trợ lý AI) */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
         {/* Join Live Room Prompt */}
@@ -443,7 +597,7 @@ export default async function StudentDashboardPage() {
           <div className="relative z-10 max-w-lg">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-white/20 text-white mb-4">
               <span className="w-2 h-2 rounded-full bg-emerald-300 animate-ping" />
-              Phòng Thi Thời Gian Thực (Socket.IO)
+              Phòng Thi Trực Tuyến
             </span>
             <h2 className="text-2xl sm:text-3xl font-black mb-3">
               Nhập mã phòng thi từ giáo viên

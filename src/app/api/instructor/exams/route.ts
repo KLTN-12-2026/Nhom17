@@ -107,7 +107,10 @@ export async function GET(request: Request) {
     }
 
     if (search && search.trim()) {
-      filter.title = { $regex: search.trim(), $options: "i" };
+      const escapedSearch = search
+        .trim()
+        .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      filter.title = { $regex: escapedSearch, $options: "i" };
     }
 
     const exams = await Exam.find(filter)

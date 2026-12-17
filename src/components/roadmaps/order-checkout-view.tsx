@@ -107,6 +107,9 @@ export default function OrderCheckoutView({ orderId }: { orderId: string }) {
           setVietqr(data.vietqr || null);
           setSepaySyncEnabled(Boolean(data.sepay_sync_enabled));
           setDemoPaymentEnabled(Boolean(data.demo_payment_enabled));
+          if (data.order.status === "completed") {
+            window.dispatchEvent(new Event("pqp:notifications-updated"));
+          }
         })
         .catch(() => {
           // Bỏ qua lỗi mạng tạm thời khi polling trạng thái đơn
@@ -126,6 +129,9 @@ export default function OrderCheckoutView({ orderId }: { orderId: string }) {
       setVietqr(updated.vietqr || null);
       setSepaySyncEnabled(Boolean(updated.sepay_sync_enabled));
       setDemoPaymentEnabled(Boolean(updated.demo_payment_enabled));
+      if (updated.order?.status === "completed") {
+        window.dispatchEvent(new Event("pqp:notifications-updated"));
+      }
       if (updated.order?.status === "pending") {
         setCheckNote(
           updated.sepay_sync_enabled
@@ -157,6 +163,7 @@ export default function OrderCheckoutView({ orderId }: { orderId: string }) {
       const updated = await fetchOrderCheckout(orderId);
       setOrder(updated.order || null);
       setVietqr(updated.vietqr || null);
+      window.dispatchEvent(new Event("pqp:notifications-updated"));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Có lỗi xảy ra.");
     } finally {

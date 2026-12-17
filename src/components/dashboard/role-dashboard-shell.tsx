@@ -300,8 +300,14 @@ export default function RoleDashboardShell({
 
   useEffect(() => {
     let cancelled = false;
+    let lastCheckedAt = 0;
 
     const verifyActiveSession = async () => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      const now = Date.now();
+      if (now - lastCheckedAt < 15_000) return;
+      lastCheckedAt = now;
+
       try {
         const res = await fetch("/api/auth/session-status", {
           cache: "no-store",
@@ -325,7 +331,7 @@ export default function RoleDashboardShell({
 
     const interval = setInterval(() => {
       void verifyActiveSession();
-    }, 20000);
+    }, 60_000);
 
     const handleFocus = () => {
       void verifyActiveSession();
@@ -374,16 +380,16 @@ export default function RoleDashboardShell({
               </svg>
             </button>
 
-            <Link href="/" className="flex items-center gap-2.5 group">
+            <Link href="/" className="flex items-center gap-2 sm:gap-2.5 group min-w-0">
               <div className="min-w-7 h-7 px-1.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 flex items-center justify-center font-bold text-[11px] tracking-tight shrink-0 transition-transform group-hover:scale-105">
                 PQP
               </div>
-              <div className="flex items-center gap-2">
-                <span className="font-semibold text-sm tracking-tight text-slate-900 dark:text-white">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-semibold text-sm tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
                   AI-Quizz
                 </span>
-                <span className="text-slate-300 dark:text-slate-700 font-light">/</span>
-                <span className={`text-[11px] font-medium px-2 py-0.5 rounded-md border ${roleConfig.badgeClass}`}>
+                <span className="hidden sm:inline text-slate-300 dark:text-slate-700 font-light">/</span>
+                <span className={`hidden sm:inline-flex whitespace-nowrap text-[11px] font-medium px-2 py-0.5 rounded-md border ${roleConfig.badgeClass}`}>
                   {roleConfig.tagLabel}
                 </span>
               </div>
@@ -392,7 +398,9 @@ export default function RoleDashboardShell({
 
           {/* Right Action Bar */}
           <div className="flex items-center gap-2 sm:gap-3">
-            {user.role === "student" && <NotificationBell />}
+            {(user.role === "student" || user.role === "instructor") && (
+              <NotificationBell />
+            )}
 
             <Link
               href="/"
@@ -411,12 +419,12 @@ export default function RoleDashboardShell({
             <Link
               href={`/${user.role}/profile`}
               title="Xem và chỉnh sửa hồ sơ cá nhân"
-              className="flex items-center gap-2 pl-1 pr-2.5 py-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition group"
+              className="flex items-center gap-2 pl-1 pr-1.5 sm:pr-2.5 py-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition group"
             >
               <div className="w-6 h-6 rounded-md bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold text-[11px] flex items-center justify-center shrink-0">
                 {initials}
               </div>
-              <span className="text-xs font-medium text-slate-700 dark:text-slate-200 truncate max-w-[140px] group-hover:text-slate-900 dark:group-hover:text-white">
+              <span className="hidden sm:inline text-xs font-medium text-slate-700 dark:text-slate-200 truncate max-w-[140px] group-hover:text-slate-900 dark:group-hover:text-white">
                 {user.name || "Người dùng"}
               </span>
             </Link>
@@ -425,7 +433,7 @@ export default function RoleDashboardShell({
               variant="ghost"
               size="sm"
               label="Đăng xuất"
-              className="text-xs font-medium rounded-md px-2.5 py-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+              className="hidden sm:inline-flex whitespace-nowrap text-xs font-medium rounded-md px-2.5 py-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
             />
           </div>
         </div>
@@ -522,6 +530,8 @@ export default function RoleDashboardShell({
                     <span className="font-semibold text-sm">AI-Quizz</span>
                   </div>
                   <button
+                    type="button"
+                    aria-label="Đóng danh mục"
                     onClick={() => setIsMobileMenuOpen(false)}
                     className="p-1 rounded-md text-slate-400 hover:text-slate-600 cursor-pointer"
                   >
@@ -561,7 +571,10 @@ export default function RoleDashboardShell({
               </div>
 
               <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
-                <LogoutButton className="w-full text-center py-2 rounded-lg text-xs font-medium bg-rose-50 text-rose-600 dark:bg-rose-950/40 hover:bg-rose-100 cursor-pointer" />
+                <LogoutButton
+                  variant="ghost"
+                  className="w-full justify-center py-2.5 rounded-lg text-xs font-semibold bg-rose-50 border-rose-200 text-rose-700 dark:bg-rose-950/50 dark:border-rose-900 dark:text-rose-300 hover:bg-rose-100 cursor-pointer"
+                />
               </div>
             </div>
           </div>

@@ -9,6 +9,8 @@ export interface AdminOrderItem {
   student_email: string;
   roadmap_id: string;
   roadmap_title: string;
+  teacher_id: string;
+  teacher_name: string;
   amount: number;
   payment_method: "momo" | "vnpay" | "banking" | "free";
   status: "pending" | "completed" | "failed" | "cancelled";
@@ -27,12 +29,21 @@ export interface AdminRoadmapOption {
   id: string;
   title: string;
   price: number;
+  teacher_id: string;
+  teacher_name: string;
+}
+
+export interface AdminTeacherOption {
+  id: string;
+  name: string;
+  email: string;
 }
 
 export interface AdminOrdersPayload {
   orders: AdminOrderItem[];
   students: AdminStudentOption[];
   roadmaps: AdminRoadmapOption[];
+  teachers: AdminTeacherOption[];
 }
 
 export async function ensureLearningProgressForOrder(
@@ -63,7 +74,7 @@ export async function getAdminOrdersPayload(): Promise<AdminOrdersPayload> {
       .select("name email")
       .sort({ name: 1 })
       .lean(),
-    Roadmap.find({}).select("title price").sort({ title: 1 }).lean(),
+    Roadmap.find({}).select("title price teacher_id").sort({ title: 1 }).lean(),
     LearningProgress.find({}).select("user_id roadmap_id").lean(),
   ]);
 
@@ -85,9 +96,38 @@ export async function getAdminOrdersPayload(): Promise<AdminOrdersPayload> {
     userMap.set(String(u._id), { name: u.name, email: u.email });
   }
 
-  const roadmapMap = new Map<string, { title: string; price: number }>();
+  const teacherIds = Array.from(
+    new Set(
+      rawRoadmaps
+        .map((r) => (r.teacher_id ? String(r.teacher_id) : ""))
+        .filter(Boolean),
+    ),
+  );
+  const teacherDocs =
+    teacherIds.length > 0
+      ? await User.find({ _id: { $in: teacherIds } })
+          .select("name email")
+          .sort({ name: 1 })
+          .lean()
+      : [];
+  const teacherMap = new Map<string, { name: string; email: string }>();
+  for (const t of teacherDocs) {
+    teacherMap.set(String(t._id), { name: t.name, email: t.email });
+  }
+
+  const roadmapMap = new Map<
+    string,
+    { title: string; price: number; teacher_id: string; teacher_name: string }
+  >();
   for (const r of rawRoadmaps) {
-    roadmapMap.set(String(r._id), { title: r.title, price: r.price });
+    const tid = r.teacher_id ? String(r.teacher_id) : "";
+    const teacher = tid ? teacherMap.get(tid) : undefined;
+    roadmapMap.set(String(r._id), {
+      title: r.title,
+      price: r.price,
+      teacher_id: tid,
+      teacher_name: teacher?.name || "Giảng viên",
+    });
   }
 
   const accessSet = new Set<string>();
@@ -108,6 +148,8 @@ export async function getAdminOrdersPayload(): Promise<AdminOrdersPayload> {
       student_email: student?.email || "",
       roadmap_id: rid,
       roadmap_title: roadmap?.title || "Lộ trình không tồn tại",
+      teacher_id: roadmap?.teacher_id || "",
+      teacher_name: roadmap?.teacher_name || "Giảng viên",
       amount: order.amount,
       payment_method: order.payment_method,
       status: order.status,
@@ -123,11 +165,22 @@ export async function getAdminOrdersPayload(): Promise<AdminOrdersPayload> {
     email: s.email,
   }));
 
-  const roadmaps: AdminRoadmapOption[] = rawRoadmaps.map((r) => ({
-    id: String(r._id),
-    title: r.title,
-    price: r.price,
+  const roadmaps: AdminRoadmapOption[] = rawRoadmaps.map((r) => {
+    const tid = r.teacher_id ? String(r.teacher_id) : "";
+    return {
+      id: String(r._id),
+      title: r.title,
+      price: r.price,
+      teacher_id: tid,
+      teacher_name: (tid ? teacherMap.get(tid)?.name : "") || "Giảng viên",
+    };
+  });
+
+  const teachers: AdminTeacherOption[] = teacherDocs.map((t) => ({
+    id: String(t._id),
+    name: t.name,
+    email: t.email,
   }));
 
-  return { orders, students, roadmaps };
+  return { orders, students, roadmaps, teachers };
 }

@@ -243,6 +243,7 @@ export default function AdminOrdersManager({
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [roadmapFilter, setRoadmapFilter] = useState("all");
+  const [teacherFilter, setTeacherFilter] = useState("all");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [periodMode, setPeriodMode] = useState<PeriodMode>("day");
@@ -284,6 +285,7 @@ export default function AdminOrdersManager({
         orders: payload.orders || [],
         students: payload.students || [],
         roadmaps: payload.roadmaps || [],
+        teachers: payload.teachers || [],
       });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Có lỗi xảy ra.");
@@ -301,12 +303,15 @@ export default function AdminOrdersManager({
       if (roadmapFilter !== "all" && order.roadmap_id !== roadmapFilter) {
         return false;
       }
+      if (teacherFilter !== "all" && order.teacher_id !== teacherFilter) {
+        return false;
+      }
       const orderTime = new Date(order.paid_at || order.created_at).getTime();
       if (fromTime !== null && orderTime < fromTime) return false;
       if (toTime !== null && orderTime > toTime) return false;
       return true;
     });
-  }, [data.orders, roadmapFilter, dateFrom, dateTo]);
+  }, [data.orders, roadmapFilter, teacherFilter, dateFrom, dateTo]);
 
   // Danh sách hiển thị trong bảng (lọc thêm theo trạng thái & từ khóa tìm kiếm)
   const filteredOrders = useMemo(() => {
@@ -523,6 +528,7 @@ export default function AdminOrdersManager({
       "Học viên": o.student_name,
       Email: o.student_email,
       "Lộ trình học": o.roadmap_title,
+      "Giảng viên": o.teacher_name,
       "Phương thức": METHOD_LABEL[o.payment_method] || o.payment_method,
       "Số tiền (VND)": o.amount,
       "Trạng thái": STATUS_META[o.status]?.label || o.status,
@@ -540,6 +546,9 @@ export default function AdminOrdersManager({
   const handleExportPdf = () => {
     const exportedAt = new Date().toLocaleString("vi-VN");
     const scopeLabel = [
+      teacherFilter === "all"
+        ? "Tất cả giảng viên"
+        : `GV: ${data.teachers.find((t) => t.id === teacherFilter)?.name || "Giảng viên đã chọn"}`,
       roadmapFilter === "all"
         ? "Tất cả lộ trình"
         : data.roadmaps.find((r) => r.id === roadmapFilter)?.title || "Lộ trình đã chọn",
@@ -966,7 +975,7 @@ export default function AdminOrdersManager({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
             <input
               type="search"
               value={search}
@@ -993,6 +1002,23 @@ export default function AdminOrdersManager({
               <option value="pending">Đang chờ</option>
               <option value="failed">Thất bại</option>
               <option value="cancelled">Đã hủy</option>
+            </select>
+
+            <select
+              value={teacherFilter}
+              onChange={(e) => {
+                setTeacherFilter(e.target.value);
+                setPage(1);
+              }}
+              aria-label="Lọc theo giảng viên"
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-800"
+            >
+              <option value="all">Tất cả giảng viên</option>
+              {(data.teachers || []).map((teacher) => (
+                <option key={teacher.id} value={teacher.id}>
+                  {teacher.name}
+                </option>
+              ))}
             </select>
 
             <select
@@ -1038,6 +1064,7 @@ export default function AdminOrdersManager({
               />
               {(search ||
                 statusFilter !== "all" ||
+                teacherFilter !== "all" ||
                 roadmapFilter !== "all" ||
                 dateFrom ||
                 dateTo) && (
@@ -1046,6 +1073,7 @@ export default function AdminOrdersManager({
                   onClick={() => {
                     setSearch("");
                     setStatusFilter("all");
+                    setTeacherFilter("all");
                     setRoadmapFilter("all");
                     setDateFrom("");
                     setDateTo("");
@@ -1114,6 +1142,9 @@ export default function AdminOrdersManager({
                       <td className="px-3 py-3.5 align-top">
                         <div className="max-w-[230px] font-medium text-slate-800 dark:text-slate-200">
                           {order.roadmap_title}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-slate-500">
+                          GV: {order.teacher_name}
                         </div>
                         <div className="mt-0.5 text-[11px]">
                           {order.has_access ? (

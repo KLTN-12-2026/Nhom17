@@ -6,6 +6,8 @@ export type NotificationType =
   | "room_opened"
   | "room_rescheduled"
   | "room_cancelled"
+  | "roadmap_enrolled"
+  | "specialization_reviewed"
   | "system";
 
 export interface INotification extends Document {
@@ -48,6 +50,8 @@ const NotificationSchema = new Schema<INotification>(
         "room_opened",
         "room_rescheduled",
         "room_cancelled",
+        "roadmap_enrolled",
+        "specialization_reviewed",
         "system",
       ],
       required: true,
@@ -92,7 +96,9 @@ const notificationTypePath = cachedNotificationModel?.schema.path("type") as
 if (
   cachedNotificationModel &&
   (!notificationTypePath?.enumValues ||
-    !notificationTypePath.enumValues.includes("room_scheduled"))
+    !notificationTypePath.enumValues.includes("room_scheduled") ||
+    !notificationTypePath.enumValues.includes("roadmap_enrolled") ||
+    !notificationTypePath.enumValues.includes("specialization_reviewed"))
 ) {
   mongoose.deleteModel("Notification");
 }

@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth-guards";
 import RoleDashboardShell from "@/components/dashboard/role-dashboard-shell";
 import { connectDB } from "@/lib/db";
-import { Question, Exam, ExamRoom, ExamAttempt } from "@/models";
+import { Question, Exam, ExamRoom, ExamAttempt, Roadmap, Topic } from "@/models";
 import { finalizeAllExpiredRooms } from "@/lib/exam-grading";
 import { getApprovedSubjectIdsForUser } from "@/lib/specialization-guard";
 import Link from "next/link";
@@ -54,20 +54,42 @@ export default async function InstructorDashboardPage() {
       ? { teacher_id: teacherObjectId, status: { $in: ["waiting", "in_progress"] } }
       : { status: { $in: ["waiting", "in_progress"] } };
 
+  let questionFilter: Record<string, unknown> = {};
+  if (user.role === "instructor") {
+    const approvedTopics =
+      approved && approved.ids.length > 0
+        ? await Topic.find({ subject_id: { $in: approved.ids } })
+            .select("_id")
+            .lean()
+        : [];
+    const approvedTopicIds = approvedTopics.map((t) => t._id);
+    questionFilter = { topic_id: { $in: approvedTopicIds } };
+  }
+
+  const roadmapFilter: Record<string, unknown> =
+    user.role === "admin"
+      ? {}
+      : {
+          ...(teacherObjectId ? { teacher_id: teacherObjectId } : {}),
+          subject_id: { $in: approved?.ids || [] },
+        };
+
   const [
     totalQuestions,
     easyCount,
     mediumCount,
     hardCount,
     publishedExamsCount,
+    totalRoadmapsCount,
     activeRoomsList,
     recentExams,
   ] = await Promise.all([
-    Question.countDocuments(),
-    Question.countDocuments({ difficulty_level: "easy" }),
-    Question.countDocuments({ difficulty_level: "medium" }),
-    Question.countDocuments({ difficulty_level: "hard" }),
+    Question.countDocuments(questionFilter),
+    Question.countDocuments({ ...questionFilter, difficulty_level: "easy" }),
+    Question.countDocuments({ ...questionFilter, difficulty_level: "medium" }),
+    Question.countDocuments({ ...questionFilter, difficulty_level: "hard" }),
     Exam.countDocuments(publishedExamFilter),
+    Roadmap.countDocuments(roadmapFilter),
     ExamRoom.find(roomFilter).populate("exam_id", "subject_id").select("exam_id").lean(),
     Exam.find(examFilter)
       .populate("subject_id", "subject_name")
@@ -85,23 +107,82 @@ export default async function InstructorDashboardPage() {
         }).length
       : activeRoomsList.length;
 
-  // Đếm lượt thi chính thức đã chấm điểm (bao gồm nộp tay, hết giờ, đình chỉ)
-  const allMyExams = await Exam.find(examFilter).select("_id").lean();
+  // Đếm lượt thi chính thức đã chấm điểm & phân loại học lực học viên (PB27)
+  const allMyExams = await Exam.find(examFilter).select("_id max_score").lean();
   const myExamIds = allMyExams.map((e) => e._id);
-  const gradedAttemptsCount = myExamIds.length > 0 || user.role === "admin"
-    ? await ExamAttempt.countDocuments(
-        user.role === "admin"
-          ? {
-              attempt_type: { $ne: "practice" },
-              status: { $in: ["submitted", "timed_out", "revoked"] },
-            }
-          : {
-              exam_id: { $in: myExamIds },
-              attempt_type: { $ne: "practice" },
-              status: { $in: ["submitted", "timed_out", "revoked"] },
-            }
-      )
-    : 0;
+  const examMaxScoreMap = new Map<string, number>(
+    allMyExams.map((e) => [
+      String(e._id),
+      typeof e.max_score === "number" && e.max_score > 0 ? e.max_score : 10,
+    ]),
+  );
+
+  const gradedAttempts =
+    myExamIds.length > 0 || user.role === "admin"
+      ? await ExamAttempt.find(
+          user.role === "admin"
+            ? {
+                attempt_type: { $ne: "practice" },
+                status: { $in: ["submitted", "timed_out", "revoked"] },
+              }
+            : {
+                exam_id: { $in: myExamIds },
+                attempt_type: { $ne: "practice" },
+                status: { $in: ["submitted", "timed_out", "revoked"] },
+              },
+        )
+          .select("exam_id score")
+          .lean()
+      : [];
+
+  const gradedAttemptsCount = gradedAttempts.length;
+  let perfExcellent = 0;
+  let perfGood = 0;
+  let perfAverage = 0;
+  let perfWeak = 0;
+  let perfScoreSum = 0;
+
+  for (const att of gradedAttempts) {
+    const maxSc = att.exam_id ? examMaxScoreMap.get(String(att.exam_id)) ?? 10 : 10;
+    const rawScore = typeof att.score === "number" ? att.score : 0;
+    const norm10 = Math.max(0, Math.min(10, (rawScore / maxSc) * 10));
+    perfScoreSum += norm10;
+    if (norm10 >= 8) perfExcellent += 1;
+    else if (norm10 >= 6.5) perfGood += 1;
+    else if (norm10 >= 5) perfAverage += 1;
+    else perfWeak += 1;
+  }
+
+  const avgPerformanceScore =
+    gradedAttemptsCount > 0
+      ? Math.round((perfScoreSum / gradedAttemptsCount) * 10) / 10
+      : 0;
+  const performanceBands = [
+    {
+      label: "Giỏi (8.0 – 10)",
+      count: perfExcellent,
+      pct: gradedAttemptsCount > 0 ? Math.round((perfExcellent / gradedAttemptsCount) * 100) : 0,
+      color: "bg-emerald-500",
+    },
+    {
+      label: "Khá (6.5 – 7.9)",
+      count: perfGood,
+      pct: gradedAttemptsCount > 0 ? Math.round((perfGood / gradedAttemptsCount) * 100) : 0,
+      color: "bg-blue-600",
+    },
+    {
+      label: "Trung bình (5.0 – 6.4)",
+      count: perfAverage,
+      pct: gradedAttemptsCount > 0 ? Math.round((perfAverage / gradedAttemptsCount) * 100) : 0,
+      color: "bg-amber-500",
+    },
+    {
+      label: "Yếu (< 5.0)",
+      count: perfWeak,
+      pct: gradedAttemptsCount > 0 ? Math.round((perfWeak / gradedAttemptsCount) * 100) : 0,
+      color: "bg-rose-500",
+    },
+  ];
 
   // Tính phần trăm phân bố độ khó Bloom thực tế từ CSDL
   const easyPct = totalQuestions > 0 ? Math.round((easyCount / totalQuestions) * 100) : 0;
@@ -114,9 +195,9 @@ export default async function InstructorDashboardPage() {
       title="Tổng Quan Giảng Dạy"
       hideRoleSubtitle
     >
-      {/* 4 Metric Columns - Unified Ribbon (Linear / Vercel style) */}
+      {/* 5 Metric Columns - Unified Ribbon (Linear / Vercel style) */}
       <div className="border border-slate-200/80 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-900 mb-6 overflow-hidden">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200/80 dark:divide-slate-800">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-slate-200/80 dark:divide-slate-800">
           {/* Metric 1 */}
           <div className="p-4 sm:p-5">
             <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-2">
@@ -168,6 +249,22 @@ export default async function InstructorDashboardPage() {
               {activeRoomsCount.toLocaleString("vi-VN")}
             </div>
           </div>
+
+          {/* Metric 5: Lộ trình quản lý (PB27) */}
+          <Link
+            href="/instructor/roadmaps"
+            className="p-4 sm:p-5 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition block"
+          >
+            <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-2">
+              <span className="text-xs font-medium">Lộ trình quản lý</span>
+              <svg className="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.75" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
+              </svg>
+            </div>
+            <div className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              {totalRoadmapsCount.toLocaleString("vi-VN")}
+            </div>
+          </Link>
         </div>
       </div>
 
@@ -414,6 +511,60 @@ export default async function InstructorDashboardPage() {
             </Link>
           </div>
         </div>
+      </div>
+
+      {/* Phân loại học lực học viên (PB27) */}
+      <div className="mt-6 border border-slate-200/80 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-900 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+              Phân Loại Học Lực Học Viên (Thang Điểm 10)
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Tổng hợp từ {gradedAttemptsCount.toLocaleString("vi-VN")} bài thi chính thức đã chấm
+              {gradedAttemptsCount > 0 ? ` • Điểm trung bình: ${avgPerformanceScore}/10` : ""}
+            </p>
+          </div>
+          <Link
+            href="/instructor/analytics"
+            className="text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition"
+          >
+            Xem báo cáo chi tiết →
+          </Link>
+        </div>
+
+        {gradedAttemptsCount === 0 ? (
+          <div className="py-8 text-center text-xs text-slate-500 border border-dashed border-slate-200 dark:border-slate-800 rounded-lg">
+            Chưa có dữ liệu bài thi chính thức để phân loại học lực học viên.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {performanceBands.map((band) => (
+              <div
+                key={band.label}
+                className="rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-4 space-y-2"
+              >
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-slate-700 dark:text-slate-200">
+                    {band.label}
+                  </span>
+                  <span className="font-bold text-slate-900 dark:text-white">
+                    {band.pct}%
+                  </span>
+                </div>
+                <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full ${band.color}`}
+                    style={{ width: `${band.pct}%` }}
+                  />
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  {band.count.toLocaleString("vi-VN")} bài thi
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </RoleDashboardShell>
   );

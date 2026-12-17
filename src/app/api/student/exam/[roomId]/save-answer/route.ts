@@ -155,17 +155,26 @@ export async function PATCH(
 
     await attempt.save();
 
-    // Cập nhật last_seen_at trong phòng thi
+    // Cập nhật last_seen_at nguyên tử trong phòng thi (tránh VersionError khi nhiều thí sinh cùng lưu)
     const candidateIdx = roomDoc.candidates.findIndex(
       (c: { user_id: mongoose.Types.ObjectId }) =>
         String(c.user_id) === String(userObjId)
     );
     if (candidateIdx >= 0) {
+      const setUpdate: Record<string, unknown> = {
+        "candidates.$.last_seen_at": now,
+      };
       if (roomDoc.candidates[candidateIdx].connection_status !== "submitted") {
-        roomDoc.candidates[candidateIdx].connection_status = "connected";
+        setUpdate["candidates.$.connection_status"] = "connected";
       }
-      roomDoc.candidates[candidateIdx].last_seen_at = now;
-      await roomDoc.save();
+      await ExamRoom.updateOne(
+        {
+          _id: roomDoc._id,
+          status: { $ne: "finished" },
+          "candidates.user_id": userObjId,
+        },
+        { $set: setUpdate }
+      );
     }
 
     return NextResponse.json({

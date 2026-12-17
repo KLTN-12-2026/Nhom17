@@ -1212,10 +1212,10 @@ export default function KnowledgeTreeManager({
           isSubjectLocked={Boolean(selectedSubject.is_locked)}
           topics={subjectTopics.map((topic) => ({
             ...topic,
-            canUpload: isAdminView || canManageTopic(topic),
+            canUpload: !isAdminView && canManageTopic(topic),
           }))}
           currentUser={currentUser}
-          canUpload={!selectedSubject.is_locked}
+          canUpload={!isAdminView && !selectedSubject.is_locked}
         />
       )}
 
@@ -1229,6 +1229,7 @@ export default function KnowledgeTreeManager({
               </h3>
               <button
                 type="button"
+                aria-label="Đóng"
                 onClick={() => setSubjectModalMode(null)}
                 className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
               >
@@ -1314,6 +1315,7 @@ export default function KnowledgeTreeManager({
               </div>
               <button
                 type="button"
+                aria-label="Đóng"
                 onClick={() => setTopicModalMode(null)}
                 className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
               >

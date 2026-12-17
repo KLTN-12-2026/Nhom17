@@ -17,46 +17,41 @@ export type FaceProctorStatus =
   | "prohibited_item"
   | "camera_error";
 
-const PROHIBITED_LABELS: Record<string, string> = {
-  "cell phone": "điện thoại di động",
-  book: "sách / vở / tài liệu",
-  laptop: "thiết bị điện tử (laptop)",
+export type ObjectDetectorStatus = "idle" | "loading" | "ready" | "error";
+
+export interface DetectedProhibitedObject {
+  className: string;
+  label: string;
+  score: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+const PROHIBITED_CONFIG: Record<string, { label: string; minScore: number }> = {
+  "cell phone": { label: "điện thoại di động", minScore: 0.38 },
+  book: { label: "sách / vở / tài liệu", minScore: 0.38 },
+  laptop: { label: "máy tính xách tay (laptop)", minScore: 0.45 },
+  remote: { label: "điện thoại / thiết bị cầm tay", minScore: 0.48 },
 };
 
 interface CocoSsdPrediction {
+  bbox: [number, number, number, number];
   class: string;
   score: number;
 }
 
 interface CocoSsdModel {
-  detect: (input: HTMLVideoElement) => Promise<CocoSsdPrediction[]>;
+  detect: (
+    img: HTMLCanvasElement | HTMLVideoElement,
+    maxNumBoxes?: number,
+    minScore?: number
+  ) => Promise<CocoSsdPrediction[]>;
 }
 
+const LOCAL_COCO_SSD_MODEL_URL = "/models/coco-ssd/model.json";
 let cachedCocoSsdModelPromise: Promise<CocoSsdModel | null> | null = null;
-
-function loadExternalScript(id: string, src: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (typeof window === "undefined") return reject(new Error("No window"));
-    const existing = document.getElementById(id) as HTMLScriptElement | null;
-    if (existing) {
-      if (existing.dataset.loaded === "1") return resolve();
-      existing.addEventListener("load", () => resolve(), { once: true });
-      existing.addEventListener("error", () => reject(new Error(`Failed to load ${src}`)), { once: true });
-      return;
-    }
-    const script = document.createElement("script");
-    script.id = id;
-    script.src = src;
-    script.async = true;
-    script.crossOrigin = "anonymous";
-    script.onload = () => {
-      script.dataset.loaded = "1";
-      resolve();
-    };
-    script.onerror = () => reject(new Error(`Failed to load ${src}`));
-    document.head.appendChild(script);
-  });
-}
 
 function loadCocoSsdModel(): Promise<CocoSsdModel | null> {
   if (typeof window === "undefined") return Promise.resolve(null);
@@ -64,20 +59,37 @@ function loadCocoSsdModel(): Promise<CocoSsdModel | null> {
 
   cachedCocoSsdModelPromise = (async () => {
     try {
-      await loadExternalScript(
-        "tfjs-core-script",
-        "https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"
-      );
-      await loadExternalScript(
-        "tfjs-coco-ssd-script",
-        "https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"
-      );
-      const win = window as unknown as {
-        cocoSsd?: { load: () => Promise<CocoSsdModel> };
-      };
-      if (!win.cocoSsd) return null;
-      return await win.cocoSsd.load();
-    } catch {
+      const [tf, cocoSsd] = await Promise.all([
+        import("@tensorflow/tfjs"),
+        import("@tensorflow-models/coco-ssd"),
+      ]);
+
+      // Chạy TFJS trên backend CPU để tránh tuyệt đối xung đột WebGL context/texture với MediaPipe FaceDetection
+      // (đặc biệt trên điện thoại và GPU tích hợp — nguyên nhân gây nhiễu nhận diện 1 người thành 4-5 người)
+      try {
+        await tf.setBackend("cpu");
+        await tf.ready();
+      } catch {
+        await tf.ready();
+      }
+
+      try {
+        return (await cocoSsd.load({
+          base: "lite_mobilenet_v2",
+          modelUrl: LOCAL_COCO_SSD_MODEL_URL,
+        })) as unknown as CocoSsdModel;
+      } catch (localErr) {
+        console.warn(
+          "Không thể tải COCO-SSD cục bộ, chuyển sang tải mặc định:",
+          localErr
+        );
+        return (await cocoSsd.load({
+          base: "lite_mobilenet_v2",
+        })) as unknown as CocoSsdModel;
+      }
+    } catch (err) {
+      console.error("Không thể khởi tạo mô hình nhận diện vật phẩm cấm:", err);
+      cachedCocoSsdModelPromise = null;
       return null;
     }
   })();
@@ -119,6 +131,92 @@ interface MediaPipeBoundingBox {
 interface MediaPipeDetection {
   boundingBox: MediaPipeBoundingBox;
   landmarks: MediaPipePoint[];
+  score?: number[];
+}
+
+/**
+ * Lọc nhiễu và gộp hộp khuôn mặt chồng lấn (IoU NMS) để 1 người không bị nhận diện nhầm thành 2-5 người
+ */
+function filterValidFaces(detections: MediaPipeDetection[]): MediaPipeDetection[] {
+  if (!detections || detections.length === 0) return [];
+
+  // 1. Lọc các khung quá nhỏ (nhiễu nền / phản chiếu trên màn hình điện thoại) hoặc tỷ lệ bất thường
+  const plausible = detections.filter((d) => {
+    const box = d.boundingBox;
+    if (!box) return false;
+    const { width, height, xCenter, yCenter } = box;
+    if (
+      !Number.isFinite(width) ||
+      !Number.isFinite(height) ||
+      width < 0.08 ||
+      height < 0.08 ||
+      width > 0.95 ||
+      height > 0.95
+    ) {
+      return false;
+    }
+    if (xCenter < -0.05 || xCenter > 1.05 || yCenter < -0.05 || yCenter > 1.05) {
+      return false;
+    }
+    const aspect = width / height;
+    if (aspect < 0.4 || aspect > 2.2) return false;
+    const conf = Array.isArray(d.score) && typeof d.score[0] === "number" ? d.score[0] : 1;
+    return conf >= 0.65;
+  });
+
+  if (plausible.length <= 1) return plausible;
+
+  // 2. Sắp xếp theo diện tích (hoặc độ tin cậy) giảm dần và áp dụng NMS loại bỏ hộp chồng lấn
+  const sorted = [...plausible].sort((a, b) => {
+    const areaA = a.boundingBox.width * a.boundingBox.height;
+    const areaB = b.boundingBox.width * b.boundingBox.height;
+    return areaB - areaA;
+  });
+
+  const largestArea = sorted[0].boundingBox.width * sorted[0].boundingBox.height;
+  const kept: MediaPipeDetection[] = [];
+
+  for (const cand of sorted) {
+    const b1 = cand.boundingBox;
+    const area1 = b1.width * b1.height;
+
+    // Bỏ qua khuôn mặt ảo quá nhỏ (< 22% diện tích khuôn mặt chính, ví dụ ảnh trên màn hình điện thoại / tranh tường)
+    if (area1 < largestArea * 0.22) continue;
+
+    const x1Min = b1.xCenter - b1.width / 2;
+    const y1Min = b1.yCenter - b1.height / 2;
+    const x1Max = b1.xCenter + b1.width / 2;
+    const y1Max = b1.yCenter + b1.height / 2;
+
+    let isDuplicate = false;
+    for (const prev of kept) {
+      const b2 = prev.boundingBox;
+      const x2Min = b2.xCenter - b2.width / 2;
+      const y2Min = b2.yCenter - b2.height / 2;
+      const x2Max = b2.xCenter + b2.width / 2;
+      const y2Max = b2.yCenter + b2.height / 2;
+
+      const interW = Math.max(0, Math.min(x1Max, x2Max) - Math.max(x1Min, x2Min));
+      const interH = Math.max(0, Math.min(y1Max, y2Max) - Math.max(y1Min, y2Min));
+      const interArea = interW * interH;
+      const unionArea = area1 + b2.width * b2.height - interArea;
+      const iou = unionArea > 0 ? interArea / unionArea : 0;
+
+      const centerDist = Math.hypot(b1.xCenter - b2.xCenter, b1.yCenter - b2.yCenter);
+      const minSize = Math.min(b1.width, b2.width, b1.height, b2.height);
+
+      if (iou > 0.3 || centerDist < minSize * 0.55) {
+        isDuplicate = true;
+        break;
+      }
+    }
+
+    if (!isDuplicate) {
+      kept.push(cand);
+    }
+  }
+
+  return kept;
 }
 
 interface MediaPipeResults {
@@ -255,6 +353,9 @@ export function useWebcamProctor({
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [faceStatus, setFaceStatus] = useState<FaceProctorStatus>("initializing");
   const [detectedFaces, setDetectedFaces] = useState<DetectedFace[]>([]);
+  const [detectedObjects, setDetectedObjects] = useState<DetectedProhibitedObject[]>([]);
+  const [objectDetectorStatus, setObjectDetectorStatus] =
+    useState<ObjectDetectorStatus>("idle");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [cameraIssue, setCameraIssue] = useState<CameraIssue | null>(null);
 
@@ -278,34 +379,58 @@ export function useWebcamProctor({
     onViolationRef.current = onViolation;
   }, [onViolation]);
 
-  // Chụp ảnh bằng chứng
-  const captureSnapshot = useCallback((): string => {
-    if (!videoRef.current) return "";
-    try {
-      const video = videoRef.current;
-      const canvas = document.createElement("canvas");
-      canvas.width = 320;
-      canvas.height = 240;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return "";
+  // Chụp ảnh bằng chứng (kèm khung đỏ nếu có vật phẩm cấm)
+  const captureSnapshot = useCallback(
+    (highlightObjects?: DetectedProhibitedObject[]): string => {
+      if (!videoRef.current) return "";
+      try {
+        const video = videoRef.current;
+        const canvas = document.createElement("canvas");
+        canvas.width = 320;
+        canvas.height = 240;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return "";
 
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
-      ctx.fillRect(0, canvas.height - 24, canvas.width, 24);
-      ctx.fillStyle = "#ef4444";
-      ctx.font = "bold 11px sans-serif";
-      ctx.fillText(
-        `VIOLATION EVIDENCE - ${new Date().toLocaleTimeString("vi-VN")}`,
-        10,
-        canvas.height - 8
-      );
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
-      return canvas.toDataURL("image/jpeg", 0.7);
-    } catch (e) {
-      console.warn("Lỗi chụp ảnh bằng chứng:", e);
-      return "";
-    }
-  }, []);
+        if (highlightObjects && highlightObjects.length > 0) {
+          ctx.lineWidth = 2;
+          ctx.font = "bold 10px sans-serif";
+          for (const obj of highlightObjects) {
+            const x = obj.x * canvas.width;
+            const y = obj.y * canvas.height;
+            const w = obj.width * canvas.width;
+            const h = obj.height * canvas.height;
+            ctx.strokeStyle = "#ef4444";
+            ctx.strokeRect(x, y, w, h);
+            const tag = `${obj.label.toUpperCase()} ${Math.round(obj.score * 100)}%`;
+            const textW = ctx.measureText(tag).width + 8;
+            const tagY = Math.max(0, y - 16);
+            ctx.fillStyle = "rgba(239, 68, 68, 0.9)";
+            ctx.fillRect(x, tagY, textW, 16);
+            ctx.fillStyle = "#ffffff";
+            ctx.fillText(tag, x + 4, tagY + 12);
+          }
+        }
+
+        ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
+        ctx.fillRect(0, canvas.height - 24, canvas.width, 24);
+        ctx.fillStyle = "#ef4444";
+        ctx.font = "bold 11px sans-serif";
+        ctx.fillText(
+          `VIOLATION EVIDENCE - ${new Date().toLocaleTimeString("vi-VN")}`,
+          10,
+          canvas.height - 8
+        );
+
+        return canvas.toDataURL("image/jpeg", 0.7);
+      } catch (e) {
+        console.warn("Lỗi chụp ảnh bằng chứng:", e);
+        return "";
+      }
+    },
+    []
+  );
 
   // Ngắt kết nối camera và giải phóng tài nguyên phần cứng
   const stopCamera = useCallback(() => {
@@ -325,6 +450,8 @@ export function useWebcamProctor({
       videoRef.current.srcObject = null;
     }
     setDetectedFaces([]);
+    setDetectedObjects([]);
+    setObjectDetectorStatus("idle");
     setFaceStatus("initializing");
   }, []);
 
@@ -468,14 +595,14 @@ export function useWebcamProctor({
 
         detectorInstance.setOptions({
           model: "short",
-          minDetectionConfidence: 0.5,
+          minDetectionConfidence: 0.68,
         });
 
         // Xử lý kết quả trả về từ MediaPipe
         detectorInstance.onResults((results: MediaPipeResults) => {
           if (isCancelled) return;
 
-          const detections = results.detections || [];
+          const detections = filterValidFaces(results.detections || []);
 
           // Cập nhật tọa độ hộp khuôn mặt để hiển thị overlay
           const boxes: DetectedFace[] = detections.map((d) => ({
@@ -586,6 +713,8 @@ export function useWebcamProctor({
           if (
             video &&
             video.readyState >= 2 &&
+            video.videoWidth > 0 &&
+            video.videoHeight > 0 &&
             !video.paused &&
             detectorInstance
           ) {
@@ -620,7 +749,7 @@ export function useWebcamProctor({
     };
   }, [stream, enabled, demoVideoUrl, captureSnapshot]);
 
-  // 3. Nhận diện vật dụng cấm (điện thoại, sách/vở, laptop) chạy song song với FaceDetection
+  // 3. Nhận diện vật phẩm cấm (điện thoại, sách/vở, laptop) chạy song song với FaceDetection qua offscreen canvas
   useEffect(() => {
     if ((!stream && !demoVideoUrl) || !enabled) return;
 
@@ -629,9 +758,23 @@ export function useWebcamProctor({
     let consecutiveHits = 0;
     let lastObjectViolationAt = 0;
 
+    const MAX_DETECT_DIM = 320;
+    const offscreenCanvas = document.createElement("canvas");
+    offscreenCanvas.width = 320;
+    offscreenCanvas.height = 240;
+    const offscreenCtx = offscreenCanvas.getContext("2d", {
+      willReadFrequently: true,
+    });
+
     async function setupAndRunObjectDetection() {
+      setObjectDetectorStatus("loading");
       const model = await loadCocoSsdModel();
-      if (isCancelled || !model) return;
+      if (isCancelled) return;
+      if (!model) {
+        setObjectDetectorStatus("error");
+        return;
+      }
+      setObjectDetectorStatus("ready");
 
       const tick = async () => {
         if (isCancelled) return;
@@ -639,37 +782,66 @@ export function useWebcamProctor({
 
         if (
           video &&
+          offscreenCtx &&
           video.readyState >= 2 &&
+          video.videoWidth > 0 &&
+          video.videoHeight > 0 &&
           !video.paused &&
           isEnabledRef.current
         ) {
           try {
-            const predictions = await model.detect(video);
-            const matched = predictions
-              .filter(
-                (p) =>
-                  p.score >= 0.6 &&
-                  Boolean(PROHIBITED_LABELS[p.class])
-              )
-              .sort((a, b) => b.score - a.score)[0];
+            // Giữ nguyên tỷ lệ khung hình thật của camera (hỗ trợ cả camera dọc trên điện thoại)
+            const scale = MAX_DETECT_DIM / Math.max(video.videoWidth, video.videoHeight);
+            const targetW = Math.max(120, Math.round(video.videoWidth * scale));
+            const targetH = Math.max(120, Math.round(video.videoHeight * scale));
+            if (offscreenCanvas.width !== targetW || offscreenCanvas.height !== targetH) {
+              offscreenCanvas.width = targetW;
+              offscreenCanvas.height = targetH;
+            }
 
-            if (matched) {
+            offscreenCtx.drawImage(video, 0, 0, targetW, targetH);
+            const predictions = await model.detect(offscreenCanvas, 10, 0.35);
+
+            const prohibitedItems: DetectedProhibitedObject[] = predictions
+              .filter((p) => {
+                const cfg = PROHIBITED_CONFIG[p.class];
+                return Boolean(cfg && p.score >= cfg.minScore);
+              })
+              .sort((a, b) => b.score - a.score)
+              .map((p) => {
+                const [bx, by, bw, bh] = p.bbox;
+                return {
+                  className: p.class,
+                  label: PROHIBITED_CONFIG[p.class].label,
+                  score: p.score,
+                  x: Math.max(0, Math.min(1, bx / targetW)),
+                  y: Math.max(0, Math.min(1, by / targetH)),
+                  width: Math.max(0, Math.min(1, bw / targetW)),
+                  height: Math.max(0, Math.min(1, bh / targetH)),
+                };
+              });
+
+            if (!isCancelled) {
+              setDetectedObjects(prohibitedItems);
+            }
+
+            const topMatch = prohibitedItems[0];
+            if (topMatch) {
               consecutiveHits += 1;
               if (consecutiveHits >= 2) {
-                prohibitedAlertUntilRef.current = Date.now() + 2600;
+                prohibitedAlertUntilRef.current = Date.now() + 3000;
                 setFaceStatus("prohibited_item");
                 const now = Date.now();
                 if (
-                  now - lastObjectViolationAt >= 15000 &&
+                  now - lastObjectViolationAt >= 12000 &&
                   onViolationRef.current
                 ) {
                   lastObjectViolationAt = now;
                   consecutiveHits = 0;
-                  const snapshot = captureSnapshot();
-                  const label = PROHIBITED_LABELS[matched.class];
+                  const snapshot = captureSnapshot(prohibitedItems);
                   onViolationRef.current(
                     "prohibited_item",
-                    `Phát hiện vật dụng nghi ngờ (${label}, độ tin cậy ${Math.round(matched.score * 100)}%).`,
+                    `Phát hiện vật phẩm cấm trong khung hình (${topMatch.label}, độ tin cậy ${Math.round(topMatch.score * 100)}%).`,
                     snapshot
                   );
                 }
@@ -677,12 +849,12 @@ export function useWebcamProctor({
             } else {
               consecutiveHits = 0;
             }
-          } catch {
-            // Bỏ qua lỗi frame để không ảnh hưởng giám sát khuôn mặt
+          } catch (detectErr) {
+            console.warn("Lỗi frame nhận diện vật phẩm cấm:", detectErr);
           }
         }
 
-        timer = setTimeout(tick, 2500);
+        timer = setTimeout(tick, 1200);
       };
 
       tick();
@@ -693,6 +865,7 @@ export function useWebcamProctor({
     return () => {
       isCancelled = true;
       if (timer) clearTimeout(timer);
+      setDetectedObjects([]);
     };
   }, [stream, enabled, demoVideoUrl, captureSnapshot]);
 
@@ -702,6 +875,8 @@ export function useWebcamProctor({
     stream,
     faceStatus,
     detectedFaces,
+    detectedObjects,
+    objectDetectorStatus,
     errorMessage,
     cameraIssue,
     hasCamera: !!stream || Boolean(demoVideoUrl),

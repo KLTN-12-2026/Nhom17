@@ -1346,6 +1346,8 @@ export default function OfficialExamSessionView({
               stream={webcamProctor.stream}
               faceStatus={webcamProctor.faceStatus}
               detectedFaces={webcamProctor.detectedFaces}
+              detectedObjects={webcamProctor.detectedObjects}
+              objectDetectorStatus={webcamProctor.objectDetectorStatus}
               errorMessage={webcamProctor.errorMessage}
               hasCamera={webcamProctor.hasCamera}
               demoVideoUrl={demoSampleUrl}
@@ -1812,6 +1814,8 @@ export default function OfficialExamSessionView({
               stream={webcamProctor.stream}
               faceStatus={webcamProctor.faceStatus}
               detectedFaces={webcamProctor.detectedFaces}
+              detectedObjects={webcamProctor.detectedObjects}
+              objectDetectorStatus={webcamProctor.objectDetectorStatus}
               errorMessage={webcamProctor.errorMessage}
               hasCamera={webcamProctor.hasCamera}
               demoVideoUrl={demoSampleUrl}

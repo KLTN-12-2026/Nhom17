@@ -1,4 +1,5 @@
 import { connectDB } from "@/lib/db";
+import { notifyRoadmapEnrollment } from "@/lib/roadmap-notifications";
 import { extractOrderCodeFromText } from "@/lib/vietqr";
 import { LearningProgress, Order, type IOrder } from "@/models";
 
@@ -35,6 +36,13 @@ export async function completePendingOrder(order: IOrder) {
     },
     { upsert: true },
   );
+
+  await notifyRoadmapEnrollment({
+    userId: order.user_id,
+    roadmapId: order.roadmap_id,
+    orderCode: order.order_code,
+    amount: order.amount,
+  });
 }
 
 /**
