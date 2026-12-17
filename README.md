@@ -29,7 +29,7 @@ Hệ thống **Quản lý & Tổ chức Thi Trắc nghiệm Trực tuyến Tích
 - **Backend**: Next.js Server Components, API Route Handlers, Edge Proxy Middleware.
 - **Database (NoSQL)**: MongoDB Atlas, Mongoose ODM 9 (Áp dụng kỹ thuật Embedding Subdocuments & Snapshot Pattern).
 - **Authentication**: NextAuth.js v4 (Hỗ trợ Credentials Login, Google OAuth 2.0 Social Login, SHA-256 OTP Password Reset).
-- **AI Engine**: Google Gemini 1.5 API & OpenAI API (Sinh câu hỏi tự động, chấm thi tự luận ngắn, phân tích điểm yếu học viên).
+- **AI Engine**: Beeknoee API (sinh câu hỏi, gợi ý tự luyện, phân tích kết quả và trợ lý chat).
 - **Real-time Engine**: Socket.IO (Phòng thi trực tuyến đồng bộ thời gian thực).
 - **Quality Assurance**: TypeScript strict mode, ESLint 9, GitHub Actions Automated CI/CD.
 
@@ -134,6 +134,14 @@ Sao chép file `.env.example` thành `.env.local` và điền các thông số k
 
 ```bash
 cp .env.example .env.local
+```
+
+Điền `BEEKNOEE_API_KEY` trong `.env.local` để bật các tính năng AI. `BEEKNOEE_MODEL` mặc định là `bee/gemini-3.8-flash`.
+
+Chạy lệnh dưới đây để gửi một yêu cầu thử. Lệnh hiển thị model, mã yêu cầu và số token. Xem khoản phí thực tế trong **Dashboard → Usage** của Beeknoee. [Tài liệu theo dõi lượt gọi](https://platform.beeknoee.com/docs/api-usage)
+
+```bash
+npm run test:beeknoee
 ```
 
 ### 4. Khởi tạo tài khoản Quản trị viên (Admin)

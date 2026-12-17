@@ -265,10 +265,9 @@ export async function PATCH(req: Request, context: RouteContext) {
 
 /**
  * DELETE /api/admin/users/[id]
- * - Chuyển tài khoản vào thùng rác (soft delete) và khóa quyền truy cập ngay lập tức
- * - Giữ nguyên ID và dữ liệu liên quan (tác giả câu hỏi, đề thi, lịch sử bài thi)
+ * Chuyển tài khoản vào thùng rác. Với permanent=true, chỉ xóa tài khoản đang trong thùng rác.
  */
-export async function DELETE(_req: Request, context: RouteContext) {
+export async function DELETE(request: Request, context: RouteContext) {
   const { user: currentUser, errorResponse } = await checkApiAuthorization(["admin"]);
   if (errorResponse) {
     return errorResponse;
@@ -282,25 +281,56 @@ export async function DELETE(_req: Request, context: RouteContext) {
     );
   }
 
+  const permanent = new URL(request.url).searchParams.get("permanent") === "true";
+  const targetId = new mongoose.Types.ObjectId(id);
+
   try {
     await connectDB();
 
-    if (currentUser?.id === id) {
+    if (targetId.equals(currentUser.id)) {
       return NextResponse.json(
         {
           success: false,
-          error: "Bạn không thể tự chuyển tài khoản của chính mình vào thùng rác!",
+          error: "Bạn không thể xóa tài khoản của chính mình.",
         },
         { status: 400 },
       );
     }
 
-    const targetUser = await User.findById(id);
+    const targetUser = await User.findById(targetId);
     if (!targetUser) {
       return NextResponse.json(
         { success: false, error: "Không tìm thấy người dùng!" },
         { status: 404 },
       );
+    }
+
+    if (permanent) {
+      if (!targetUser.is_deleted) {
+        return NextResponse.json(
+          { success: false, error: "Hãy chuyển tài khoản vào thùng rác trước khi xóa vĩnh viễn." },
+          { status: 409 },
+        );
+      }
+
+      const { deletedCount } = await User.deleteOne({
+        _id: targetId,
+        is_deleted: true,
+        deleted_at: targetUser.deleted_at ?? null,
+      });
+      if (deletedCount !== 1) {
+        return NextResponse.json(
+          { success: false, error: "Trạng thái tài khoản đã thay đổi. Vui lòng tải lại." },
+          { status: 409 },
+        );
+      }
+
+      revalidatePath("/admin/users");
+      return NextResponse.json({
+        success: true,
+        deletedId: targetId.toString(),
+        message: `Đã xóa vĩnh viễn tài khoản [${targetUser.name}].`,
+      });
     }
 
     if (targetUser.is_deleted) {
@@ -367,9 +397,12 @@ export async function DELETE(_req: Request, context: RouteContext) {
       user: updatedUser,
     });
   } catch (error) {
-    console.error("Admin Soft Delete User Error:", error);
+    console.error("Admin Delete User Error:", error);
     return NextResponse.json(
-      { success: false, error: "Đã có lỗi xảy ra khi chuyển tài khoản vào thùng rác." },
+      {
+        success: false,
+        error: permanent ? "Không thể xóa vĩnh viễn tài khoản." : "Không thể chuyển tài khoản vào thùng rác.",
+      },
       { status: 500 },
     );
   }

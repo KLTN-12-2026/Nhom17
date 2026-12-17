@@ -54,7 +54,7 @@ const roleConfigs = {
     badgeClass: "bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300 border-blue-200/70 dark:border-blue-900/60",
     sidebarWidget: {
       title: "Trợ Lý Soạn Đề AI",
-      metric: "Gemini 1.5",
+      metric: "Beeknoee",
       desc: "Hỗ trợ trích xuất câu hỏi chuẩn ma trận Bộ GD&ĐT từ tài liệu và giáo án.",
       badge: "Sẵn sàng hỗ trợ",
     },
@@ -63,7 +63,7 @@ const roleConfigs = {
     menuTitle: "GÓC HỌC TẬP THPT",
     title: "HỌC SINH",
     tagLabel: "Học sinh",
-    roleSubtitle: "Luyện thi trắc nghiệm THPT & Đánh giá năng lực",
+    roleSubtitle: "",
     badgeClass: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border-emerald-200/70 dark:border-emerald-900/60",
     sidebarWidget: {
       title: "Mục Tiêu Ôn Luyện",
@@ -585,7 +585,7 @@ export default function RoleDashboardShell({
           {/* Header Banner - Clean typography hierarchy */}
           <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-slate-800">
             <div>
-              {!hideRoleSubtitle && (
+              {!hideRoleSubtitle && roleConfig.roleSubtitle && (
                 <div className="flex items-center gap-2 mb-1">
                   <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
                     {roleConfig.roleSubtitle}

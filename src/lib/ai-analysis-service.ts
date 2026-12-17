@@ -1,9 +1,26 @@
 import { Topic, ITopic } from "@/models";
 import mongoose from "mongoose";
+import { z } from "zod";
 import {
-  generateGeminiContentWithFallback,
-  getGeminiApiKey,
-} from "@/lib/ai-gemini";
+  generateBeeknoeeText,
+  getBeeknoeeErrorDetails,
+  isBeeknoeeConfigured,
+} from "@/lib/ai-beeknoee";
+
+const studentReportSchema = z.object({
+  summary: z.string().optional(),
+  strengths: z.string().optional(),
+  weak_points: z.string().optional(),
+  ai_feedback: z.string().optional(),
+  action_items: z.array(z.string()).optional(),
+});
+
+const instructorReportSchema = z.object({
+  general_assessment: z.string().optional(),
+  common_misconceptions: z.string().optional(),
+  remedial_strategies: z.array(z.string()).optional(),
+  focus_topics_for_next_class: z.array(z.string()).optional(),
+});
 
 // =========================================================================
 // INTERFACES CHO PHÂN TÍCH HỌC VIÊN
@@ -248,7 +265,7 @@ export async function analyzeStudentAttempt(data: {
   const normalized10 =
     max_score > 0 ? Math.round(((score / max_score) * 10) * 10) / 10 : score;
 
-  if (getGeminiApiKey()) {
+  if (isBeeknoeeConfigured()) {
     try {
       const promptData = {
         exam_title: exam_title || "Bài luyện tập trắc nghiệm",
@@ -303,11 +320,11 @@ Yêu cầu xuất ra định dạng JSON duy nhất với cấu trúc sau:
 Chú ý: Ngôn từ tích cực, mạch lạc, chính xác với chương trình THPT.
 `;
 
-      const text = await generateGeminiContentWithFallback(systemPrompt, {
-        responseMimeType: "application/json",
+      const text = await generateBeeknoeeText(systemPrompt, {
+        json: true,
         temperature: 0.3,
       });
-      const parsed = JSON.parse(text);
+      const parsed = studentReportSchema.parse(JSON.parse(text));
 
       return {
         summary:
@@ -331,7 +348,7 @@ Chú ý: Ngôn từ tích cực, mạch lạc, chính xác với chương trình
         topic_breakdown: topicBreakdown,
       };
     } catch (err) {
-      console.warn("Gemini AI analysis fallback to rule-based:", err);
+      console.warn("Beeknoee student analysis failed", getBeeknoeeErrorDetails(err));
     }
   }
 
@@ -640,7 +657,7 @@ export async function analyzeClassExamAttempts(data: {
 
   const topFailedQuestions: ITopFailedQuestion[] = sortedQuestions.slice(0, 5);
 
-  if (getGeminiApiKey()) {
+  if (isBeeknoeeConfigured()) {
     try {
       const promptData = {
         ten_de_thi: exam_title,
@@ -690,11 +707,11 @@ Yêu cầu xuất ra JSON duy nhất:
 }
 `;
 
-      const text = await generateGeminiContentWithFallback(systemPrompt, {
-        responseMimeType: "application/json",
+      const text = await generateBeeknoeeText(systemPrompt, {
+        json: true,
         temperature: 0.3,
       });
-      const parsed = JSON.parse(text);
+      const parsed = instructorReportSchema.parse(JSON.parse(text));
 
       return {
         ...(smallSampleWarning ? { small_sample_warning: smallSampleWarning } : {}),
@@ -725,7 +742,7 @@ Yêu cầu xuất ra JSON duy nhất:
         },
       };
     } catch (err) {
-      console.warn("Gemini AI instructor analysis fallback to rule-based:", err);
+      console.warn("Beeknoee instructor analysis failed", getBeeknoeeErrorDetails(err));
     }
   }
 

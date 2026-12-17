@@ -1,11 +1,26 @@
 // src/lib/ai-agent/agent-orchestrator.ts
 import mongoose from "mongoose";
+import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
+import { z } from "zod";
+import { createBeeknoeeChatCompletion, getBeeknoeeErrorDetails } from "@/lib/ai-beeknoee";
 import { connectDB } from "@/lib/db";
 import { AiConversation, IAiConversation } from "@/models/AiConversation";
-import { getAgentGenerativeModel } from "./gemini-client";
-import { getGeminiCandidateModels } from "@/lib/ai-gemini";
+import { STUDENT_AGENT_SYSTEM_PROMPT } from "./prompts/student-prompt";
+import { TEACHER_AGENT_SYSTEM_PROMPT } from "./prompts/teacher-prompt";
+import { studentFunctionDefinitions, teacherFunctionDefinitions } from "./tool-definitions";
 import * as studentTools from "./tools/student-tools";
 import * as teacherTools from "./tools/teacher-tools";
+
+const MAX_TOOL_STEPS = 4;
+const toolArgumentsSchema = z.record(z.string(), z.unknown());
+
+function parseToolArguments(value: string) {
+  try {
+    return toolArgumentsSchema.parse(JSON.parse(value));
+  } catch {
+    return null;
+  }
+}
 
 export interface AgentChatInput {
   userId: string;
@@ -165,11 +180,16 @@ export async function runAgentConversation(
     activeConv.title = cleanTitle ? `${cleanTitle}...` : "Cuộc trò chuyện mới";
   }
 
-  // 2. Chuyển đổi lịch sử tin nhắn sang định dạng Gemini
-  const geminiHistory = activeConv.messages.map((m) => ({
-    role: m.role === "model" ? "model" : "user",
-    parts: [{ text: m.content || "(Thao tác dữ liệu)" }],
-  }));
+  const systemPrompt = agentRole === "student"
+    ? STUDENT_AGENT_SYSTEM_PROMPT
+    : TEACHER_AGENT_SYSTEM_PROMPT;
+  const messages: ChatCompletionMessageParam[] = [{ role: "system", content: systemPrompt }];
+  for (const previous of activeConv.messages) {
+    messages.push({
+      role: previous.role === "model" ? "assistant" : previous.role,
+      content: previous.content || "(Thao tác dữ liệu)",
+    });
+  }
 
   // Gắn thêm ngữ cảnh nếu cuộc trò chuyện gắn với đề thi hoặc bài làm cụ thể
   let contextualMessage = message;
@@ -181,112 +201,83 @@ export async function runAgentConversation(
     }
   }
 
-  // 3. Khởi tạo Gemini Model với bộ Tools tương ứng
+  messages.push({ role: "user", content: contextualMessage });
+
+  const definitions = agentRole === "student" ? studentFunctionDefinitions : teacherFunctionDefinitions;
+  const tools = definitions.map((definition) => ({ type: "function" as const, function: definition }));
+  const allowedToolNames = new Set(definitions.map((definition) => definition.name));
+
   let responseText = "";
   const executedToolCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
 
   try {
-    const candidateModels = getGeminiCandidateModels();
-    let lastModelError: unknown = null;
+    const chatOptions = { messages, tools, temperature: 0.4, max_tokens: 2048 };
+    for (let step = 0; step <= MAX_TOOL_STEPS; step += 1) {
+      const isFinalStep = step === MAX_TOOL_STEPS;
+      const result = await createBeeknoeeChatCompletion({
+        ...chatOptions,
+        ...(isFinalStep ? { tool_choice: "none" } : {}),
+      });
+      const reply = result.choices[0]?.message;
+      if (!reply) throw new Error("Beeknoee không trả về tin nhắn");
 
-    for (const modelName of candidateModels) {
-      try {
-        const model = getAgentGenerativeModel(agentRole, modelName);
-        const chat = model.startChat({
-          history: geminiHistory,
-        });
+      const calls = reply.tool_calls ?? [];
+      const assistantMessage = {
+        role: "assistant" as const,
+        content: reply.content,
+        tool_calls: reply.tool_calls,
+        // Beeknoee dùng chữ ký này khi tiếp tục lượt gọi công cụ.
+        ...("thought_signature" in reply ? { thought_signature: reply.thought_signature } : {}),
+      };
+      messages.push(assistantMessage);
 
-        let result = await chat.sendMessage(contextualMessage);
-        let iterations = 0;
-        const MAX_TOOL_STEPS = 4;
-        const stepToolCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
-        let modelReply = "";
-
-        // Vòng lặp Function Calling
-        while (iterations < MAX_TOOL_STEPS) {
-          iterations += 1;
-          const calls = result.response.functionCalls();
-
-          if (!calls || calls.length === 0) {
-            modelReply = result.response.text();
-            break;
-          }
-
-          // Xử lý từng Function Call
-          const functionResponses = [];
-          for (const call of calls) {
-            stepToolCalls.push({
-              name: call.name,
-              args: (call.args as Record<string, unknown>) || {},
-            });
-
-            let toolOutput: Record<string, unknown>;
-            if (agentRole === "student") {
-              toolOutput = await executeStudentTool(call.name, (call.args as Record<string, unknown>) || {}, userId);
-            } else {
-              toolOutput = await executeTeacherTool(call.name, (call.args as Record<string, unknown>) || {}, userId, userRole);
-            }
-
-            functionResponses.push({
-              functionResponse: {
-                name: call.name,
-                response: toolOutput,
-              },
-            });
-          }
-
-          // Gửi kết quả Tool về lại cho Gemini tiếp tục suy luận
-          result = await chat.sendMessage(functionResponses);
-        }
-
-        if (!modelReply) {
-          modelReply = result.response.text();
-        }
-
-        // Bảo vệ chống AI bịa dữ liệu: nếu người dùng hỏi số liệu/đề thi/kết quả mà model không gọi tool,
-        // tự động truy vấn CSDL thật rồi ép model trả lời dựa trên dữ liệu đó.
-        const isTeacherDataQuery =
-          agentRole === "teacher" &&
-          /đề thi|thống kê|học viên|học sinh|sai nhiều|phổ điểm|kết quả|bài nộp|tôi đã tạo/i.test(
-            message
-          );
-        const isStudentDataQuery =
-          agentRole === "student" &&
-          /kết quả|điểm|lịch sử|yếu|lỗ hổng|so sánh|bài làm|tiến độ/i.test(message);
-
-        if (stepToolCalls.length === 0 && (isTeacherDataQuery || isStudentDataQuery)) {
-          const fallbackToolName =
-            agentRole === "teacher" ? "getMyCreatedExams" : "analyzeMyLearningResults";
-          const realData =
-            agentRole === "teacher"
-              ? await teacherTools.getMyCreatedExams({ userId, role: userRole })
-              : await studentTools.analyzeMyLearningResults({ userId });
-
-          stepToolCalls.push({ name: fallbackToolName, args: {} });
-
-          const groundedRes = await chat.sendMessage(
-            `Dữ liệu THỰC TẾ vừa truy xuất từ hệ thống (chỉ được phép dùng dữ liệu này):\n${JSON.stringify(
-              realData
-            )}\n\nHãy trả lời lại câu hỏi "${message}" dựa 100% trên dữ liệu thực tế ở trên. Nếu danh sách trống hoặc chưa có bài nộp, hãy nói rõ là chưa có dữ liệu, tuyệt đối KHÔNG tự bịa tên đề thi hay con số.`
-          );
-          modelReply = groundedRes.response.text();
-        }
-
-        responseText = modelReply;
-        executedToolCalls.push(...stepToolCalls);
-        lastModelError = null;
+      if (calls.length === 0 || isFinalStep) {
+        responseText = reply.content?.trim() || "";
         break;
-      } catch (err) {
-        lastModelError = err;
-        console.warn(`Gemini model ${modelName} failed, trying fallback:`, err);
+      }
+
+      for (const call of calls) {
+        let output: Record<string, unknown> = {
+          status: "error",
+          message: "Công cụ hoặc đối số không hợp lệ.",
+        };
+        if (call.type === "function" && allowedToolNames.has(call.function.name)) {
+          const name = call.function.name;
+          const args = parseToolArguments(call.function.arguments);
+          if (args) {
+            output = agentRole === "student"
+              ? await executeStudentTool(name, args, userId)
+              : await executeTeacherTool(name, args, userId, userRole);
+            executedToolCalls.push({ name, args });
+          }
+        }
+        messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(output) });
       }
     }
 
-    if (lastModelError) {
-      throw lastModelError;
+    const isDataQuery = agentRole === "teacher"
+      ? /đề thi|thống kê|học viên|học sinh|sai nhiều|phổ điểm|kết quả|bài nộp|tôi đã tạo/i.test(message)
+      : /kết quả|điểm|lịch sử|yếu|lỗ hổng|so sánh|bài làm|tiến độ/i.test(message);
+
+    if (isDataQuery && executedToolCalls.length === 0) {
+      const fallbackToolName = agentRole === "teacher" ? "getMyCreatedExams" : "analyzeMyLearningResults";
+      const realData = agentRole === "teacher"
+        ? await teacherTools.getMyCreatedExams({ userId, role: userRole })
+        : await studentTools.analyzeMyLearningResults({ userId });
+
+      messages.push({
+        role: "user",
+        content: `Dữ liệu thực tế vừa truy xuất từ hệ thống:\n${JSON.stringify(realData)}\n\nHãy trả lời lại câu hỏi "${message}" dựa trên dữ liệu này. Nếu danh sách trống hoặc chưa có bài nộp, hãy nói rõ là chưa có dữ liệu.`,
+      });
+      const groundedResult = await createBeeknoeeChatCompletion({ ...chatOptions, tool_choice: "none" });
+      responseText = groundedResult.choices[0]?.message.content?.trim() || "";
+      executedToolCalls.push({ name: fallbackToolName, args: {} });
     }
+
+    if (!responseText) throw new Error("Beeknoee trả về câu trả lời trống");
   } catch (apiError) {
-    console.error("Lỗi Gemini API trong Agent Orchestrator:", apiError);
+    executedToolCalls.length = 0;
+    console.error("Beeknoee agent chat failed", getBeeknoeeErrorDetails(apiError));
 
     if (
       agentRole === "student" &&

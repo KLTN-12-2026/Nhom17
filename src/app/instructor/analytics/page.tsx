@@ -47,7 +47,11 @@ export default async function InstructorAnalyticsPage() {
           attempt_type: { $ne: "practice" },
           status: { $in: ["submitted", "timed_out", "revoked"] },
         })
-          .populate("user_id", "name email")
+          .populate({
+            path: "user_id",
+            select: "name email",
+            transform: (user, id) => user ?? { _id: id },
+          })
           .select(
             "room_id user_id status score total_correct total_wrong duration_seconds submit_time createdAt answers.question_id answers.is_correct"
           )
